@@ -367,6 +367,17 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   pass probability a prop evaluation reports for it measures the firm's rules and costs, not
   skill. `probe_entries` is the per-session direction table the tests and the calibration report
   read.
+
+  **How many independent null paths a run carries.** Within ONE seed every overlapping attempt
+  reads the SAME direction sequence: the draw is a function of `(seed, trade_date)`, so the starts
+  of one evaluation are one path restarted on many dates, not many independent paths. The
+  effective number of independent null paths is therefore close to the number of SEEDS, not the
+  number of starts — the bootstrap interval and `effective_independent_attempts = n / H` report the
+  same dependence. Consequence for reading a calibration: three seeds are three draws, so a cell
+  whose pass probability sits above the no-edge reference `loss / (loss + target)` in R units (the
+  static-barrier value for a driftless walk; a trailing or locked loss limit moves it) is noise
+  from that tiny sample, not a property of the firm, and a firm-to-size comparison needs many more
+  seeds than a matrix typically runs.
 - `config.py` — the frozen pydantic `ExperimentConfig` tree, `load_config`, `config_hash`,
   `canonical_yaml` (fields in `docs/SCHEMAS.md`).
 - `runner.py` — `run_experiment`, `run_experiment_parallel`, `run_with_scenarios`, `rebuild_report`,

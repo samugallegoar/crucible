@@ -856,6 +856,17 @@ size and the risk cell) to compare firms on the same instrument, window and seed
 carries the labels of §13/§14 (unverified ruleset, counterfactual application, the cost bound), so no
 probe number is a like-for-like firm ranking on its own.
 
+**How many independent null paths one run carries.** Within one seed every overlapping attempt
+reads the SAME direction sequence — the draw is a function of `(seed, trade_date)` — so a run's
+starts are one path restarted on many dates, not many independent paths: the effective number of
+independent null paths is close to the number of SEEDS (the reported bootstrap interval and
+`effective_independent_attempts = n / H` measure the same dependence). Three seeds are therefore
+three draws. The no-edge reference for a driftless ±1R walk is `loss / (loss + target)` in R units
+(the static-barrier value; a trailing or locked loss limit moves it), so a cell at or above that
+reference — and in particular a cell above 0.5 — can be noise from that tiny sample rather than a
+property of the firm: a firm-to-size comparison needs many more seeds than a matrix usually runs.
+Read the per-seed values and their intervals, not only the three-seed mean.
+
 ## Known gaps
 
 - No Python API to *list* experiments in an artifact root; use `crucible compare <family>` or
