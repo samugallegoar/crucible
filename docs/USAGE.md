@@ -816,6 +816,57 @@ parameter cell's own C6 trial) and `submission_count` does not move. There is no
 verdict — a pass probability is not evidence of an edge, and the same data under a different ruleset
 is a different question.
 
+### The null probe: how hard are a firm's rules, independent of skill
+
+`examples/futures/null_probe.yaml` is a futures run whose signal has **no edge by construction**. It
+is a PROBE, not a strategy, and no number computed from it is a statement about a trading idea. The
+rule: exactly one entry per session, decided on the bar that closes at `entry_time` (`HH:MM`,
+`params.entry_time`, default `10:00` `America/New_York`; a bar is labelled by its end) and filled at
+the next bar's open; a session with no bar closing at that clock has no trade and the probe never
+enters late. One contract, long or short with probability 1/2 drawn from
+`numpy.random.default_rng([seed, trade_date])` — the direction reads no market data, so it is the
+same for a date whatever the window start. The position is held to a symmetric 1R bracket or to the
+run's declared flat clock (`session.exit_at`, `11:55` Chicago = `12:55` New York in the shipped
+cell), whichever comes first, and a firm's own `flat_by` rule applies on top. A fixed flat clock is
+used instead of `flat_by_close` because the latter reads the CME schedule: the MLK 2024 session
+closes at 12:00 Chicago in the data and no transcribed table carries that early close, so the run
+sets `allow_unverified_sessions: true` (reported as a coverage gap on every attempt) and a clock
+before the earliest close.
+
+The bracket is `stop_ticks = target_ticks = round(risk_fraction * account_size_usd / tick_value)` in
+whole ticks, and it belongs to the run's execution policy (brackets are whole ticks in the futures
+path, ADR-0093), so the cell is written by
+`examples.null_probe.futures_signal.null_probe_config(risk_fraction=..., account_size_usd=...)`
+(ES: 12.50 USD per tick; 0.5 % of 50,000 USD is 250 USD, i.e. 20 ticks). The shipped file is that
+function's output for 50,000 USD at 0.5 %, and a test fails if the two drift apart.
+
+```bash
+uv run crucible futures prop \
+  --config examples/futures/null_probe.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --horizon 60 --execution-mode manual \
+  --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+  --store data/processed --artifacts experiments
+```
+
+Read the result as a calibration of the RULESET: without costs the probe's expectancy is zero up to
+tick rounding (a 1R win for a 1R loss at 50/50), so any pass probability below the no-edge value is
+the firm's rules and costs at work. Costs make the expectancy negative. Change `--ruleset` (or the
+size and the risk cell) to compare firms on the same instrument, window and seeds; every result also
+carries the labels of §13/§14 (unverified ruleset, counterfactual application, the cost bound), so no
+probe number is a like-for-like firm ranking on its own.
+
+**How many independent null paths one run carries.** Within one seed every overlapping attempt
+reads the SAME direction sequence — the draw is a function of `(seed, trade_date)` — so a run's
+starts are one path restarted on many dates, not many independent paths: the effective number of
+independent null paths is close to the number of SEEDS (the reported bootstrap interval and
+`effective_independent_attempts = n / H` measure the same dependence). Three seeds are therefore
+three draws. The no-edge reference for a driftless ±1R walk is `loss / (loss + target)` in R units
+(the static-barrier value; a trailing or locked loss limit moves it), so a cell at or above that
+reference — and in particular a cell above 0.5 — can be noise from that tiny sample rather than a
+property of the firm: a firm-to-size comparison needs many more seeds than a matrix usually runs.
+Read the per-seed values and their intervals, not only the three-seed mean.
+
 ## Known gaps
 
 - No Python API to *list* experiments in an artifact root; use `crucible compare <family>` or

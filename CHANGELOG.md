@@ -8,6 +8,33 @@ kind of change is recorded).
 
 ## Unreleased
 
+### The null probe: a zero-edge signal that calibrates prop-firm rule harshness (ADR-0111)
+- **`examples/null_probe/futures_signal.py`** is a `FuturesSignalFunction` with no edge by
+  construction, a PROBE and never a strategy: one ES contract, exactly one entry per session,
+  decided on the bar that closes at `entry_time` (`HH:MM`, default `10:00` `America/New_York`) and
+  filled at the next bar's open (a session without that bar has no trade; the probe never enters
+  late); long or short with probability 1/2 from `numpy.random.default_rng([seed, trade_date])`,
+  so the direction reads no market data and is identical for a date whatever the window start; the
+  position is held to a symmetric 1R bracket or the run's declared flat clock (`session.exit_at`,
+  `11:55` Chicago = `12:55` New York: a fixed clock, because the data's MLK 2024 early close is not
+  in the transcribed CME table).
+- **The 1R bracket is derived, not literal**: `bracket_ticks(risk_fraction, account_size_usd,
+  tick_value_usd)` is `round(risk_usd / tick_value)` whole ticks (Decimal, half up, refused below
+  one tick) and `null_probe_config(...)` writes the whole run cell, so
+  **`examples/futures/null_probe.yaml`** (50,000 USD at 0.5 % = 20 ES ticks) is that function's
+  output and a test fails if the two drift apart.
+- **Tests**: `tests/unit/test_null_probe.py` (determinism, window-start independence, a binomial
+  bound on the 50/50 split, the nine hand-computed bracket cells 25K/50K/150K x 0.25/0.5/1 %, one
+  entry per session, no trade without the entry bar, the example = the builder),
+  `tests/integration/test_null_probe_run.py` (the run: one entry at the clock, the bracket exit
+  inside the session, no fill on the session without the bar) and the lookahead harness
+  `tests/lookahead/test_null_probe_poisoned_future.py` (a poisoned future changes no target, and a
+  price-reading canary proves the poison has teeth).
+- **Docs**: `docs/modules/experiments.md` (the probe on the futures signal bridge),
+  `docs/USAGE.md` §14 (the calibration run), `docs/GLOSSARY.md` ("null probe"),
+  `docs/EXTENSION_POINTS.md` (`FuturesSignalFunction` is `implemented`), and `docs/INVENTORY.md`
+  regenerated (the doc generator now scans `examples/*/futures_signal.py`).
+
 ### A prop pass probability stressed against costs, slippage, delay and parameters (C7c, ADR-0110)
 - **`crucible futures prop --stress GRID`** (and the `stress` option of the MCP
   `crucible_futures_prop`) replays the evaluation's SAME start dates under every cell of a grid and

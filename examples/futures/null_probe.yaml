@@ -1,0 +1,50 @@
+# One probe run cell: the null probe on ES, 50K at 0.5 %, seed 1, all of 2024.
+#
+#   uv run crucible futures check --config examples/futures/null_probe.yaml
+#   uv run crucible futures run   --config examples/futures/null_probe.yaml \
+#       --store data/processed --artifacts experiments
+#   uv run crucible futures prop  --config examples/futures/null_probe.yaml \
+#       --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+#       --horizon 60 --execution-mode manual \
+#       --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+#       --store data/processed --artifacts experiments
+#
+# THE SIGNAL IS A PROBE, NOT A STRATEGY: a zero-edge coin flip, one contract, one entry per
+# session at 10:00 America/New_York, held to a symmetric 1R bracket or the declared flat clock.
+# Its pass probability measures how hard a firm's rules and costs are, never a skill.
+#
+# The cell is not hardcoded: this file is the output of
+#   null_probe_config(risk_fraction="0.005", account_size_usd="50000", commission_usd="2.00",
+#                     start=date(2024, 1, 2), end=date(2024, 12, 31), seed=1,
+#                     name="null-probe-50k-rf0.005")
+# (examples/null_probe/futures_signal.py), and `tests/unit/test_null_probe.py` fails if the two
+# drift apart. risk_usd = 0.005 x 50,000 = 250 USD over ES's 12.50 USD tick = 20 ticks of 1R.
+#
+# session.exit_at is 11:55 Chicago (12:55 New York), five minutes before the earliest ES close the
+# 2024 data shows: the MLK session closes at 12:00 Chicago and no transcribed CME schedule carries
+# that early close, so a flat-by-close exit would look for a final bar that does not exist.
+# allow_unverified_sessions admits that handful of unsourced windows; every attempt reports them
+# as a coverage gap (ADR-0091).
+kind: futures_run
+run:
+  name: null-probe-50k-rf0.005
+  family: examples-null-probe
+root: ES
+window:
+  start: 2024-01-02
+  end: 2024-12-31
+strategy:
+  entrypoint: examples.null_probe.futures_signal:null_probe_signal
+  params:
+    seed: 1
+    entry_time: '10:00'
+capital: '50000'
+# The run's own placeholder commission: a prop evaluation replaces it with the firm's ruleset.
+costs:
+  commission: '2.00'
+execution:
+  stop_ticks: 20
+  target_ticks: 20
+session:
+  exit_at: '11:55'
+  allow_unverified_sessions: true

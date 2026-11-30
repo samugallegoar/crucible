@@ -305,7 +305,8 @@ def test_every_example_strategy_is_in_the_lookahead_harness() -> None:
     )
     missing = [
         path.parent.name
-        for path in sorted((ROOT / "examples").glob("*/strategy.py"))
+        for kind in ("strategy.py", "futures_signal.py")
+        for path in sorted((ROOT / "examples").glob(f"*/{kind}"))
         if f"examples.{path.parent.name}" not in lookahead
         and f"examples/{path.parent.name}" not in lookahead
     ]
