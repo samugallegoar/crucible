@@ -88,6 +88,8 @@ if TYPE_CHECKING:
     from crucible.data.futures_specs import FuturesContractSpec
 
 SEMANTICS = "high_before_low_conservative"
+_MICRO = Decimal("0.000001")
+"""The micro-dollar every money amount is kept at (``execution/futures_sim._MICRO``)."""
 PAYOUT_CAP_UNKNOWN = "payout cap unknown"
 """The named reason a payout and cash statistic is an upper bound (ADR-0107 section 7)."""
 LIQUIDATION_ASSUMPTIONS = (
@@ -168,6 +170,8 @@ class CommissionApplication:
     cost_assumption_sha256: str | None = None
     priced_by_assumption: tuple[str, ...] = ()
     cost_assumption_kind: str | None = None
+    cost_multiplier: Decimal = Decimal(1)
+    """The C7c cost-stress multiplier this application charged (``1`` outside a stress grid)."""
 
     @property
     def cost_bound(self) -> str | None:
@@ -248,6 +252,56 @@ class AttemptResult:
     promotions_applied: tuple[str, ...] = ()
     semantics: str = SEMANTICS
     liquidation_assumptions: str = LIQUIDATION_ASSUMPTIONS
+    cost_multiplier: Decimal = Decimal(1)
+    fixed_fee_multiplier: Decimal = Decimal(1)
+    adverse_slippage_ticks: int = 0
+    execution_delay_bars: int = 0
+    slippage_clipped_fills: int = 0
+    """The C7c stress assumptions this attempt ran under (ADR-0110), and how many of its market
+    fills had the adverse slippage clipped to the bar's extreme."""
+
+
+def _scaled_cost_schedule(costs: CostSchedule, multiplier: Decimal) -> CostSchedule:
+    """The ruleset's cost schedule with its PER-SIDE money multiplied (C7c, ADR-0110).
+
+    The cost axis multiplies the per-side cost the attempt actually pays: the commission and the
+    four components charged on top of it (``CostSchedule.fees_per_side``). It does NOT touch
+    ``spread_ticks``/``slippage_ticks``: those are the execution model's own assumption and the
+    separate adverse-slippage axis stresses them. Amounts are kept at the micro-dollar because the
+    simulator refuses a money value with more than six decimals.
+    """
+
+    def scale(amount: Decimal) -> Decimal:
+        return (amount * multiplier).quantize(_MICRO)
+
+    return replace(
+        costs,
+        commission=scale(costs.commission),
+        exchange_fee=scale(costs.exchange_fee),
+        clearing_fee=scale(costs.clearing_fee),
+        regulatory_fee=scale(costs.regulatory_fee),
+        other_fee=scale(costs.other_fee),
+    )
+
+
+def _scaled_fees(fees: FeeBreakdown, multiplier: Decimal) -> FeeBreakdown:
+    """The attempt's FIXED fees multiplied (the optional C7c fixed-fee axis).
+
+    Evaluation, activation, monthly and reset fees are a firm's published schedule, not a sourced
+    market cost, so they are never multiplied by the cost axis; this axis exists for the reader who
+    wants to know how a pass probability moves when the subscription itself gets more expensive.
+    """
+
+    def scale(amount: Decimal) -> Decimal:
+        return (amount * multiplier).quantize(_MICRO)
+
+    return FeeBreakdown(
+        evaluation_usd=scale(fees.evaluation_usd),
+        activation_usd=scale(fees.activation_usd),
+        monthly_usd=scale(fees.monthly_usd),
+        reset_usd=scale(fees.reset_usd),
+        total_usd=scale(fees.total_usd),
+    )
 
 
 def _payout_modeled(ruleset: PropRuleset) -> bool:
@@ -671,6 +725,10 @@ def simulate_attempt(
     profile: ParticipantProfile | None = None,
     resets_purchased: int = 0,
     scenario_id: str = "primary",
+    cost_multiplier: Decimal = Decimal(1),
+    fixed_fee_multiplier: Decimal = Decimal(1),
+    adverse_slippage_ticks: int = 0,
+    execution_delay_bars: int = 0,
 ) -> AttemptResult:
     """Run ``ruleset``'s phases from ``start_trade_date`` over ``max_horizon_days`` calendar days.
 
@@ -681,6 +739,14 @@ def simulate_attempt(
     bar. ``payout_policy`` is the trader's choice, not a firm rule: ``max_eligible`` takes every
     eligible payout the funded phase's ``payout`` rule allows, ``none`` takes none; the choice is
     recorded on the result.
+
+    ``cost_multiplier``/``fixed_fee_multiplier``/``adverse_slippage_ticks``/``execution_delay_bars``
+    are the C7c stress axes (ADR-0110), all inert at their defaults: the first scales the per-side
+    cost the attempt pays (the ruleset's commission and the components charged on top), the second
+    scales its fixed evaluation/activation/monthly/reset fees, the third moves every market fill
+    against the trader and clips it to the bar, and the fourth makes a decided target wait that
+    many extra bars. They are recorded on the result so a cell never has to be guessed from a
+    side channel.
 
     A phase that passes with a position still open flattens it at that bar's close (a
     ``phase_flatten`` fill in the passing phase). The next phase starts a fresh, flat account at the
@@ -709,6 +775,28 @@ def simulate_attempt(
     """
     if max_horizon_days < 1:
         msg = f"max_horizon_days must be >= 1, got {max_horizon_days}"
+        raise ConfigurationError(msg)
+    for name, value in (
+        ("cost_multiplier", cost_multiplier),
+        ("fixed_fee_multiplier", fixed_fee_multiplier),
+    ):
+        if value <= 0:
+            msg = f"{name} must be > 0: a zero would make the attempt free, got {value}"
+            raise ConfigurationError(msg)
+    for name, ticks in (
+        ("adverse_slippage_ticks", adverse_slippage_ticks),
+        ("execution_delay_bars", execution_delay_bars),
+    ):
+        if type(ticks) is not int or ticks < 0:
+            msg = f"{name} must be a whole number >= 0, got {ticks!r}"
+            raise ConfigurationError(msg)
+    policy = policy or ExecutionPolicy()
+    if execution_delay_bars and policy.fill != "next_eligible_bar_open":
+        msg = (
+            f"execution_delay_bars = {execution_delay_bars} needs fill = "
+            "'next_eligible_bar_open': an attempt whose fills happen at the signal bar's close "
+            "has no order that could wait for a later bar"
+        )
         raise ConfigurationError(msg)
     # the promotional values are a property of the RUN, never of the file: the promoted phases feed
     # the overlay, while every identity the result cites (``ruleset_sha256``, verification) is read
@@ -768,6 +856,17 @@ def simulate_attempt(
         when=start_trade_date,
     )
     cost_status = commission.cost_status
+    if cost_multiplier != 1:
+        commission_schedule = _scaled_cost_schedule(commission_schedule, cost_multiplier)
+        commission = replace(
+            commission,
+            per_side_usd=(
+                None
+                if commission.per_side_usd is None
+                else (commission.per_side_usd * cost_multiplier).quantize(_MICRO)
+            ),
+            cost_multiplier=cost_multiplier,
+        )
     payout_cap_unknown = any(
         rule.kind == "payout" and rule.unknown_cap
         for phase in ruleset.phases
@@ -783,6 +882,7 @@ def simulate_attempt(
     payouts: list[PayoutRecord] = []
     passed_bar: int | None = None
     passed_absolute: int | None = None
+    slippage_clipped = 0
     blocked_target: int | None = None
     first = window_first
     last = window_last
@@ -815,7 +915,10 @@ def simulate_attempt(
             account=overlay,
             liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
             initial_blocked_target=blocked_target,
+            extra_slippage_ticks=adverse_slippage_ticks,
+            signal_delay_bars=execution_delay_bars,
         )
+        slippage_clipped += phase_result.extra_slippage_clipped
         events.extend(overlay.events)
         terminal = _terminal_bar(overlay, first, last)
         terminal_bar = terminal
@@ -946,6 +1049,8 @@ def simulate_attempt(
         passed=passed,
         resets_purchased=resets_purchased,
     )
+    if fixed_fee_multiplier != 1:
+        fee_breakdown = _scaled_fees(fee_breakdown, fixed_fee_multiplier)
     estimate, estimate_reasons = estimate_status(
         coverage=coverage,
         verified=ruleset.verified,
@@ -1020,5 +1125,10 @@ def simulate_attempt(
         start_trade_date=start_trade_date,
         data_first_trade_date=data_first,
         data_last_trade_date=data_last,
+        cost_multiplier=cost_multiplier,
+        fixed_fee_multiplier=fixed_fee_multiplier,
+        adverse_slippage_ticks=adverse_slippage_ticks,
+        execution_delay_bars=execution_delay_bars,
+        slippage_clipped_fills=slippage_clipped,
         counterfactual_application=counterfactual_application(start_trade_date, ruleset),
     )

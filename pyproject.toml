@@ -156,7 +156,11 @@ layers = [
     "crucible.core.checkpoint",
     "crucible.core.events | crucible.core.interfaces | crucible.core.instruments",
     "crucible.core.drawdown",
-    "crucible.core.types | crucible.core.errors | crucible.core.canonical | crucible.core.invariants | crucible.core.setup_fingerprint | crucible.core.stats",
+    # core.invariants raises core.errors.InvariantViolation, so the error types sit BELOW it
+    # (C7c, ADR-0110): an invariant that could not name the error it raises would have to return a
+    # boolean somebody could ignore, which is what AGENTS.md section 1 forbids.
+    "crucible.core.invariants",
+    "crucible.core.types | crucible.core.errors | crucible.core.canonical | crucible.core.setup_fingerprint | crucible.core.stats",
 ]
 ignore_imports = [
     # Cycle by design, both ends lazy: the checkpoint codec rebuilds ledger
