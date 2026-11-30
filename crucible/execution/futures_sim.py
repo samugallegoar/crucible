@@ -302,6 +302,8 @@ class FuturesSimResult:
     rolls: pl.DataFrame
     policy: dict[str, object]
     strict_execution: bool
+    extra_slippage_clipped: int = 0
+    """Fills whose adverse stress slippage was clipped to the bar's extreme (C7c, ADR-0110)."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -746,6 +748,7 @@ class _State:
     book: _Book
     pending: int | None = None  # the target waiting for the next eligible open
     pending_raw: int = 0  # the decided target behind ``pending`` (before re-entry blocking)
+    pending_from: int = 0  # the first bar index ``pending`` may fill at (execution delay, C7c)
     in_force_raw: int = 0  # the decided target the position currently reflects
     blocked: int | None = None  # require_signal_reset: the decided target that must change
 
@@ -764,6 +767,8 @@ class _Run:
         account: AccountOverlay | None = None,
         liquidation_extra_slippage_ticks: int = 0,
         initial_blocked_target: int | None = None,
+        extra_slippage_ticks: int = 0,
+        signal_delay_bars: int = 0,
     ) -> None:
         n = len(frame.times)
         self.frame, self.table, self.policy = frame, table, policy
@@ -773,6 +778,28 @@ class _Run:
         self.balance = capital
         self.account = account
         self.liquidation_extra_slippage_ticks = liquidation_extra_slippage_ticks
+        self.extra_slippage_ticks = extra_slippage_ticks
+        self.signal_delay_bars = signal_delay_bars
+        self.extra_slippage_clipped = 0
+        if extra_slippage_ticks < 0:
+            msg = (
+                "extra_slippage_ticks must be >= 0: an adverse stress slip can only be made "
+                f"worse than the fill model, got {extra_slippage_ticks}"
+            )
+            raise ConfigurationError(msg)
+        if signal_delay_bars < 0:
+            msg = (
+                "signal_delay_bars must be >= 0: a signal fills on time or later, never "
+                f"before it was decided, got {signal_delay_bars}"
+            )
+            raise ConfigurationError(msg)
+        if signal_delay_bars and policy.fill != "next_eligible_bar_open":
+            msg = (
+                f"signal_delay_bars = {signal_delay_bars} needs fill = "
+                "'next_eligible_bar_open': a fill at the signal bar's close has no order that "
+                "could wait for a later bar, and delaying it would invent one"
+            )
+            raise ConfigurationError(msg)
         if liquidation_extra_slippage_ticks < 0:
             msg = (
                 "liquidation_extra_slippage_ticks must be >= 0: a liquidation can only be made "
@@ -808,6 +835,7 @@ class _Run:
         contract: str | None = None,
         fill_time: int | None = None,
         extra_slippage_ticks: int = 0,
+        adverse: bool = True,
     ) -> None:
         """Books a signal fill of ``qty`` contracts at ``price`` ticks in bar ``i``: opposing lots
         close FIFO and any position left over opens ONE lot whose brackets are measured from THIS
@@ -815,9 +843,13 @@ class _Run:
 
         ``extra_slippage_ticks`` is charged as money on top of the schedule's slippage, over the
         contracts filled (``abs(qty)`` ticks per contract). The price never moves: a fill stays
-        inside the bar's ``[low, high]`` (AGENTS.md section 9)."""
+        inside the bar's ``[low, high]`` (AGENTS.md section 9). ``adverse`` applies the run's C7c
+        stress slippage (see :meth:`_adverse`); a roll leg passes ``adverse=False`` because its
+        price comes from the raw contract, not from this bar."""
         if qty == 0:
             return
+        if adverse:
+            price = self._adverse(i, qty, price)
         stop, target = self.levels(price, 1 if qty > 0 else -1)
         gained = self.state.book.trade(qty, price, stop, target)
         self._book(
@@ -833,9 +865,35 @@ class _Run:
             extra_slippage_ticks=extra_slippage_ticks,
         )
 
+    def _adverse(self, i: int, qty: int, price: int) -> int:
+        """Move a fill price AGAINST ``qty`` by the stress slippage, clipped to the bar's range.
+
+        This is the C7c adverse-slippage axis (ADR-0110): ``extra_slippage_ticks`` whole ticks per
+        contract against the trader, applied after the fill model (so it moves the fill price, the
+        realized P&L and every bracket measured from that fill). A moved price that would leave the
+        bar's ``[low, high]`` is clipped to the extreme and counted in
+        ``extra_slippage_clipped``: a fill never leaves its bar (AGENTS.md section 9), and the
+        clip is reported instead of being silently absorbed.
+        """
+        ticks = self.extra_slippage_ticks
+        if not ticks or qty == 0:
+            return price
+        side = 1 if qty > 0 else -1
+        moved = price + side * ticks
+        low, high = int(self.frame.low[i]), int(self.frame.high[i])
+        if moved < low or moved > high:
+            self.extra_slippage_clipped += 1
+            return low if moved < low else high
+        return moved
+
     def bracket_exit(self, i: int, lot: _Lot, price: int, kind: str) -> None:
         """Exits exactly ``lot`` in bar ``i``: a stop is a stop-market order (pays spread and
-        slippage), a target is a limit order (pays the fees only)."""
+        slippage), a target is a limit order (pays the fees only).
+
+        A stop pays the run's stress slippage too (C7c: every market exit), clipped to the bar; a
+        target is a limit order and keeps its level."""
+        if kind == "stop":
+            price = self._adverse(i, -lot.qty, price)
         gained = self.state.book.close_lot(lot, price)
         self._book(
             i,
@@ -914,14 +972,22 @@ class _Run:
         if held == 0:
             return
         next_open = self.policy.fill == "next_eligible_bar_open"
-        goal = st.pending if (st.pending is not None and next_open) else held
+        goal = (
+            st.pending if (st.pending is not None and next_open and i >= st.pending_from) else held
+        )
         when = roll.reference_time if roll.mode == "reference_approximation" else None
         carried = st.book.carry()
         self.fill(
-            i, -held, roll.old_ticks, "roll_close", contract=roll.from_contract, fill_time=when
+            i,
+            -held,
+            roll.old_ticks,
+            "roll_close",
+            contract=roll.from_contract,
+            fill_time=when,
+            adverse=False,
         )
         if goal == held:
-            self.fill(i, held, roll.new_ticks, "roll_open", fill_time=when)
+            self.fill(i, held, roll.new_ticks, "roll_open", fill_time=when, adverse=False)
             shift = roll.new_ticks - roll.old_ticks
             st.book.restore(
                 roll.new_ticks,
@@ -989,7 +1055,14 @@ class _Run:
                 self.fill(i, qty, int(self.frame.close[i]), "signal", at_close=True)
                 st.in_force_raw = decided
         else:
-            st.pending = effective if effective != st.book.position else None
+            if effective == st.book.position:
+                st.pending = None
+            elif st.pending is None or st.pending != effective or st.pending_raw != decided:
+                # a NEW order: it waits one bar (plus the stress delay) before it may fill
+                st.pending = effective
+                st.pending_from = i + 1 + self.signal_delay_bars
+            # an order already waiting is not re-armed by every bar it waits: re-arming would
+            # push a delayed fill forward forever while the signal stays put (C7c, ADR-0110)
             st.pending_raw = decided
 
     def bar(self, i: int, decided: int, roll: _Roll | None) -> None:
@@ -999,7 +1072,7 @@ class _Run:
         st = self.state
         if roll is not None:
             self.roll(i, roll)
-        elif st.pending is not None and self.frame.trades[i]:
+        elif st.pending is not None and self.frame.trades[i] and i >= st.pending_from:
             self.fill(i, st.pending - st.book.position, int(self.frame.open[i]), "signal")
             st.in_force_raw = st.pending_raw
             st.pending = None
@@ -1098,7 +1171,7 @@ class _Run:
             marks = self.marks(i)
         if roll is not None:
             self.roll(i, roll)
-        elif st.pending is not None and frame.trades[i]:
+        elif st.pending is not None and frame.trades[i] and i >= st.pending_from:
             allowed = account.admit(i, marks, st.pending)
             if allowed != st.book.position:
                 self.fill(i, allowed - st.book.position, int(frame.open[i]), "signal")
@@ -1272,7 +1345,14 @@ class _Run:
                     )
                     st.in_force_raw = decided
         else:
-            st.pending = effective if effective != st.book.position else None
+            if effective == st.book.position:
+                st.pending = None
+            elif st.pending is None or st.pending != effective or st.pending_raw != decided:
+                # a NEW order: it waits one bar (plus the stress delay) before it may fill
+                st.pending = effective
+                st.pending_from = i + 1 + self.signal_delay_bars
+            # an order already waiting is not re-armed by every bar it waits: re-arming would
+            # push a delayed fill forward forever while the signal stays put (C7c, ADR-0110)
             st.pending_raw = decided
 
     def admit(self, i: int, marks: AccountMarks, requested: int) -> int:
@@ -1296,6 +1376,8 @@ def simulate_futures(
     account: AccountOverlay | None = None,
     liquidation_extra_slippage_ticks: int = 0,
     initial_blocked_target: int | None = None,
+    extra_slippage_ticks: int = 0,
+    signal_delay_bars: int = 0,
 ) -> FuturesSimResult:
     """Simulate ``targets`` (``event_time``, integer ``target`` contracts decided at each bar's
     close) on one continuous futures series (ADR-0090).
@@ -1314,6 +1396,12 @@ def simulate_futures(
     (the default) this function is byte-for-byte the simulation it always was and ignores
     ``liquidation_extra_slippage_ticks`` (a non-zero value there would suggest a liquidation that
     can never happen, so it is refused).
+
+    ``extra_slippage_ticks``/``signal_delay_bars`` are the C7c stress axes (ADR-0110), both 0 by
+    default so this function is unchanged when they are absent: ``extra_slippage_ticks`` moves
+    every market fill (signal entries and exits, stops, liquidations) that many whole ticks against
+    the trader, clipped to the bar's ``[low, high]`` and counted; ``signal_delay_bars`` makes a
+    decided target wait that many extra bars before it may fill, at the later bar's open.
     """
     policy = policy or ExecutionPolicy()
     if account is None and liquidation_extra_slippage_ticks:
@@ -1342,6 +1430,8 @@ def simulate_futures(
         account=account,
         liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
         initial_blocked_target=initial_blocked_target,
+        extra_slippage_ticks=extra_slippage_ticks,
+        signal_delay_bars=signal_delay_bars,
     )
     rolls_at = {r.index: r for r in frame.rolls}
     for i in range(len(frame.times)):
@@ -1357,6 +1447,7 @@ def simulate_futures(
         rolls=_rolls_frame(frame.rolls, spec),
         policy=execution_policy(spec, costs, policy),
         strict_execution=strict,
+        extra_slippage_clipped=run.extra_slippage_clipped,
     )
 
 

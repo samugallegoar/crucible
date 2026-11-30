@@ -1730,6 +1730,61 @@ columns are the ruleset's own fees (evaluation, activation, monthly per started 
 reset) and NOT the commissions, which are charged inside the simulated equity, and
 `coverage_gaps` lists the news and session-calendar gaps with `;`.
 
+### The stress grid's cells (C7c, ADR-0110)
+
+`crucible futures prop --stress GRID` adds two things and changes nothing else: the file
+`prop_stress.parquet` and a `stress` block in `summary.json` (`crucible schema --kind prop-stress`
+prints its JSON Schema). The file is written ONLY with a grid, so a run without one keeps exactly
+the three result files (and the artifact id) ADR-0107 defined.
+
+<!-- BEGIN GENERATED: artifact-prop-stress -->
+
+| Column | Dtype | Nullable | Unit / meaning |
+|---|---|---|---|
+| `scenario_id` | `String` | no | the scenario the row was replayed under |
+| `cell_id` | `String` | no | the grid cell ('baseline', 'cost=1.25', 'worst_corner:…', …) |
+| `axis` | `String` | no | baseline\|cost\|slippage\|delay\|fixed_fee\|worst_corner\|parameter |
+| `cost_multiplier` | `Decimal(precision=38, scale=6)` | no | multiplier on the per-side cost actually charged |
+| `slippage_ticks` | `Int64` | no | adverse ticks per side added to every market fill |
+| `execution_delay_bars` | `Int64` | no | extra bars a decided target waits before it may fill |
+| `fixed_fee_multiplier` | `Decimal(precision=38, scale=6)` | no | multiplier on the attempt's fixed fees |
+| `parameter` | `String` | yes | the numeric strategy parameter a parameter cell moves |
+| `parameter_delta` | `Decimal(precision=38, scale=6)` | yes | the relative move (-0.10, +0.10) |
+| `parameter_value` | `Float64` | yes | the value the variant config bound |
+| `start_trade_date` | `Date` | no | Globex trade date the attempt started at |
+| `complete` | `Boolean` | no | true when d + H fits in the data |
+| `outcome` | `String` | no | pass \| fail \| timeout \| horizon \| censored (ADR-0107 section 4) |
+| `breached_rule` | `String` | yes | the rule id of the first hard breach |
+| `net_cash_usd` | `Decimal(precision=38, scale=6)` | no | USD; payouts minus fees under the cell's assumptions |
+| `slippage_clipped_fills` | `Int64` | no | market fills the cell's slippage clipped to the bar |
+
+<!-- END GENERATED: artifact-prop-stress -->
+
+`cell_id` is stable and readable (`baseline`, `cost=1.25`, `slippage=1`, `delay=1`,
+`fixed_fee=2`, `worst_corner:cost=2,slippage=2,delay=1`, `parameter:n:m10pct`) and `axis` names the
+kind (`baseline | cost | slippage | delay | fixed_fee | worst_corner | parameter`). A parameter cell
+also carries `parameter`, `parameter_delta` (the relative move, `-0.10`/`0.10`) and
+`parameter_value` (the value the variant config bound); a non-parameter cell leaves those null.
+`outcome` is one of ADR-0107 section 4's five classes under the cell's assumptions and
+`net_cash_usd` is payouts minus fees; `slippage_clipped_fills` counts the market fills whose adverse
+slippage was clipped to the bar's extreme.
+
+The `stress` block is
+`{schema_version, kind: "prop_stress", grid, grid_sha256, common_random_numbers, scenarios,
+parameter_neighbourhood, flips, source_note}`. `grid` records the file's axes verbatim (decimal
+strings), and `scenarios` holds one entry per scenario with `cells`, `axes`
+(`{axis: {cell_id: change from the baseline}}`), `worst_corner` (`{cell_id, pass_probability,
+pass_probability_change}`, all null when the grid declares no corner) and `monotonicity`
+(`{checked, pairs_checked, excluded_rules, reason}`: `checked` is false when the ruleset declares a
+share-shaped or cap-shaped rule, which is then listed in `excluded_rules`). Each cell reuses the
+`probability` and `cash` document shapes of the baseline (its probability is always
+`conditional_pass_probability` with `definitive: false`, and its cash label is the baseline's) and
+adds `bootstrap` (the seeded records, the SAME seed and block length as the baseline's),
+`pass_probability_change`, `mean_net_cash_usd`, `mean_net_cash_change_usd`, `dominant_failure_rule`,
+`flips {to_fail, to_pass}` and `slippage_clipped_fills`. `parameter_neighbourhood` is
+`{enabled, cells, trials_recorded, trial_family, reason}`: every parameter cell is recorded as a C6
+trial, and `reason` says why an enabled neighbourhood produced no cell.
+
 `summary.json` (`crucible schema --kind prop-evaluation`) has one `scenarios` entry per scenario
 simulated:
 

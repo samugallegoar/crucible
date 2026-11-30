@@ -91,7 +91,7 @@ bottom (siblings in one layer must not import each other):
 | 6 | execution and portfolio | `execution`, `portfolio` |
 | 6b | expression language | `dsl` (typed causal expressions, ADR-0096; evaluation and compilation, ADR-0098; reads the CME session calendar for the session features) |
 | 7 | ledger, data, orders | `accounting`, `data`, `orders`, `live.rows` |
-| 8 | kernel | `core.clock`, `core.queue`, `core.logging` above `core.checkpoint` above `core.events`, `core.interfaces`, `core.instruments` above `core.drawdown` (the one maximum-drawdown definition, ADR-0071) above `core.types`, `core.errors`, `core.invariants`, `core.setup_fingerprint`, `core.stats` (the one Sharpe/degenerate-return definition, ADR-0079) |
+| 8 | kernel | `core.clock`, `core.queue`, `core.logging` above `core.checkpoint` above `core.events`, `core.interfaces`, `core.instruments` above `core.drawdown` (the one maximum-drawdown definition, ADR-0071) above `core.invariants` (it raises `core.errors.InvariantViolation`; C7c, ADR-0110) above `core.types`, `core.errors`, `core.setup_fingerprint`, `core.stats` (the one Sharpe/degenerate-return definition, ADR-0079) |
 
 Why these directions: strategies and portfolio code sit *below* the engine, so a strategy can
 never import the engine, the store or an artifact writer (`strategy` and `portfolio` are also
@@ -147,7 +147,8 @@ crucible/
   prop/        sourced versioned prop-firm rulesets (ruleset.py), one evaluator per rule kind
                (rules.py), the AccountOverlay the futures simulation calls inside each bar
                (overlay.py), one attempt over one start date (attempt.py), rule coverage and
-               evaluation status (coverage.py) (ADR-0106)
+               evaluation status (coverage.py) (ADR-0106), a stress grid over an evaluation's start
+               dates (stress.py, ADR-0110)
   analytics/   compute_metrics (bootstrap CIs), build_trades, attribution, plots, render_report
   validation/  splitters, trial registry (DuckDB), DSR/PBO, sensitivity, Monte Carlo, null tests,
                factor regression, contamination flagging
@@ -156,8 +157,8 @@ crucible/
                artifacts), artifacts.py (artifact schemas, schema_version, load_experiment),
                scenario fan-out, sweeps, perturbation, null tests, promotion, vectorized runner,
                futures_config/run/artifacts/signals/document + futures_batch + futures_stats
-               + futures_trials (ADR-0095/0100/0103/0104), vault.py (holdout registrations,
-               human authorization, the single evaluation, ADR-0105)
+               + futures_trials + futures_prop (ADR-0095/0100/0103/0104/0107/0110), vault.py
+               (holdout registrations, human authorization, the single evaluation, ADR-0105)
   live/        DataFeed/Broker Protocols, ReplayDataFeed, PaperBroker/PaperRuntime, SimulatedVenue,
                VenueDataFeed, VenueExecution, LiveRuntime (behind `live.enabled`)
   strategy_spec/ declarative strategy specs (YAML/JSON) compiled to a vectorized SignalFunction

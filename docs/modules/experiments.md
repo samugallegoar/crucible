@@ -325,6 +325,14 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   `PROP_ATTEMPTS_SCHEMA` is the attempt frame's contract, `prop_evaluation_json_schema()` is
   `summary.json`'s JSON Schema and `attempts_frame`/`covered_intervals`/`evaluation_basis` are the
   pieces a test hand-checks. Nothing here records a trial.
+  **C7c stress (ADR-0110):** `run_prop_evaluation(..., stress=StressGrid)` replays every grid cell
+  over the baseline's start dates (common random numbers), writes `prop_stress.parquet` and a
+  `stress` block in `summary.json`, and records each PARAMETER cell as a C6 trial
+  (`mode = prop_stress_parameter`, the variant's candidate id, no submission event). The grid, its
+  cells, the tallies and the monotonicity check live in `crucible.prop.stress`; this module supplies
+  the per-cell runner (it needs the prepared run and the store) and the pydantic documents. Without
+  `stress` the artifact is exactly C7b's: the basis (and the evaluation id) gains `stress=<sha256>`
+  only when a grid is present. `prop_stress_json_schema()` is the block's JSON Schema.
 - `futures_signals.py` — the futures signal bridge (ADR-0094, ADR-0098): `futures_targets` turns a
   `StrategySpec`, a `FuturesSignalFunction` or a compiled DSL `CompiledSignal` into the targets and
   the `on_schedule` column of `execution.futures_sim.simulate_futures`. Signal on the

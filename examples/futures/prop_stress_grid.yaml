@@ -1,0 +1,42 @@
+# A prop stress grid (C7c, ADR-0110): what `crucible futures prop --stress` replays around the
+# baseline evaluation.
+#
+#   uv run crucible futures prop --config examples/futures/es_sma_cross.yaml \
+#       --ruleset rulesets/prop/topstep/...yaml --horizon 20 --execution-mode automated \
+#       --stress examples/futures/prop_stress_grid.yaml --store data/processed --artifacts experiments
+#
+# Every cell replays the SAME start dates with the baseline's bootstrap seed, so a difference
+# between two cells is the stress and not a different sample (common random numbers). The default
+# cells are one-at-a-time around the baseline plus the joint worst corner. Nothing here is a
+# threshold and nothing produces a verdict: the derived values are descriptive, and judging them
+# belongs to C7e.
+#
+#   cost_multipliers         the per-side cost the attempt actually pays (the ruleset's commission
+#                            plus the components charged on top). FIXED fees are not multiplied:
+#                            they have their own axis below, off by default.
+#   slippage_ticks           whole ticks added AGAINST every market fill (entries, exits, stops
+#                            and liquidations). A moved price that would leave the bar's
+#                            [low, high] is clipped to the extreme and counted in the artifact.
+#   execution_delay_bars     bars a decided target waits before it may fill, at the later bar's
+#                            open. Needs the next-open fill timing (the default).
+#   fixed_fee_multipliers    the attempt's evaluation, activation, monthly and reset fees. Off by
+#                            default: a published subscription is not a sourced market cost.
+#   parameter_neighbourhood  move each numeric strategy parameter by -10%/+10%, one at a time.
+#                            OFF by default: a moved parameter is a different candidate, so every
+#                            cell is recorded as a C6 trial (ADR-0103) and a reader must ask for it.
+#   joint_worst_corner       add the cell that combines the worst cost, the worst slippage and the
+#                            worst delay.
+#
+# Every axis must contain its baseline value (cost 1, slippage 0, delay 0, fixed fee 1): a grid
+# without a baseline has nothing to compare against.
+kind: prop_stress_grid
+schema_version: 1
+name: retail-futures-default
+cost_multipliers: ["1", "1.25", "1.5", "2"]
+slippage_ticks: [0, 1, 2]
+execution_delay_bars: [0, 1]
+fixed_fee_multipliers: ["1"]
+parameter_neighbourhood:
+  enabled: false
+  deltas: ["-0.10", "0", "0.10"]
+joint_worst_corner: true
