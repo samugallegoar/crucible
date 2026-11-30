@@ -540,6 +540,15 @@ def _strategy_section() -> Section:
                 rows.append(
                     Row((f"`{name}`", f"`{module}`", "example (vectorized signal)"), None, None)
                 )
+    for path in sorted((ROOT / "examples").glob("*/futures_signal.py")):
+        module = f"examples.{path.parent.name}.futures_signal"
+        mod = importlib.import_module(module)
+        for name, func in sorted(inspect.getmembers(mod, inspect.isfunction)):
+            # the signal itself, not its helpers: a FuturesSignalFunction declares scale_invariant
+            if func.__module__ == module and name[:1] != "_" and hasattr(func, "scale_invariant"):
+                rows.append(
+                    Row((f"`{name}`", f"`{module}`", "example (futures signal)"), None, None)
+                )
     return Section(
         "Strategies",
         ("Name", "Module", "Kind"),

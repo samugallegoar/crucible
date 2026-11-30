@@ -165,6 +165,17 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   data with no genuine structure (ADR-0019). Distinct
   from Monte Carlo, which varies config or resamples returns but never the
   underlying bars.
+- **null probe** — a strategy with **no edge by construction**, used to
+  measure a prop firm's rules and costs independently of skill: one contract,
+  one entry per session at a fixed clock, long or short with probability 1/2
+  from a generator seeded by `(seed, trade date)`, held to a symmetric 1R
+  bracket or the session's flat time (ADR-0110). Its expectancy is zero up to
+  tick rounding before costs, so the pass probability it reports *is* the
+  ruleset's harshness for that instrument, window and horizon. It is a probe,
+  never a strategy, and no result from it is trading advice. Implementation:
+  `examples/null_probe/futures_signal.py` (`null_probe_signal`,
+  `bracket_ticks`, `null_probe_config`), example config
+  `examples/futures/null_probe.yaml`.
 - **OOS (out-of-sample)** — data not used to fit or select a
   strategy/model; only OOS performance is aggregated into validation
   results.

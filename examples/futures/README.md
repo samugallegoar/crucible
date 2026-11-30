@@ -145,3 +145,16 @@ example is exercised (including the "no 15-minute bar spans a maintenance break"
 `tests/integration/test_futures_batch.py` under `-m bench`, and the walk-forward example by
 `tests/integration/test_futures_walkforward.py` under `-m bench` (its identities: the fold chain
 adds up and every fold that selected charged a terminal exit).
+
+## null_probe.yaml — a probe, not a strategy
+
+`null_probe.yaml` is a run of the **null probe** (`examples/null_probe/futures_signal.py`, ADR-0110):
+a signal with zero edge by construction — one ES contract, one entry per session at 10:00
+`America/New_York`, a seeded coin flip for the side, held to a symmetric 1R bracket or the session's
+flat time. Its expectancy is zero up to tick rounding before costs, so a prop evaluation of it
+(`crucible futures prop --config examples/futures/null_probe.yaml --ruleset …`) reports **how hard a
+firm's rules and costs are**, independent of any trading idea. It makes no performance claim, it is
+never a trading recommendation, and the file is the output of
+`null_probe_config(risk_fraction="0.005", account_size_usd="50000", …)` — 250 USD of risk over ES's
+12.50 USD tick, i.e. 20 ticks — so no bracket is a literal someone has to trust.
+

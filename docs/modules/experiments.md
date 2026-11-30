@@ -340,6 +340,25 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
     refused.
 
   It returns a provenance record. The run that uses it is C3b-3.
+
+  **The null probe** (`examples/null_probe/futures_signal.py`, a `FuturesSignalFunction`, its
+  example config `examples/futures/null_probe.yaml`, ADR-0110) is the one implementation that
+  ships with the repository, as an EXAMPLE and explicitly as a PROBE, never a strategy. It has no
+  edge by construction: exactly one entry per session, decided on the bar that closes at
+  `entry_time` (`HH:MM`, default `10:00` `America/New_York`, the bar's label being its end) and
+  filled at the next bar's open — no bar at that clock, no trade, never a late entry; one
+  contract, long or short with probability 1/2 from
+  `numpy.random.default_rng([seed, trade_date])`, so the direction reads no market data and does
+  not depend on the window start; held to the symmetric 1R bracket or the run's declared flat clock
+  (`session.exit_at`, `11:55` Chicago in the shipped cell — a fixed clock rather than
+  `flat_by_close`, because the data's MLK 2024 early close is not in the transcribed CME table).
+  `bracket_ticks(risk_fraction, account_size_usd, tick_value_usd)` is
+  `round(risk_fraction * account_size_usd / tick_value)` in whole ticks (`ROUND_HALF_UP`,
+  refused below one tick) and `null_probe_config(...)` writes the whole run cell, so the example
+  config is that function's output. Its expectancy is zero up to tick rounding, minus costs: the
+  pass probability a prop evaluation reports for it measures the firm's rules and costs, not
+  skill. `probe_entries` is the per-session direction table the tests and the calibration report
+  read.
 - `config.py` — the frozen pydantic `ExperimentConfig` tree, `load_config`, `config_hash`,
   `canonical_yaml` (fields in `docs/SCHEMAS.md`).
 - `runner.py` — `run_experiment`, `run_experiment_parallel`, `run_with_scenarios`, `rebuild_report`,
@@ -692,8 +711,12 @@ the whole model.
     partial or factor-adjusted version.
   - It does not stop or flag an account whose equity falls to zero or below. It keeps trading;
     `min_equity_usd` and the daily ledger show it. Ruin and prop-firm rules are C7.
-  - `FuturesSignalFunction` is a stub Protocol: no implementation ships in the package (the tests
-    hold fixtures; a spec goes through `spec_positions`).
+  - `FuturesSignalFunction` ships no implementation inside the package (the tests hold fixtures;
+    a spec goes through `spec_positions`). The one implementation that travels with the repository
+    is an EXAMPLE, `examples.null_probe.futures_signal:null_probe_signal`: the null probe, a
+    zero-edge calibration signal (a coin flip per session at a fixed clock, one contract, a
+    symmetric 1R bracket) whose prop pass probability measures rules and costs, not skill. It is a
+    probe, never a strategy.
 - `artifact_id` is verified, not enforced: nothing stops a process with disk access from editing an
   artifact and re-sealing it (ADR-0084). Runs written before it have no id (`verify` says so).
 - `ArtifactStore` and `RunRegistry` are stub Protocols: `run_experiment` writes the layout itself and `crucible compare` reads the trial registry directly.

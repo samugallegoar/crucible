@@ -137,7 +137,7 @@ data accessor must be covered. There is no parametrized matrix: the matrix is **
 strategy or runtime** (`test_poisoned_future.py` momentum, `_trend_demo`, `_overfit_demo`,
 `_live_`, `_paper_`, `test_vectorized_poisoned_future.py`), and
 `test_architecture_conformance.py::test_every_example_strategy_is_in_the_lookahead_harness` fails
-if an `examples/<name>/strategy.py` has none.
+if an `examples/<name>/strategy.py` or `examples/<name>/futures_signal.py` has none.
 
 The three families:
 

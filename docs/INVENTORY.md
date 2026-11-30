@@ -285,6 +285,7 @@ Every one must be in the lookahead harness matrix (`tests/README.md`).
 | `RandomDirection` | `examples.trend_demo.strategy` | example |
 | `TrendFollower` | `examples.trend_demo.strategy` | example |
 | `trend_follower_signal` | `examples.trend_demo.vectorized_signal` | example (vectorized signal) |
+| `null_probe_signal` | `examples.null_probe.futures_signal` | example (futures signal) |
 
 ## Example configs
 

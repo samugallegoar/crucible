@@ -136,5 +136,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0107](0107-firm-rulesets-and-attempt-statistics.md) | Firm rulesets as sourced, hash-locked data with owner-only verification; attempt sequences, censoring and pass probability with an overlapping-attempt block bootstrap | accepted | Files. Each ruleset is a file `rulesets/prop/<firm>/<ruleset_id>.v<N>.yaml` |
 | [0108](0108-test-suite-speed-and-order-independence.md) | An order-independent, faster test suite | accepted | The suite runs in random order (`pytest-randomly`, dev dependency), and every run prints the seed |
 | [0109](0109-shard-the-suite-across-runners.md) | Shard the test suite across runners, and prove the shards add up | accepted | One run per change, and a superseded one is cancelled. `on: push: branches: [main]` plus `pull_request`, with `concurrency: {group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true}` |
+| [0110](0110-the-null-probe.md) | The null probe, a zero-edge signal that calibrates prop-firm rule harshness | ? | The probe is an example, not library code. `examples/null_probe/futures_signal.py` implements `FuturesSignalFunction` and is addressed by `strategy.entrypoint` … |
 
 <!-- END GENERATED: adr-index -->
