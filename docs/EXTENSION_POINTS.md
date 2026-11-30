@@ -34,6 +34,7 @@ implementation yet; it must say so in its module's *Known gaps*).
 | `crucible.execution.interfaces.FillModel` | execution | none | none | n/a: fills are produced inside `LadderExecutionSimulator._evaluate*`; a new order type is an evaluation arm there (`docs/modules/orders.md`) | `docs/modules/execution.md` | none | stub |
 | `crucible.execution.backend.ExecutionBackend` | execution | none: `BacktestEngine(execution_backend_factory=...)` | `live.enabled`, `live.venue` (selects the venue backend) | outline in [ExecutionBackend](#executionbackend) | `docs/modules/execution.md` | `crucible.execution.ladder.LadderExecutionSimulator`, `crucible.live.execution.VenueExecution` | implemented |
 | `crucible.execution.interfaces.AccountOverlay` | execution | none: passed as `account=` to `simulate_futures` | none yet (the futures run config that selects one is C7b) | n/a: implement `begin_bar`, `admit`, `favorable`, `breach_prices`, `forced_flat`, `breach_filled`, `fill`, `end_bar`, `finish`, `closed`, `events` (ADR-0106 section 3) | `docs/modules/prop.md` | `crucible.prop.overlay.PropAccountOverlay` | implemented |
+| `crucible.prop.stress.CellRunner` | prop | none: built by `crucible.experiments.futures_prop.run_prop_evaluation` as `_CellRunner` | none: the stress GRID selects the cells, never the runner | n/a: one method, `__call__(cell) -> tuple[CellObservation, ...]` over the BASELINE's start dates (C7c, ADR-0110) | `docs/modules/prop.md` | `crucible.experiments.futures_prop._CellRunner` | implemented |
 | `crucible.prop.costs.ComponentFeeSource` | prop | none | none: passed as `fee_source=` to `simulate_attempt` | n/a: one method `lookup(root, when, profile=..., components=[...])` returning a `FeeLookup` (priced components plus a named reason per gap, never a zero fee) plus `source_sha256` | `docs/modules/prop.md` | `crucible.prop.costs.ComponentFeeTable`, `crucible.prop.costs.StoreComponentFees` | implemented |
 | `crucible.risk.engine.PreTradeLimit` | risk | `risk/registry.py::build_pre_trade_limit` | `risk.pre_trade[].type` | [PreTradeLimit](#pretradelimit) | `docs/modules/risk.md` | `crucible.risk.limits.MaxOrderNotionalLimit`, `crucible.risk.limits.MaxGrossExposureLimit`, `crucible.risk.limits.InsufficientCashLimit`, `crucible.risk.limits.MarginRequirementLimit` | implemented |
 | `crucible.risk.engine.MarkLimit` | risk | `risk/registry.py::build_mark_limit` | `risk.mark[].type` | [MarkLimit](#marklimit) | `docs/modules/risk.md` | `crucible.risk.limits.DrawdownHaltLimit`, `crucible.risk.limits.DailyLossFlattenLimit`, `crucible.risk.limits.MarginCallLimit` | implemented |
@@ -354,6 +355,20 @@ class MeanOfMeans:
 ```
 
 Takes an explicit `numpy.random.Generator`; never the global RNG.
+
+### CellRunner
+
+```python minimal
+# implements: crucible.prop.stress.CellRunner
+class AlwaysBaseline:
+    def __call__(self, cell):
+        """One observation per baseline start, in date order (a tuple, not a mapping)."""
+        return ()
+```
+
+The experiment layer supplies the real one (`_CellRunner`, C7c); a test can supply a stub that
+returns hand-written observations, which is how the stress aggregation is tested without simulating.
+A new stress report therefore needs no change to `crucible.prop.stress`.
 
 ### Invariant
 

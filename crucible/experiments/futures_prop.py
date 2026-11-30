@@ -62,7 +62,7 @@ import datetime as dt
 import hashlib
 import json
 import shutil
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
@@ -86,6 +86,7 @@ from crucible.data.econ_events import (
 from crucible.data.exchange_fees import ParticipantProfile
 from crucible.data.store import ParquetDataStore
 from crucible.data.vault import refuse_protected_window
+from crucible.execution.futures_sim import CostSchedule, ExecutionPolicy
 from crucible.experiments.artifact_id import read_seal, seal_artifact, write_manifest
 from crucible.experiments.futures_config import (
     FuturesRunConfig,
@@ -114,6 +115,7 @@ from crucible.prop.costs import (
     UPPER_BOUND_COMPARABILITY_NOTE,
     UPPER_BOUND_COST_LABEL,
     UPPER_BOUND_REASON,
+    ComponentFeeSource,
     CostAssumption,
     load_cost_assumption,
     store_component_fees,
@@ -133,9 +135,22 @@ from crucible.prop.scenarios import (
 from crucible.prop.scenarios import (
     scenarios as scenario_list,
 )
+from crucible.prop.stress import (
+    CellObservation,
+    CellRunner,
+    CellTally,
+    StressCell,
+    StressGrid,
+    check_monotonicity,
+    excluded_rule_ids,
+    grid_cells,
+    grid_sha256,
+    tally,
+)
+from crucible.validation.trial_registry import PROP_STRESS_MODE, DuckDBTrialRegistry
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from numpy.typing import NDArray
 
@@ -277,6 +292,46 @@ _SOURCE_NOTE = (
     "application, and a ruleset stays unverified until the owner confirms it (ADR-0107)."
 )
 """Recorded verbatim in the summary and the manifest."""
+
+
+PROP_STRESS_SCHEMA: dict[str, pl.DataType] = {
+    "scenario_id": pl.String(),  # the scenario the row was replayed under
+    "cell_id": pl.String(),  # the grid cell ('baseline', 'cost=1.25', 'worst_corner:…', …)
+    "axis": pl.String(),  # baseline|cost|slippage|delay|fixed_fee|worst_corner|parameter
+    "cost_multiplier": pl.Decimal(38, 6),  # multiplier on the per-side cost actually charged
+    "slippage_ticks": pl.Int64(),  # adverse ticks per side added to every market fill
+    "execution_delay_bars": pl.Int64(),  # extra bars a decided target waits before it may fill
+    "fixed_fee_multiplier": pl.Decimal(38, 6),  # multiplier on the attempt's fixed fees
+    "parameter": pl.String(),  # nullable: the numeric strategy parameter a parameter cell moves
+    "parameter_delta": pl.Decimal(38, 6),  # nullable: the relative move (-0.10, +0.10)
+    "parameter_value": pl.Float64(),  # nullable: the value the variant config bound
+    "start_trade_date": pl.Date(),  # Globex trade date the attempt started at
+    "complete": pl.Boolean(),  # true when d + H fits in the data
+    "outcome": pl.String(),  # pass | fail | timeout | horizon | censored (ADR-0107 section 4)
+    "breached_rule": pl.String(),  # nullable: the rule id of the first hard breach
+    "net_cash_usd": pl.Decimal(38, 6),  # USD; payouts minus fees under the cell's assumptions
+    "slippage_clipped_fills": pl.Int64(),  # market fills the cell's slippage clipped to the bar
+}
+"""``prop_stress.parquet``: one row per (scenario, cell, start), present only with a grid.
+
+It is written only when a stress grid is given, so a run without ``--stress`` keeps exactly its
+two result files and its digest (ADR-0110): the file is additive, never a renamed default.
+"""
+
+STRESS_RESULT_FILE: Final = "prop_stress.parquet"
+"""The stress result file, written only when a grid is given."""
+
+STRESS_RESULT_FILES: Final = (*RESULT_FILES, STRESS_RESULT_FILE)
+"""Every result file of a stress evaluation: the baseline's three plus the stress parquet."""
+
+_STRESS_SOURCE_NOTE = (
+    "Every stress number is a property of the simulated attempt sequence under one worse "
+    "assumption, not an assessment of the strategy: there is no threshold and no verdict. A "
+    "parameter cell is a different candidate and counts as a trial; a cost cell is not a new "
+    "candidate and records no trial. A cell inherits the baseline's labels, because multiplying "
+    "a ceiling is still a ceiling."
+)
+"""Recorded verbatim in the stress block of ``summary.json``."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -506,6 +561,144 @@ class PropEvaluationSummary(_Strict):
 def prop_evaluation_json_schema() -> dict[str, object]:
     """The JSON Schema of ``summary.json`` (``crucible schema --kind prop-evaluation``)."""
     return PropEvaluationSummary.model_json_schema()
+
+
+# ---------------------------------------------------------------------------------------------
+# a2. the stress report (C7c, ADR-0110)
+
+
+class PropStressNeighbourhood(_Strict):
+    """The parameter-neighbourhood block of the grid, as the artifact records it."""
+
+    enabled: bool
+    deltas: list[str]
+
+
+class PropStressGrid(_Strict):
+    """The exact stress grid a run used (its axes, verbatim as decimal strings)."""
+
+    kind: Literal["prop_stress_grid"]
+    schema_version: Literal[1]
+    name: str
+    cost_multipliers: list[str]
+    slippage_ticks: list[int]
+    execution_delay_bars: list[int]
+    fixed_fee_multipliers: list[str]
+    parameter_neighbourhood: PropStressNeighbourhood
+    joint_worst_corner: bool
+
+
+class PropStressFlips(_Strict):
+    """Attempts whose EVALUATION CLASS changed between the baseline and a cell.
+
+    ``to_fail`` counts attempts that passed at the baseline and fail under the stress (the flips
+    that make a pass probability an artefact of the configuration); ``to_pass`` counts the reverse,
+    which a monotone cost increase cannot produce (invariant I15). Neither is a probability and
+    neither is a verdict.
+    """
+
+    to_fail: int
+    to_pass: int
+
+
+class PropStressCell(_Strict):
+    """One cell of the grid: its assumptions, counts, probability, cash, flips and labels.
+
+    ``probability``/``cash`` reuse the baseline evaluation's document shapes. A cell's probability
+    is never definitive (it is a replay of the baseline under a worse assumption) and its cash
+    label is the baseline's: an upper-bound cost file stays ``lower_bound`` when multiplied.
+    """
+
+    cell_id: str
+    axis: str
+    cost_multiplier: str
+    slippage_ticks: int
+    execution_delay_bars: int
+    fixed_fee_multiplier: str
+    parameter: str | None
+    parameter_delta: str | None
+    parameter_value: float | None
+    is_baseline: bool
+    starts: int
+    complete_starts: int
+    counts: dict[str, int]
+    probability: PropProbability
+    bootstrap: dict[str, PropBootstrapRecord]
+    """The seeded bootstrap records of this cell: the SAME seed and block length as the baseline's,
+    which is what makes two cells comparable (common random numbers, ADR-0110)."""
+    pass_probability_change: float | None
+    mean_net_cash_usd: str | None
+    mean_net_cash_change_usd: str | None
+    cash: PropCash
+    dominant_failure_rule: str | None
+    flips: PropStressFlips
+    slippage_clipped_fills: int
+    cost_bound: Literal["upper"] | None
+    comparability_note: str | None
+    estimate_status: str
+
+
+class PropStressWorstCorner(_Strict):
+    """The joint worst corner's pass probability and its change from the baseline (descriptive)."""
+
+    cell_id: str | None
+    pass_probability: float | None
+    pass_probability_change: float | None
+
+
+class PropStressMonotonicity(_Strict):
+    """Whether invariant I15 was checked, and the rules it did not speak for.
+
+    ``excluded_rules`` is non-empty when the ruleset declares a share-shaped or cap-shaped rule (a
+    consistency share, a payout cap, a scaling plan, an activity requirement): those can make a
+    cost increase turn a fail into a pass on purpose, so the identity is not checked and the
+    artifact says exactly which rules kept it silent.
+    """
+
+    checked: bool
+    pairs_checked: int
+    excluded_rules: list[str]
+    reason: str | None
+
+
+class PropStressScenario(_Strict):
+    """Every cell of one scenario, the per-axis changes, the worst corner and the monotonicity."""
+
+    scenario_id: str
+    baseline_cell_id: str
+    cells: list[PropStressCell]
+    axes: dict[str, dict[str, float | None]]
+    worst_corner: PropStressWorstCorner
+    monotonicity: PropStressMonotonicity
+
+
+class PropStressParameters(_Strict):
+    """The parameter neighbourhood as it ran: off, empty, or the trials it recorded."""
+
+    enabled: bool
+    cells: int
+    trials_recorded: int
+    trial_family: str
+    reason: str | None
+
+
+class PropStress(_Strict):
+    """``summary.json["stress"]``: the grid, its cells and the derived descriptives (C7c)."""
+
+    schema_version: Literal[1]
+    kind: Literal["prop_stress"]
+    grid: PropStressGrid
+    grid_sha256: str
+    common_random_numbers: str
+    scenarios: list[PropStressScenario]
+    parameter_neighbourhood: PropStressParameters
+    flips: PropStressFlips
+    source_note: str
+
+
+def prop_stress_json_schema() -> dict[str, object]:
+    """The JSON Schema of the stress block (``crucible schema --kind prop-stress``)."""
+    return PropStress.model_json_schema()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1287,6 +1480,559 @@ def attempts_frame(
 
 
 # ---------------------------------------------------------------------------------------------
+# f2. the stress grid (C7c, ADR-0110)
+
+
+def numeric_parameters(config: FuturesRunConfig) -> tuple[str, ...]:
+    """The numeric entries of ``strategy.params``, sorted: the parameter-neighbourhood domain.
+
+    A boolean is refused as a parameter (it is an ``int`` subclass and a relative move of a flag
+    means nothing), and so is a non-numeric value: only a number can be moved by a percentage. A
+    config without such a parameter has an EMPTY neighbourhood, which the artifact reports rather
+    than inventing a parameter to move.
+    """
+    return tuple(
+        sorted(
+            name for name, value in config.strategy.params.items() if type(value) in (int, float)
+        )
+    )
+
+
+def parameter_variant(
+    config: FuturesRunConfig, name: str, delta: Decimal
+) -> tuple[FuturesRunConfig, float]:
+    """The config with ``strategy.params[name]`` moved by ``delta`` (a new candidate, ADR-0103).
+
+    The value is re-validated from scratch, so the variant has its own config hash and candidate
+    id: a moved parameter is a different candidate, which is why its cell counts as a trial. An
+    integer parameter is rounded to the nearest integer and a ``delta`` that rounds back to the
+    current value is REFUSED -- a cell that moves nothing would report the baseline's numbers
+    under another name.
+    """
+    current = config.strategy.params.get(name)
+    if type(current) not in (int, float):
+        msg = (
+            f"strategy.params[{name!r}] = {current!r} is not a number, so a relative move has no "
+            "meaning: the parameter neighbourhood only moves int and float parameters"
+        )
+        raise ConfigurationError(msg)
+    assert isinstance(current, int | float)
+    moved = float(current) * (1.0 + float(delta))
+    value: float | int = round(moved) if type(current) is int else moved
+    if value == current:
+        msg = (
+            f"the parameter neighbourhood move of {name}={current!r} by {delta} rounds back to "
+            f"{value!r}: a cell that changes no value would only repeat the baseline. Widen the "
+            "deltas, or drop this parameter from the grid"
+        )
+        raise ConfigurationError(msg)
+    dumped = config.model_dump(mode="python")
+    strategy = dumped["strategy"]
+    assert isinstance(strategy, dict)
+    params = strategy["params"]
+    assert isinstance(params, dict)
+    params[name] = value
+    return type(config).model_validate(dumped), value
+
+
+def _stress_probability(
+    cell_tally: CellTally,
+    *,
+    baseline: PropScenarioSummary,
+    evaluation_id: str,
+    horizon_trading_days: int,
+    resamples: int,
+    confidence: float,
+) -> tuple[PropProbability, PropBootstrapRecord | None]:
+    """One cell's pass probability, its interval and the baseline's labels plus the stress one.
+
+    The interval is the SAME seeded circular block bootstrap as the baseline's (same evaluation id,
+    same statistic name, same block length), which is the common-random-numbers rule: two cells
+    differ because of the stress, never because a different sample was drawn.
+    """
+    interval, record = _interval_document(
+        cell_tally.complete_indicator,
+        evaluation_id=evaluation_id,
+        statistic_name=PASS_PROBABILITY,
+        horizon_trading_days=horizon_trading_days,
+        resamples=resamples,
+        confidence=confidence,
+        what="pass probability",
+    )
+    all_starts = cell_tally.starts
+    censored = cell_tally.censored
+    reasons = [
+        *baseline.probability.reasons,
+        f"cell {cell_tally.cell.cell_id!r} replays the baseline's starts under a stressed "
+        "assumption, so its probability is never definitive",
+    ]
+    probability = PropProbability(
+        field=CONDITIONAL_PASS_PROBABILITY,
+        value=cell_tally.pass_probability,
+        interval=interval,
+        bounds=PropBounds(
+            low=_ratio(cell_tally.passes, all_starts),
+            high=_ratio(cell_tally.passes + censored, all_starts),
+        ),
+        passes=cell_tally.passes,
+        passes_complete=cell_tally.passes_complete,
+        complete_starts=cell_tally.complete_starts,
+        all_starts=all_starts,
+        censored=censored,
+        effective_independent_attempts=(
+            None
+            if not cell_tally.complete_starts
+            else cell_tally.complete_starts / horizon_trading_days
+        ),
+        evaluation_status=baseline.probability.evaluation_status,
+        definitive=False,
+        reasons=reasons,
+    )
+    return probability, record
+
+
+def _stress_cell_document(
+    cell_tally: CellTally,
+    *,
+    baseline: PropScenarioSummary,
+    baseline_mean_cash: Decimal | None,
+    evaluation_id: str,
+    horizon_trading_days: int,
+    resamples: int,
+    confidence: float,
+    estimate_status: str,
+) -> PropStressCell:
+    """One cell's document: counts, probability, cash, dominant failure rule and flips."""
+    cell = cell_tally.cell
+    probability, pass_record = _stress_probability(
+        cell_tally,
+        baseline=baseline,
+        evaluation_id=evaluation_id,
+        horizon_trading_days=horizon_trading_days,
+        resamples=resamples,
+        confidence=confidence,
+    )
+    cash_interval, cash_record = _interval_document(
+        cell_tally.cash_values,
+        evaluation_id=evaluation_id,
+        statistic_name="mean_net_cash_usd",
+        horizon_trading_days=horizon_trading_days,
+        resamples=resamples,
+        confidence=confidence,
+        what="mean net cash per attempt",
+    )
+    mean_cash = cell_tally.mean_net_cash_usd
+    change = (
+        None
+        if mean_cash is None or baseline_mean_cash is None
+        else str((mean_cash - baseline_mean_cash).quantize(Decimal("0.000001")))
+    )
+    baseline_value = baseline.probability.value
+    change_probability = (
+        None
+        if cell_tally.pass_probability is None or baseline_value is None
+        else cell_tally.pass_probability - baseline_value
+    )
+    return PropStressCell(
+        cell_id=cell.cell_id,
+        axis=cell.axis,
+        cost_multiplier=str(cell.cost_multiplier),
+        slippage_ticks=cell.slippage_ticks,
+        execution_delay_bars=cell.execution_delay_bars,
+        fixed_fee_multiplier=str(cell.fixed_fee_multiplier),
+        parameter=cell.parameter,
+        parameter_delta=None if cell.parameter_delta is None else str(cell.parameter_delta),
+        parameter_value=cell.parameter_value,
+        is_baseline=cell.is_baseline,
+        starts=cell_tally.starts,
+        complete_starts=cell_tally.complete_starts,
+        counts=dict(cell_tally.counts),
+        probability=probability,
+        bootstrap={
+            name: record
+            for name, record in (
+                (PASS_PROBABILITY, pass_record),
+                ("mean_net_cash_usd", cash_record),
+            )
+            if record is not None
+        },
+        pass_probability_change=change_probability,
+        mean_net_cash_usd=None if mean_cash is None else str(mean_cash),
+        mean_net_cash_change_usd=change,
+        cash=PropCash(
+            status=baseline.cash.status,
+            mean_net_cash_usd=None if mean_cash is None else str(mean_cash),
+            interval=cash_interval,
+            reasons=list(baseline.cash.reasons),
+        ),
+        dominant_failure_rule=cell_tally.dominant_failure_rule,
+        flips=PropStressFlips(to_fail=cell_tally.flips_to_fail, to_pass=cell_tally.flips_to_pass),
+        slippage_clipped_fills=cell_tally.slippage_clipped_fills,
+        cost_bound=baseline.cost_bound,
+        comparability_note=baseline.comparability_note,
+        estimate_status=estimate_status,
+    )
+
+
+def _stress_axis_changes(cells: Sequence[PropStressCell]) -> dict[str, dict[str, float | None]]:
+    """The change in pass probability from the baseline, grouped by the cell's axis."""
+    axes: dict[str, dict[str, float | None]] = {}
+    for cell in cells:
+        if cell.is_baseline:
+            continue
+        axes.setdefault(cell.axis, {})[cell.cell_id] = cell.pass_probability_change
+    return axes
+
+
+def _stress_worst_corner(cells: Sequence[PropStressCell]) -> PropStressWorstCorner:
+    """The joint worst corner's cell, when the grid declared one (never a guess when it did not)."""
+    for cell in cells:
+        if cell.axis == "worst_corner":
+            return PropStressWorstCorner(
+                cell_id=cell.cell_id,
+                pass_probability=cell.probability.value,
+                pass_probability_change=cell.pass_probability_change,
+            )
+    return PropStressWorstCorner(cell_id=None, pass_probability=None, pass_probability_change=None)
+
+
+def stress_frame(
+    rows: Sequence[tuple[str, StressCell, Mapping[dt.date, CellObservation]]],
+) -> pl.DataFrame:
+    """``prop_stress.parquet``: one row per (scenario, cell, start), in cell then start order."""
+    out: list[dict[str, object]] = []
+    for scenario_id, cell, observations in rows:
+        for start in sorted(observations):
+            observation = observations[start]
+            out.append(
+                {
+                    "scenario_id": scenario_id,
+                    "cell_id": cell.cell_id,
+                    "axis": cell.axis,
+                    "cost_multiplier": cell.cost_multiplier,
+                    "slippage_ticks": cell.slippage_ticks,
+                    "execution_delay_bars": cell.execution_delay_bars,
+                    "fixed_fee_multiplier": cell.fixed_fee_multiplier,
+                    "parameter": cell.parameter,
+                    "parameter_delta": (
+                        None if cell.parameter is None else (cell.parameter_delta or Decimal(0))
+                    ),
+                    "parameter_value": cell.parameter_value,
+                    "start_trade_date": start,
+                    "complete": observation.complete,
+                    "outcome": observation.outcome,
+                    "breached_rule": observation.breached_rule,
+                    "net_cash_usd": observation.net_cash_usd,
+                    "slippage_clipped_fills": observation.slippage_clipped_fills,
+                }
+            )
+    return pl.DataFrame(out, schema=PROP_STRESS_SCHEMA, strict=True)
+
+
+def _as_observations(items: Sequence[CellObservation]) -> dict[dt.date, CellObservation]:
+    """A runner's tuple as the mapping the tallies read, in start order."""
+    return {item.start: item for item in items}
+
+
+def _baseline_observations(
+    classifications: Sequence[_Classified],
+) -> dict[dt.date, CellObservation]:
+    """The baseline cell's observations, read from the evaluation's own attempts (no re-simulation).
+
+    The baseline cell is the evaluation that was already run: re-simulating it would be a second
+    answer to the same question, and the two could disagree by a float. Its rows are exactly the
+    ``attempts.parquet`` rows of that scenario.
+    """
+    return {
+        item.start: CellObservation(
+            start=item.start,
+            outcome=item.outcome,
+            complete=item.complete,
+            breached_rule=item.attempt.breached_rule,
+            net_cash_usd=item.attempt.net_cash_usd,
+            slippage_clipped_fills=item.attempt.slippage_clipped_fills,
+        )
+        for item in classifications
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _CellRunner:
+    """Replays one evaluation's start dates under one stress cell (the `CellRunner` seam).
+
+    Every field is one input of the attempt sequence the baseline evaluation already ran, so a cell
+    differs from the baseline in exactly the assumptions it carries. ``attempt`` with ``cell=None``
+    is the baseline attempt itself, which is why the runner needs no second code path.
+    """
+
+    scenario: RulesetScenario
+    plan: _EvaluationPlan
+    prepared_now: _Prepared
+    bars_now: pl.DataFrame
+    calendar: SessionCalendar
+    costs: CostSchedule
+    policy: ExecutionPolicy
+    payout_policy: str
+    execution_mode: ExecutionMode
+    news_events: Sequence[NewsEvent]
+    news_coverage: Coverage
+    fee_source: ComponentFeeSource | None
+    cost_assumption: CostAssumption | None
+    profile: ParticipantProfile | None
+
+    def attempt(self, start: dt.date, cell: StressCell | None) -> AttemptResult:
+        """One attempt from ``start``, under ``cell``'s assumptions or the baseline's."""
+        return simulate_attempt(
+            bars=self.bars_now,
+            targets=self.prepared_now.targets,
+            rolls=self.prepared_now.rolls,
+            spec=self.prepared_now.spec,
+            costs=self.costs,
+            ruleset=self.scenario.ruleset,
+            start_trade_date=start,
+            max_horizon_days=self.plan.calendar_days[start],
+            calendar=self.calendar,
+            raw=self.prepared_now.raw,
+            policy=self.policy,
+            payout_policy=self.payout_policy,
+            execution_mode=self.execution_mode,
+            news_events=self.news_events,
+            news_coverage=self.news_coverage,
+            fee_source=self.fee_source,
+            cost_assumption=self.cost_assumption,
+            profile=self.profile,
+            scenario_id=self.scenario.scenario_id,
+            cost_multiplier=Decimal(1) if cell is None else cell.cost_multiplier,
+            fixed_fee_multiplier=Decimal(1) if cell is None else cell.fixed_fee_multiplier,
+            adverse_slippage_ticks=0 if cell is None else cell.slippage_ticks,
+            execution_delay_bars=0 if cell is None else cell.execution_delay_bars,
+        )
+
+    def __call__(self, cell: StressCell) -> tuple[CellObservation, ...]:
+        """The cell's observation for every baseline start, in date order."""
+        out: list[CellObservation] = []
+        for start in self.plan.start_dates:
+            complete = self.plan.is_complete(start)
+            attempt = self.attempt(start, cell)
+            out.append(
+                CellObservation(
+                    start=start,
+                    outcome=classify_attempt(attempt, complete=complete),
+                    complete=complete,
+                    breached_rule=attempt.breached_rule,
+                    net_cash_usd=attempt.net_cash_usd,
+                    slippage_clipped_fills=attempt.slippage_clipped_fills,
+                )
+            )
+        return tuple(out)
+
+
+def _record_parameter_trial(
+    registry: DuckDBTrialRegistry,
+    variant: FuturesRunConfig,
+    prepared_variant: _Prepared,
+    session_hash: str,
+) -> int:
+    """Record one parameter cell as a C6 trial (a different candidate, not a submission event).
+
+    ``mode = PROP_STRESS_MODE`` keeps it out of the family's ``submission_count`` (nothing
+    submitted it) while ``candidate_id`` and ``total_trials`` count it: the parameter search that
+    was actually run is the one a pass probability must be deflated against (ADR-0103, ADR-0110).
+    ``sharpe``/``n_obs`` are null: an attempt sequence is not a daily-returns run, and a fabricated
+    Sharpe would be worse than none.
+    """
+    basis = run_id_basis(variant, prepared_variant.refs, session_hash)
+    run_id = f"{RUN_ID_PREFIX}{hashlib.sha256(basis.encode('utf-8')).hexdigest()[:RUN_ID_HEX]}"
+    return registry.record_trial(
+        variant.run.family,
+        run_id,
+        sharpe=None,
+        mode=PROP_STRESS_MODE,
+        start_ns=prepared_variant.bars.first_ns,
+        end_ns=prepared_variant.bars.last_ns,
+        period_ns=_NS_PER_DAY,
+        candidate_id=candidate_id(variant),
+        n_obs=None,
+    )
+
+
+def _ruleset_rule_kinds(ruleset: PropRuleset) -> list[tuple[str, str]]:
+    """Every declared rule of the ruleset as ``(rule_id, kind)``, pass conditions included."""
+    return [
+        (rule.rule_id, rule.kind)
+        for phase in ruleset.phases
+        for rule in (*phase.rules, *phase.pass_conditions)
+    ]
+
+
+def _parameter_value(config: FuturesRunConfig, cell: StressCell) -> float:
+    """The value a parameter cell's variant config must bind, checked before the grid runs."""
+    if cell.parameter is None or cell.parameter_delta is None:
+        msg = f"cell {cell.cell_id!r} is not a parameter cell, so it has no parameter value"
+        raise ConfigurationError(msg)
+    _variant, value = parameter_variant(config, cell.parameter, cell.parameter_delta)
+    return value
+
+
+def _run_stress_grid(
+    *,
+    stress: StressGrid,
+    chosen: Sequence[RulesetScenario],
+    plan: _EvaluationPlan,
+    prepared: _Prepared,
+    make_runner: Callable[..., CellRunner],
+    summaries: Sequence[PropScenarioSummary],
+    classifications: Sequence[_Classified],
+    config: FuturesRunConfig,
+    store_root: Path,
+    artifacts_root: Path,
+    evaluation_id: str,
+    horizon_trading_days: int,
+    resamples: int,
+    confidence: float,
+    session_hash: str,
+) -> tuple[PropStress, list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]]]:
+    """Replay every cell of the grid over the baseline's starts and build the stress report.
+
+    Common random numbers (ADR-0110): the same start dates, the same bootstrap seed and the same
+    block length as the baseline, so the difference between two cells is the stress. The
+    monotonicity identity (I15) is checked over the cells that cost at least the baseline on the
+    same path, unless the ruleset declares a share- or cap-shaped rule, which is then listed
+    instead.
+    """
+    parameters = numeric_parameters(config) if stress.parameter_neighbourhood.enabled else ()
+    grid = tuple(
+        replace(cell, parameter_value=_parameter_value(config, cell))
+        if cell.parameter is not None
+        else cell
+        for cell in grid_cells(stress, parameters)
+    )
+    baseline_cell = grid[0]
+    registry: DuckDBTrialRegistry | None = None
+    if any(cell.parameter is not None for cell in grid):
+        registry = DuckDBTrialRegistry(artifacts_root / "trial_registry.duckdb")
+    variants: dict[tuple[str, str], _Prepared] = {}
+    trials = 0
+    rows: list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]] = []
+    scenario_documents: list[PropStressScenario] = []
+    total_flips_to_fail = 0
+    total_flips_to_pass = 0
+    for scenario, summary in zip(chosen, summaries, strict=True):
+        baseline = _baseline_observations(
+            [item for item in classifications if item.scenario.scenario_id == scenario.scenario_id]
+        )
+        documents: list[PropStressCell] = []
+        observed: list[tuple[StressCell, Mapping[dt.date, CellObservation]]] = []
+        for cell in grid:
+            if cell.is_baseline:
+                observations = baseline
+            else:
+                prepared_now = prepared
+                if cell.parameter is not None:
+                    assert cell.parameter_delta is not None
+                    key = (cell.parameter, str(cell.parameter_delta))
+                    if key not in variants:
+                        variant, _value = parameter_variant(
+                            config, cell.parameter, cell.parameter_delta
+                        )
+                        prepared_variant = import_prepared_run(variant, store_root)
+                        moved_starts = _start_dates(prepared_variant)
+                        if moved_starts != plan.start_dates:
+                            msg = (
+                                f"the parameter cell {cell.cell_id!r} re-prepares the signal and "
+                                "the start dates changed: a cell must replay the baseline's "
+                                "starts, or its numbers are not comparable"
+                            )
+                            raise DataQualityError(msg)
+                        if registry is not None:
+                            trials = _record_parameter_trial(
+                                registry, variant, prepared_variant, session_hash
+                            )
+                        variants[key] = prepared_variant
+                    prepared_now = variants[key]
+                observations = _as_observations(make_runner(scenario, prepared_now)(cell))
+            cell_tally = tally(cell, observations, baseline=baseline)
+            documents.append(
+                _stress_cell_document(
+                    cell_tally,
+                    baseline=summary,
+                    baseline_mean_cash=(
+                        None
+                        if summary.cash.mean_net_cash_usd is None
+                        else Decimal(summary.cash.mean_net_cash_usd)
+                    ),
+                    evaluation_id=evaluation_id,
+                    horizon_trading_days=horizon_trading_days,
+                    resamples=resamples,
+                    confidence=confidence,
+                    estimate_status=summary.estimate_status,
+                )
+            )
+            observed.append((cell, observations))
+            rows.append((scenario.scenario_id, cell, observations))
+            total_flips_to_fail += cell_tally.flips_to_fail
+            total_flips_to_pass += cell_tally.flips_to_pass
+        excluded = excluded_rule_ids(_ruleset_rule_kinds(scenario.ruleset))
+        pairs = check_monotonicity(
+            baseline,
+            [(cell, observations) for cell, observations in observed if not cell.is_baseline],
+            excluded_rules=excluded,
+        )
+        scenario_documents.append(
+            PropStressScenario(
+                scenario_id=scenario.scenario_id,
+                baseline_cell_id=baseline_cell.cell_id,
+                cells=documents,
+                axes=_stress_axis_changes(documents),
+                worst_corner=_stress_worst_corner(documents),
+                monotonicity=PropStressMonotonicity(
+                    checked=not excluded,
+                    pairs_checked=pairs,
+                    excluded_rules=list(excluded),
+                    reason=(
+                        None
+                        if not excluded
+                        else "the ruleset declares share-shaped or cap-shaped conditions "
+                        + ", ".join(excluded)
+                        + ": a cost increase can move them either way by construction, so "
+                        "invariant I15 does not speak for this ruleset"
+                    ),
+                ),
+            )
+        )
+    parameter_cells = sum(1 for cell in grid if cell.parameter is not None)
+    neighbourhood_reason: str | None = None
+    if stress.parameter_neighbourhood.enabled and not parameters:
+        neighbourhood_reason = (
+            "the run declares no numeric strategy parameter under strategy.params, so the "
+            "neighbourhood has no cell: add params to the config, or turn the neighbourhood off"
+        )
+    return (
+        PropStress(
+            schema_version=1,
+            kind="prop_stress",
+            grid=PropStressGrid.model_validate(stress.as_document()),
+            grid_sha256=grid_sha256(stress),
+            common_random_numbers=(
+                "every cell replays the baseline's start dates with the baseline's bootstrap seed "
+                "and block length, so a difference between cells is the stress (ADR-0110)"
+            ),
+            scenarios=scenario_documents,
+            parameter_neighbourhood=PropStressParameters(
+                enabled=stress.parameter_neighbourhood.enabled,
+                cells=parameter_cells,
+                trials_recorded=trials,
+                trial_family=config.run.family,
+                reason=neighbourhood_reason,
+            ),
+            flips=PropStressFlips(to_fail=total_flips_to_fail, to_pass=total_flips_to_pass),
+            source_note=_STRESS_SOURCE_NOTE,
+        ),
+        rows,
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 # g. the evaluation
 
 
@@ -1414,24 +2160,31 @@ def evaluation_basis(
     exchange_fees_dataset: str,
     exchange_fees_hash: str,
     participant_profile_sha256: str | None = None,
+    stress_hash: str = "",
 ) -> str:
-    """The text the evaluation id hashes: every input that can change a number or a label."""
-    return "|".join(
-        [
-            run_basis,
-            ruleset_sha256,
-            f"horizon={horizon_trading_days}",
-            f"execution_mode={execution_mode}",
-            f"payout_policy={payout_policy}",
-            f"cost_assumption={cost_assumption.name if cost_assumption else ''}"
-            f":{cost_assumption.sha256 if cost_assumption else ''}",
-            f"participant_profile={participant_profile_sha256 or ''}",
-            f"scenarios={scenarios_requested}",
-            f"news={news_dataset}:{news_hash}",
-            f"exchange_fees={exchange_fees_dataset}:{exchange_fees_hash}",
-            EVALUATION_VERSION,
-        ]
-    )
+    """The text the evaluation id hashes: every input that can change a number or a label.
+
+    ``stress_hash`` is the stress grid's content hash, appended ONLY when a grid is given: a run
+    without ``--stress`` keeps its basis (and therefore its id and its bytes) exactly, so adding
+    the stress option never renames an existing evaluation (ADR-0110).
+    """
+    parts = [
+        run_basis,
+        ruleset_sha256,
+        f"horizon={horizon_trading_days}",
+        f"execution_mode={execution_mode}",
+        f"payout_policy={payout_policy}",
+        f"cost_assumption={cost_assumption.name if cost_assumption else ''}"
+        f":{cost_assumption.sha256 if cost_assumption else ''}",
+        f"participant_profile={participant_profile_sha256 or ''}",
+        f"scenarios={scenarios_requested}",
+        f"news={news_dataset}:{news_hash}",
+        f"exchange_fees={exchange_fees_dataset}:{exchange_fees_hash}",
+        EVALUATION_VERSION,
+    ]
+    if stress_hash:
+        parts.append(f"stress={stress_hash}")
+    return "|".join(parts)
 
 
 def evaluation_id_of(basis: str) -> str:
@@ -1523,6 +2276,7 @@ def run_prop_evaluation(
     artifacts_root: Path,
     home: Path | None = None,
     overwrite: bool = False,
+    stress: StressGrid | None = None,
 ) -> PropEvaluationResult:
     """Evaluate one ruleset over one futures run's attempt sequence and seal the artifact.
 
@@ -1556,6 +2310,13 @@ def run_prop_evaluation(
     Pessimism: fills come from ``simulate_futures`` inside ``simulate_attempt``, a censored attempt
     is its own class, and an uncovered news window or an unmodeled rule is reported rather than
     assumed away. A prop evaluation is NOT a submission: no trial is recorded.
+
+    ``stress``: an optional :class:`crucible.prop.stress.StressGrid` (C7c, ADR-0110). When it is
+    given, every cell of the grid replays the SAME start dates under one worse assumption and the
+    artifact gains ``prop_stress.parquet`` plus a ``stress`` block in ``summary.json``; a parameter
+    cell re-prepares the signal and is recorded as a C6 trial (a different candidate), while a cost
+    or execution cell records none (it is the same candidate). When it is ``None`` -- the default --
+    nothing about the artifact changes: no field, no file, no different evaluation id.
     """
     _refuse_options(
         horizon_trading_days=horizon_trading_days,
@@ -1630,36 +2391,39 @@ def run_prop_evaluation(
         participant_profile_sha256=(
             None if participant_profile is None else participant_profile.sha256
         ),
+        stress_hash="" if stress is None else grid_sha256(stress),
     )
     evaluation_id = evaluation_id_of(basis)
     evaluation_dir = artifacts_root / evaluation_id
     prior = read_seal(evaluation_dir) if evaluation_dir.is_dir() else None
 
-    bars = prepared.bars.execution.with_columns(prepared.bars.on_schedule)
+    cost_schedule = config.cost_schedule()
+    execution_policy_now = config.execution_policy()
+
+    def make_runner(scenario: RulesetScenario, prepared_now: _Prepared) -> _CellRunner:
+        """The attempt-sequence runner for one scenario over one prepared run."""
+        return _CellRunner(
+            scenario=scenario,
+            plan=plan,
+            prepared_now=prepared_now,
+            bars_now=prepared_now.bars.execution.with_columns(prepared_now.bars.on_schedule),
+            calendar=calendar,
+            costs=cost_schedule,
+            policy=execution_policy_now,
+            payout_policy=payout_policy,
+            execution_mode=execution_mode,
+            news_events=news_events,
+            news_coverage=news_coverage,
+            fee_source=fee_source,
+            cost_assumption=assumption,
+            profile=participant_profile,
+        )
+
     classifications: list[_Classified] = []
     for scenario in chosen:
+        baseline_runner = make_runner(scenario, prepared)
         for start in plan.start_dates:
-            attempt = simulate_attempt(
-                bars=bars,
-                targets=prepared.targets,
-                rolls=prepared.rolls,
-                spec=prepared.spec,
-                costs=config.cost_schedule(),
-                ruleset=scenario.ruleset,
-                start_trade_date=start,
-                max_horizon_days=plan.calendar_days[start],
-                calendar=calendar,
-                raw=prepared.raw,
-                policy=config.execution_policy(),
-                payout_policy=payout_policy,
-                execution_mode=execution_mode,
-                news_events=news_events,
-                news_coverage=news_coverage,
-                fee_source=fee_source,
-                cost_assumption=assumption,
-                profile=participant_profile,
-                scenario_id=scenario.scenario_id,
-            )
+            attempt = baseline_runner.attempt(start, None)
             classifications.append(
                 _Classified(
                     scenario=scenario,
@@ -1685,6 +2449,26 @@ def run_prop_evaluation(
         )
         for scenario in chosen
     ]
+    stress_block: PropStress | None = None
+    stress_rows: list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]] = []
+    if stress is not None:
+        stress_block, stress_rows = _run_stress_grid(
+            stress=stress,
+            chosen=chosen,
+            plan=plan,
+            prepared=prepared,
+            make_runner=make_runner,
+            summaries=summaries,
+            classifications=classifications,
+            config=config,
+            store_root=store_root,
+            artifacts_root=artifacts_root,
+            evaluation_id=evaluation_id,
+            horizon_trading_days=horizon_trading_days,
+            resamples=config.statistics.resamples,
+            confidence=config.statistics.confidence,
+            session_hash=_session_table_hash(calendar),
+        )
     summary = PropEvaluationSummary(
         schema_version=SCHEMA_VERSION,
         kind=KIND,
@@ -1800,9 +2584,16 @@ def run_prop_evaluation(
     )
 
     frame = attempts_frame(classifications, horizon_trading_days)
+    stress_frame_now = None if stress_block is None else stress_frame(stress_rows)
     _replace(evaluation_dir, overwrite)
     write_result_parquet(frame, evaluation_dir / "attempts.parquet")
+    if stress_frame_now is not None:
+        write_result_parquet(stress_frame_now, evaluation_dir / STRESS_RESULT_FILE)
     payload = summary.model_dump(mode="json")
+    if stress_block is not None:
+        # the stress block is added to the PAYLOAD, not to the summary model: a run without
+        # ``--stress`` must keep exactly the bytes it wrote before this option existed
+        payload["stress"] = stress_block.model_dump(mode="json")
     (evaluation_dir / "summary.json").write_text(
         json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -1868,7 +2659,9 @@ def run_prop_evaluation(
             "rng": BOOTSTRAP_RNG,
             "seeds": {name: bootstrap_seed(evaluation_id, name) for name in STATISTICS},
         },
-        "files": sorted(RESULT_FILES),
+        "files": (
+            sorted(STRESS_RESULT_FILES) if stress_block is not None else sorted(RESULT_FILES)
+        ),
         "trial_recorded": False,
         "not_a_submission": (
             "a prop evaluation evaluates an existing candidate: it records no trial and changes "
@@ -1876,6 +2669,16 @@ def run_prop_evaluation(
         ),
         "source_note": _SOURCE_NOTE,
     }
+    if stress_block is not None:
+        # the stress block is in the manifest ONLY when a grid was given: a run without
+        # --stress keeps the manifest (and the artifact id) it had before C7c (ADR-0110)
+        manifest["stress"] = {
+            "grid_sha256": stress_block.grid_sha256,
+            "result_file": STRESS_RESULT_FILE,
+            "cells": sum(len(scenario.cells) for scenario in stress_block.scenarios),
+            "parameter_trials_recorded": stress_block.parameter_neighbourhood.trials_recorded,
+            "source_note": stress_block.source_note,
+        }
     write_manifest(evaluation_dir, manifest)
     artifact_id = seal_artifact(evaluation_dir, prior=prior)
     return PropEvaluationResult(
@@ -1895,18 +2698,27 @@ __all__ = [
     "OUTCOMES",
     "PASS_PROBABILITY",
     "PROP_ATTEMPTS_SCHEMA",
+    "PROP_STRESS_SCHEMA",
     "RESULT_FILES",
     "SCHEMA_VERSION",
+    "STRESS_RESULT_FILE",
+    "STRESS_RESULT_FILES",
     "PropEvaluationResult",
     "PropEvaluationSummary",
     "PropScenarioSummary",
+    "PropStress",
+    "PropStressCell",
     "attempts_frame",
     "calendar_event_types",
     "classify_attempt",
     "covered_intervals",
     "evaluation_basis",
     "evaluation_id_of",
+    "numeric_parameters",
+    "parameter_variant",
     "prop_block_length",
     "prop_evaluation_json_schema",
+    "prop_stress_json_schema",
     "run_prop_evaluation",
+    "stress_frame",
 ]

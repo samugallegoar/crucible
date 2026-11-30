@@ -778,11 +778,43 @@ Reading it, in order:
    `blocked_by_compliance` with `practically_valid_passes: 0`: a mechanically successful attempt
    under a compliance blocker is never a practically valid pass.
 
+### Stressing the number (C7c, ADR-0110)
+
+One evaluation answers for one configuration. `--stress GRID` replays the same start dates under
+each cell of a grid and reports what moved:
+
+```bash
+uv run crucible futures prop   --config examples/futures/es_sma_cross.yaml   --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml   --horizon 20 --execution-mode automated   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml   --stress examples/futures/prop_stress_grid.yaml   --store D:/proyectos/crucible/data/processed --artifacts experiments
+```
+
+The default grid is one-at-a-time around the baseline plus the joint worst corner: the per-side
+cost multiplied by 1.25/1.5/2, one and two extra ticks of adverse slippage per market fill, and a
+one-bar execution delay. The fixed-fee multiplier and the parameter neighbourhood are in the file
+and off by default; `docs/modules/prop.md` states what each axis multiplies. The text rendering
+prints one line per cell (pass probability and its change from the baseline, mean net cash and its
+label, the failed count and the dominant failure rule, the flip counts), and `--json` prints the
+same numbers in the `stress` block. Every cell carries the baseline's labels: a cell's probability
+is `conditional_pass_probability`, and an `upper_bound` cost file still puts the cash at
+`lower_bound`. A cell whose adverse slippage cannot stay inside its bar is clipped to the extreme
+and counted (`slippage_clipped_fills`), never filled outside it.
+
+The artifact gains `prop_stress.parquet` (one row per scenario, cell and start) and, in the
+manifest, a `stress` key with the grid's SHA-256. WITHOUT `--stress` nothing changes: the same three
+result files, the same manifest and the same evaluation id.
+
+Two things a reader must not take as a verdict: there is no threshold ("robust if p > x") and no
+ranking of cells; and a parameter cell is a different candidate, so it is recorded as a C6 trial
+(the family's `total_trials` grows) while a cost or execution cell records none. A ruleset that
+declares a consistency share, a payout cap, a scaling plan or an activity requirement is listed under
+`stress.monotonicity.excluded_rules`: the monotonicity invariant (I15) does not speak for those
+rules, and the artifact says so instead of asserting a property that does not hold.
+
 The artifact is `<artifacts>/PRP-<16 hex>/` with `attempts.parquet` (one row per scenario and start),
-`summary.json`, the `ruleset.yaml` that was read and `manifest.json` with the seal. It is NOT a
-submission: no trial is recorded and `submission_count`/`total_trials` do not move. There is no
-threshold and no verdict — a pass probability is not evidence of an edge, and the same data under a
-different ruleset is a different question.
+`summary.json`, the `ruleset.yaml` that was read and `manifest.json` with the seal, plus
+`prop_stress.parquet` when a grid was given. It is NOT a submission: no trial is recorded (except a
+parameter cell's own C6 trial) and `submission_count` does not move. There is no threshold and no
+verdict — a pass probability is not evidence of an edge, and the same data under a different ruleset
+is a different question.
 
 ### The null probe: how hard are a firm's rules, independent of skill
 

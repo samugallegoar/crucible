@@ -95,6 +95,16 @@
   economic-calendar dataset doc under `docs/data/`).
 - **`scenarios.py`**: `scenarios(ruleset) -> list[RulesetScenario]` (the primary plus one per
   conflict alternative, deterministic order) and `scenario(ruleset, id)`.
+- **`stress.py`** (C7c, ADR-0110): the stress GRID as data. `StressGrid` (a frozen Pydantic model:
+  `cost_multipliers`, `slippage_ticks`, `execution_delay_bars`, `fixed_fee_multipliers`,
+  `parameter_neighbourhood {enabled, deltas}` and `joint_worst_corner`), `load_stress_grid(path)`,
+  `grid_sha256(grid)`, `grid_cells(grid, parameter_names)` (baseline, one-at-a-time, the joint worst
+  corner, then the parameter cells; deterministic order and readable ids), `CellObservation`/
+  `CellRunner` (what the experiment layer supplies), `tally(...)` (counts, pass rate, mean cash,
+  dominant failure rule, flips against the baseline) and `check_monotonicity(...)`, which raises
+  invariant I15 (`crucible/core/invariants.py`) unless the ruleset declares a share-shaped or
+  cap-shaped rule. It imports `prop.attempt`, `prop._yaml` and `core.invariants`, never the
+  experiment layer.
 - **`promotions.py`**: `resolve_promotions(ruleset, profile) -> (promoted, PromotionOutcome)` and
   `promotion_reason`. A rule may carry `promotions` (a better value for a limited offer: a doubled
   payout cap for an account bought during the offer, or a percentage off a FEE when the offer is a
@@ -448,13 +458,50 @@ never the horizon's H). Hand test: `tests/integration/test_prop_pass_frequency.p
 assertions of `tests/integration/test_futures_prop.py` and
 `tests/integration/test_prop_attempt_accounting.py`.
 
+## The stress grid (C7c, ADR-0110)
+
+A prop evaluation answers for ONE configuration. `crucible futures prop --stress GRID` replays the
+SAME start dates under a grid of worse assumptions and reports, per cell, what changed. The grid is
+a file (`examples/futures/prop_stress_grid.yaml`); nothing is hardcoded in the engine.
+
+| Axis | What it multiplies / moves | Default |
+|---|---|---|
+| `cost_multipliers` | the PER-SIDE money the attempt pays: the ruleset's commission plus the components charged on top (`CostSchedule.fees_per_side`). Spread and slippage TICKS are not touched (the slippage axis stresses those), and fixed fees are not touched | `1, 1.25, 1.5, 2` |
+| `slippage_ticks` | whole ticks added AGAINST every market fill (entries, exits, stops, liquidations, phase flattens), after the fill model. A moved price that would leave the bar's `[low, high]` is clipped to the extreme and counted (`extra_slippage_clipped`); roll legs are exempt (their price is the raw contract's) | `0, 1, 2` |
+| `execution_delay_bars` | extra bars a decided target waits before it may fill, at the LATER bar's open. Needs `fill: next_eligible_bar_open`; a waiting order is re-armed only when the decision changes | `0, 1` |
+| `fixed_fee_multipliers` | the attempt's evaluation, activation, monthly and reset fees. It moves the CASH statistic only, never the pass path (fixed fees are not inside the simulated account's equity) | `1` (off) |
+| `parameter_neighbourhood` | each numeric `strategy.params` entry, `-10%` and `+10%` one at a time, re-preparing the signal (a new candidate, hence a new config hash). An integer that rounds back to its value is refused | off |
+
+The cells are the baseline, every non-baseline axis value one at a time, the joint worst corner
+(worst cost, worst slippage, worst delay) when `joint_worst_corner`, then the parameter cells in name
+order -- never the full product. Every cell replays the baseline's start dates with the baseline's
+bootstrap seed and block length (common random numbers), so a difference between cells is the
+stress. A cell inherits the baseline's labels: its probability is always
+`conditional_pass_probability`, and its cash label is the baseline's (an `upper_bound` cost file
+stays `cost_bound: upper`). The derived values -- the change from the baseline, the per-axis change,
+the worst corner and the flip counts (`to_fail`, the ones that make a number an artefact, and
+`to_pass`) -- are descriptive: there is no threshold and no verdict (C7e).
+
+A parameter cell is a different candidate, so it is recorded in the shared C6 trial registry
+(`mode = prop_stress_parameter`) and counts toward `unique_candidate_count`/`total_trials`, never
+toward `submission_count`. A cost, slippage, delay or fixed-fee cell records no trial. Invariant I15
+refuses a costlier cell that turns a `fail` into a `pass`; a ruleset declaring `consistency`,
+`payout`, `daily_profit_cap`, `scaling_plan`, `inactivity` or `activity_requirement` is excluded and
+its rule ids are listed instead. The artifact gains `prop_stress.parquet` (one row per scenario,
+cell and start) and a `stress` block in `summary.json`; WITHOUT a grid the artifact, the manifest and
+the evaluation id are exactly C7b's.
+
 ## Interfaces
 
 - `crucible.execution.interfaces.AccountOverlay` (Protocol) with `AccountMarks`, `BreachPrice`,
   `OverlayAction` and `OverlayEvent`; implemented by `PropAccountOverlay`.
 - `simulate_futures(..., account=..., liquidation_extra_slippage_ticks=...,
-  initial_blocked_target=...)` in `crucible/execution/futures_sim.py` is the only execution-layer
-  coupling. With `account=None` the simulation is byte-for-byte what it always was.
+  initial_blocked_target=..., extra_slippage_ticks=..., signal_delay_bars=...)` in
+  `crucible/execution/futures_sim.py` is the only execution-layer coupling. The last two are the
+  C7c stress axes and are 0 by default, so the simulation is byte-for-byte what it always was; a
+  run reports the clips in `FuturesSimResult.extra_slippage_clipped`. `simulate_attempt` takes
+  `cost_multiplier`, `fixed_fee_multiplier`, `adverse_slippage_ticks` and `execution_delay_bars`
+  and records them (with `slippage_clipped_fills`) on the `AttemptResult`.
 - `simulate_attempt` takes a `Sequence[NewsEvent]` and a `Sequence[(start_ns, end_ns)]` coverage
   record; it imports the calendar dataset only through those values. A news rule whose declared
   event types the calendar does not carry is `not_modeled` for that attempt (material, reported by
@@ -471,7 +518,8 @@ assertions of `tests/integration/test_futures_prop.py` and
   so a consumer that pinned a version reads that version and the content hash it cites is the table
   it priced with.
 - Entry points: `crucible prop validate [--snapshots-root DIR]|list|confirm`, `crucible futures prop`
-  (the evaluation), `crucible schema --kind prop-ruleset|prop-attempt|prop-evaluation`; the MCP tools
+  (the evaluation, `--stress GRID` for a grid), `crucible schema --kind
+  prop-ruleset|prop-attempt|prop-evaluation|prop-stress`; the MCP tools
   `crucible_prop_validate`, `crucible_prop_list`, `crucible_prop_schema` and
   `crucible_futures_prop` (never `confirm`). `--snapshots-root` runs `crucible.prop.sources` over the
   file: every quote is looked for in the page its own hash names and every image transcription's file
@@ -491,6 +539,18 @@ assertions of `tests/integration/test_futures_prop.py` and
 
 ## Known gaps
 
+- The stress axes are one-at-a-time plus the joint corner, not the full product: a grid cannot ask
+  for "1.5x cost AND 2 ticks" unless the worst corner happens to be exactly that, and a delay is
+  never combined with a cost except in the corner. A full cross would multiply the run's cost for
+  information the one-at-a-time table already shows.
+- The cost axis multiplies only the money cost (`fees_per_side`); the run's `spread_ticks` and
+  `slippage_ticks` are stressed by the slippage axis alone, so a grid cannot scale the spread.
+- The fixed-fee axis moves `net_cash_usd` and the fee columns, never the pass path: a firm's fixed
+  fees are paid outside the simulated account's equity, so no attempt outcome can depend on them.
+- The parameter neighbourhood moves `strategy.params` only. A spec strategy carries its literals in
+  the spec (no params), so it has no parameter cell and the artifact says so; a DSL expression whose
+  parameters live in its own declaration (`$n:int[10,240]=60`) is not moved until the run binds it
+  in `strategy.params`.
 - The contract limit is enforced at admission and on every candidate target; it is not re-checked
   as an invariant after a fill that must reduce exposure (a stop or a liquidation only reduces).
 - The per-side fee schedule is resolved once, at the attempt's `start_trade_date`, against one

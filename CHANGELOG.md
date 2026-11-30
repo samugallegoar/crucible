@@ -8,7 +8,7 @@ kind of change is recorded).
 
 ## Unreleased
 
-### The null probe: a zero-edge signal that calibrates prop-firm rule harshness (ADR-0110)
+### The null probe: a zero-edge signal that calibrates prop-firm rule harshness (ADR-0111)
 - **`examples/null_probe/futures_signal.py`** is a `FuturesSignalFunction` with no edge by
   construction, a PROBE and never a strategy: one ES contract, exactly one entry per session,
   decided on the bar that closes at `entry_time` (`HH:MM`, default `10:00` `America/New_York`) and
@@ -34,6 +34,35 @@ kind of change is recorded).
   `docs/USAGE.md` §14 (the calibration run), `docs/GLOSSARY.md` ("null probe"),
   `docs/EXTENSION_POINTS.md` (`FuturesSignalFunction` is `implemented`), and `docs/INVENTORY.md`
   regenerated (the doc generator now scans `examples/*/futures_signal.py`).
+
+### A prop pass probability stressed against costs, slippage, delay and parameters (C7c, ADR-0110)
+- **`crucible futures prop --stress GRID`** (and the `stress` option of the MCP
+  `crucible_futures_prop`) replays the evaluation's SAME start dates under every cell of a grid and
+  reports, per cell, what changed: the cost multiplier on the per-side cost actually charged (fixed
+  fees excluded), extra adverse slippage ticks per market fill (clipped to the bar and counted), a
+  one-bar execution delay, an optional fixed-fee multiplier and an optional parameter neighbourhood
+  (each numeric `strategy.params` entry moved by +/-10%, one at a time). One-at-a-time around the
+  baseline plus the joint worst corner; the values come from the grid file
+  (`examples/futures/prop_stress_grid.yaml`), never from the engine.
+- **Determinism.** Every cell uses the baseline's start dates and bootstrap seed (common random
+  numbers) and records its bootstrap; two cells differ because of the stress. The grid's SHA-256
+  joins the evaluation basis ONLY when a grid is given, so a run without `--stress` keeps its
+  evaluation id, its three result files and its manifest byte for byte.
+- **New artifact surface:** `prop_stress.parquet` (one row per scenario, cell and start) and a
+  `stress` block in `summary.json` (`crucible schema --kind prop-stress`), written only with a grid.
+  A cell inherits the baseline's labels (its probability is `conditional_pass_probability`, an
+  `upper_bound` cost file stays `cost_bound: upper`); there is no threshold and no verdict.
+- **Invariant I15** (`crucible/core/invariants.py`, `docs/INVARIANTS.md`): a higher cost or slippage
+  never turns an attempt-level `fail` into a `pass` on the same path. A ruleset declaring a
+  consistency share, a payout cap, a scaling plan or an activity requirement is excluded from the
+  check and its rule ids are listed in the artifact.
+- **A parameter cell counts as a C6 trial** (a different candidate): recorded with
+  `mode = prop_stress_parameter`, it moves `unique_candidate_count`/`total_trials` and never
+  `submission_count`. A cost or execution cell records no trial.
+- Tests: `tests/unit/test_prop_stress_grid.py`, `tests/unit/test_futures_stress_axes.py`,
+  `tests/integration/test_prop_stress.py`, `tests/property/test_prop_stress_monotone.py` and the
+  delay case of `tests/lookahead/test_prop_overlay_lookahead.py`, with the hand-computed 1.25x/1.5x
+  pass-to-fail flip at the exact bar.
 
 ### FTMO rulesets: the owner review's decisions applied (ADR-0107 amendment, 2026-11-27)
 - **The six files are corrected in place** (all still `verification.status: unverified`, no

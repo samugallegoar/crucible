@@ -148,7 +148,7 @@ adds up and every fold that selected charged a terminal exit).
 
 ## null_probe.yaml — a probe, not a strategy
 
-`null_probe.yaml` is a run of the **null probe** (`examples/null_probe/futures_signal.py`, ADR-0110):
+`null_probe.yaml` is a run of the **null probe** (`examples/null_probe/futures_signal.py`, ADR-0111):
 a signal with zero edge by construction — one ES contract, one entry per session at 10:00
 `America/New_York`, a seeded coin flip for the side, held to a symmetric 1R bracket or the session's
 flat time. Its expectancy is zero up to tick rounding before costs, so a prop evaluation of it

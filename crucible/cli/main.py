@@ -584,6 +584,16 @@ def build_parser() -> argparse.ArgumentParser:
         "per conflict alternative, reported beside the primary and never as an official plan",
     )
     futures_prop.add_argument(
+        "--stress",
+        default=None,
+        metavar="GRID",
+        help="Path of a prop stress-grid YAML (C7c, ADR-0110): every cell replays the same "
+        "starts with one worse assumption (cost multiplier, adverse slippage ticks, execution "
+        "delay, fixed fees) and the artifact gains prop_stress.parquet plus a 'stress' block in "
+        "summary.json. The parameter neighbourhood is off by default and every parameter cell is "
+        "recorded as a C6 trial. Without this option nothing about the artifact changes",
+    )
+    futures_prop.add_argument(
         "--news-dataset",
         default="econ_events_v2",
         dest="news_dataset",
@@ -637,6 +647,7 @@ def build_parser() -> argparse.ArgumentParser:
             "prop-ruleset",
             "prop-attempt",
             "prop-evaluation",
+            "prop-stress",
             *OUTPUT_SCHEMAS,
         ],
         default="experiment",
@@ -2038,13 +2049,17 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     ``--json`` prints ``summary.json`` itself (``<artifacts>/<PRP-ID>/summary.json``), so the CLI
     and the file cannot drift. The text rendering lists, per scenario, the attempt classes, the
     pass probability under the name the estimate earned, its interval and its bounds, and the
-    practical eligibility; it never prints a threshold and never a verdict.
+    practical eligibility; it never prints a threshold and never a verdict. With ``--stress`` it
+    also prints the per-cell table (pass probability, cash, label, dominant failure rule, flips),
+    which is descriptive only: the verdict belongs to C7e.
     """
     from crucible.data.exchange_fees import load_participant_profile
     from crucible.experiments.futures_config import load_futures_config
     from crucible.experiments.futures_prop import run_prop_evaluation
+    from crucible.prop.stress import load_stress_grid
 
     config = load_futures_config(Path(args.config))
+    stress = None if args.stress is None else load_stress_grid(Path(args.stress))
     profile = (
         None
         if args.participant_profile is None
@@ -2065,6 +2080,7 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
         artifacts_root=_artifacts_root(args),
         home=None if args.home is None else Path(args.home),
         overwrite=args.overwrite,
+        stress=stress,
     )
     if args.json:
         machine.emit(result.summary)
@@ -2089,10 +2105,74 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     for entry in scenarios:
         assert isinstance(entry, dict)
         lines.extend(_prop_scenario_lines(entry))
+    stress_block = summary.get("stress")
+    if isinstance(stress_block, dict):
+        lines.extend(_prop_stress_lines(stress_block))
     lines.append(FUTURES_VERDICT_LINE)
     lines.append(f"evaluation dir: {result.evaluation_dir}")
     sys.stdout.write(chr(10).join(lines) + chr(10))
     return 0
+
+
+def _prop_stress_lines(stress: dict[str, object]) -> list[str]:
+    """The stress cells of ``futures prop --stress``: one line per cell, per scenario.
+
+    Descriptive only: the pass probability under the name it earned, its change from the baseline,
+    the mean net cash and its label, the dominant failure rule and the flip counts. No threshold and
+    no verdict are printed (C7e owns judging them).
+    """
+    grid = stress["grid"]
+    parameters = stress["parameter_neighbourhood"]
+    assert isinstance(grid, dict)
+    assert isinstance(parameters, dict)
+    lines = [f"stress grid:  {grid['name']} ({stress['grid_sha256']})"]
+    scenarios = stress["scenarios"]
+    assert isinstance(scenarios, list)
+    for scenario in scenarios:
+        assert isinstance(scenario, dict)
+        lines.append(
+            f"stress scenario {scenario['scenario_id']} (baseline {scenario['baseline_cell_id']})"
+        )
+        cells = scenario["cells"]
+        assert isinstance(cells, list)
+        for cell in cells:
+            assert isinstance(cell, dict)
+            probability = cell["probability"]
+            cash = cell["cash"]
+            flips = cell["flips"]
+            counts = cell["counts"]
+            assert isinstance(probability, dict)
+            assert isinstance(cash, dict)
+            assert isinstance(flips, dict)
+            assert isinstance(counts, dict)
+            value = "-" if probability["value"] is None else f"{probability['value']:.4f}"
+            change = cell["pass_probability_change"]
+            change_text = "-" if change is None else f"{change:+.4f}"
+            lines.append(
+                f"  {cell['cell_id']:<34} p {value} ({change_text})  "
+                f"cash {cell['mean_net_cash_usd'] or '-'} ({cash['status']})  "
+                f"fail {counts['fail']} dominant {cell['dominant_failure_rule'] or '-'}  "
+                f"flips {flips['to_fail']}->fail {flips['to_pass']}->pass"
+            )
+        corner = scenario["worst_corner"]
+        monotonicity = scenario["monotonicity"]
+        assert isinstance(corner, dict)
+        assert isinstance(monotonicity, dict)
+        lines.append(
+            f"  worst corner: {corner['cell_id'] or '-'} "
+            f"pass {corner['pass_probability'] if corner['pass_probability'] is not None else '-'}"
+        )
+        lines.append(
+            f"  monotone:     checked {monotonicity['checked']}, pairs "
+            f"{monotonicity['pairs_checked']}, excluded "
+            f"{', '.join(monotonicity['excluded_rules']) or 'none'}"
+        )
+    lines.append(
+        f"  parameter neighbourhood: enabled {parameters['enabled']}, cells {parameters['cells']}, "
+        f"trials recorded {parameters['trials_recorded']}"
+        + ("" if parameters["reason"] is None else f" ({parameters['reason']})")
+    )
+    return lines
 
 
 def _prop_scenario_lines(entry: dict[str, object]) -> list[str]:
@@ -2444,6 +2524,10 @@ def _cmd_schema(args: argparse.Namespace) -> int:
         from crucible.experiments.futures_prop import prop_evaluation_json_schema
 
         schema = prop_evaluation_json_schema()
+    elif args.kind == "prop-stress":
+        from crucible.experiments.futures_prop import prop_stress_json_schema
+
+        schema = prop_stress_json_schema()
     elif args.kind in OUTPUT_SCHEMAS:
         schema = output_json_schema(args.kind)
     else:

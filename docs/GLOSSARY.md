@@ -169,7 +169,7 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   measure a prop firm's rules and costs independently of skill: one contract,
   one entry per session at a fixed clock, long or short with probability 1/2
   from a generator seeded by `(seed, trade date)`, held to a symmetric 1R
-  bracket or the session's flat time (ADR-0110). Its expectancy is zero up to
+  bracket or the session's flat time (ADR-0111). Its expectancy is zero up to
   tick rounding before costs, so the pass probability it reports *is* the
   ruleset's harshness for that instrument, window and horizon. It is a probe,
   never a strategy, and no result from it is trading advice. Implementation:
@@ -501,6 +501,21 @@ reading). Every rule declares one, and a synthetic attribution can never be veri
 `<conflict_id>#<index>`, label `sensitivity`. It is simulated and reported beside the primary
 result, never presented as an official plan (ADR-0107 section 7). The primary scenario is
 `primary`, label `official`.
+
+**Stress cell** — one point of a C7c stress grid: the baseline evaluation replayed with ONE
+assumption made worse (a cost multiplier, extra adverse slippage ticks, an execution delay, a
+fixed-fee multiplier, or one parameter moved). Cells replay the baseline's start dates with the
+baseline's bootstrap seed (common random numbers), so a difference between cells is the stress.
+`docs/modules/prop.md`, ADR-0110.
+
+**Worst corner** — the cell that combines the grid's worst cost multiplier, worst adverse slippage
+and worst execution delay, reported beside the one-at-a-time cells. It is descriptive: no threshold
+reads it.
+
+**Flip** — an attempt whose EVALUATION CLASS changes between the baseline and a cell. `to_fail` is a
+baseline pass that fails under the stress (the flip that makes a pass probability an artefact of the
+configuration); `to_pass` is the reverse, which a monotone cost increase cannot produce (invariant
+I15). Neither is a probability.
 
 **Attempt / start date** — one prop-firm account simulated from one Globex trade date (the
 attempt's START) under one ruleset's phases. A prop evaluation starts one attempt on every trade

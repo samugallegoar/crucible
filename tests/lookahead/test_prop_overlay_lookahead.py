@@ -87,3 +87,63 @@ def test_poisoned_bars_after_the_breach_change_nothing_up_to_and_including_it() 
     assert kinds == ["signal", "liquidation"]
     assert clean_fills["price"].to_list()[-1] == Decimal("4950.25")
     assert clean_bars["position"].to_list()[BREACH_BAR] == 0
+
+
+# ---------------------------------------------------------------------------------------------
+# the C7c execution delay: a delayed fill reads only the bar it lands in (ADR-0110)
+
+
+DELAY_BARS = [
+    (5000.00, 5000.00, 5000.00, 5000.00),  # decision bar: target 1 decided at this close
+    (5000.00, 5010.00, 4990.00, 5005.00),  # the bar a PROMPT fill would use (open 5000.00)
+    (5002.00, 5010.00, 4995.00, 5008.00),  # the bar a DELAYED fill uses (open 5002.00)
+    (5008.00, 5012.00, 5000.00, 5010.00),
+    (5010.00, 5020.00, 5005.00, 5015.00),
+]
+
+
+def _run_delayed(
+    rows: list[tuple[float, float, float, float]], delay: int
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    bars = pl.DataFrame(
+        {
+            "event_time": [_T0 + i * _MIN for i in range(len(rows))],
+            "open": [row[0] for row in rows],
+            "high": [row[1] for row in rows],
+            "low": [row[2] for row in rows],
+            "close": [row[3] for row in rows],
+            "contract": ["ESH4"] * len(rows),
+        }
+    )
+    targets = pl.DataFrame(
+        {
+            "event_time": bars["event_time"],
+            "target": pl.Series([1, 1, 1, 1, 1], dtype=pl.Int64),
+        }
+    )
+    result = simulate_futures(
+        bars=bars,
+        targets=targets,
+        rolls=pl.DataFrame(schema=ROLL_SCHEMA),
+        spec=ES,
+        costs=COSTS,
+        initial_capital=Decimal("50000"),
+        signal_delay_bars=delay,
+    )
+    return result.fills, result.bars
+
+
+def test_a_delayed_fill_uses_only_the_bar_it_lands_in() -> None:
+    """The prompt fill takes bar 1's open; the delayed one takes bar 2's, so bar 1 is not read."""
+    prompt, _ = _run_delayed(DELAY_BARS, 0)
+    delayed, _ = _run_delayed(DELAY_BARS, 1)
+    assert prompt["price"].to_list() == [5000.0]
+    assert delayed["price"].to_list() == [5002.0]  # bar 2's open, never bar 1's
+    # re-writing bar 1 (the bar a prompt fill would have used) leaves the delayed fill untouched
+    rewritten = [DELAY_BARS[0], (1234.0, 1234.0, 1234.0, 1234.0), *DELAY_BARS[2:]]
+    still, _ = _run_delayed(rewritten, 1)
+    assert still.equals(delayed)
+    # a poisoned future (every bar after the fill) also changes nothing about the fills
+    poisoned = [*DELAY_BARS[:3], (1.0, 9000.0, 0.25, 1.0), (1.0, 9000.0, 0.25, 1.0)]
+    poisoned_fills, _ = _run_delayed(poisoned, 1)
+    assert poisoned_fills.equals(delayed)

@@ -1,4 +1,4 @@
-"""Opt-in acceptance of the null probe on the real ES datasets (ADR-0110).
+"""Opt-in acceptance of the null probe on the real ES datasets (ADR-0111).
 
 Run: ``CRUCIBLE_DATA_STORE=D:/proyectos/crucible/data/processed uv run pytest -m bench tests/bench
 -q -k null_probe``. Needs the four ``es_1m_*_v3`` datasets of ``docs/data/glbx-futures-1m.md``, the

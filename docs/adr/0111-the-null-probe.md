@@ -1,8 +1,10 @@
-# ADR-0110: The null probe, a zero-edge signal that calibrates prop-firm rule harshness
+# ADR-0111: The null probe, a zero-edge signal that calibrates prop-firm rule harshness
 
-**Status:** accepted (2026-11-30). **Depends on:** ADR-0090 (futures execution), ADR-0091 (CME
-sessions), ADR-0093 (brackets are whole ticks), ADR-0094 (the futures signal bridge), ADR-0106/0107
-(the prop-firm overlay, attempts and their statistics).
+- **Status**: accepted
+- **Date**: 2026-11-30
+- **Depends on**: ADR-0090 (futures execution), ADR-0091 (CME sessions), ADR-0093 (brackets are whole
+  ticks), ADR-0094 (the futures signal bridge), ADR-0106/0107 (the prop-firm overlay, attempts and
+  their statistics)
 
 ## Context
 

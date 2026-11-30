@@ -305,7 +305,8 @@ def _invariant_section() -> Section:
         ("Name",),
         tuple(rows),
         "Checked at every mark by `accounting.invariants.check_mark`. Inline invariants (I5-I9, "
-        "I11) and test-enforced identities (I13, I14) are listed in `docs/INVARIANTS.md`.",
+        "I11), test-enforced identities (I13, I14) and the stress-run identity (I15, checked at "
+        "the end of a prop stress grid) are listed in `docs/INVARIANTS.md`.",
     )
 
 
@@ -841,6 +842,9 @@ def _artifact_blocks() -> dict[str, str]:
         ),
         "artifact-prop-attempts": schema_table(
             "crucible.experiments.futures_prop", "PROP_ATTEMPTS_SCHEMA"
+        ),
+        "artifact-prop-stress": schema_table(
+            "crucible.experiments.futures_prop", "PROP_STRESS_SCHEMA"
         ),
         "artifact-manifest": (
             f"Current `schema_version`: **{SCHEMA_VERSION}**.\n\n"
