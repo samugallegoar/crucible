@@ -151,6 +151,18 @@ candidate the family already holds. ``mode`` is otherwise the run's own mode (``
 is inert everywhere else.
 """
 
+PROP_STRESS_MODE = "prop_stress_parameter"
+"""The ``mode`` of a trial a prop stress grid's PARAMETER cell records (C7c, ADR-0110).
+
+A parameter cell moves one numeric strategy parameter of the evaluated run, so it is a different
+CANDIDATE and it counts as a trial (``unique_candidate_count``/``total_trials``): that is what
+ADR-0103 counts, and deflating a pass probability against a parameter search that was actually
+run is the point. It is not a submission event -- nothing submitted it as a candidate -- so
+:meth:`DuckDBTrialRegistry.submission_count` leaves it out like a PBO panel run. ``sharpe`` and
+``n_obs`` are null: a prop attempt sequence is not a daily-returns run, and inventing a Sharpe
+would be worse than recording none.
+"""
+
 FREQUENCY_TOLERANCE = 1.5
 """Two trials' return periods count as the same frequency when they differ by less than this
 factor (daily marks on an exchange calendar and on 24/7 both have a median of one day)."""
@@ -346,6 +358,10 @@ class DuckDBTrialRegistry:
         stays in ``trials`` (auditable) and counts toward neither this count nor
         ``unique_candidate_count``.
 
+        A prop stress grid's parameter cell (``mode = PROP_STRESS_MODE``, C7c, ADR-0110) is the
+        same shape: a parameter move of a candidate already evaluated counts as a TRIAL (it is a
+        different candidate) but not as a submission event, because nothing submitted it.
+
         Rows recorded before C6a (no ``candidate_id``) contribute nothing here: they were not
         submitted through the C6a paths, and their family's count stays what it was.
         """
@@ -354,10 +370,10 @@ class DuckDBTrialRegistry:
             row = conn.execute(
                 "SELECT (SELECT COUNT(*) FROM submissions WHERE family = ?) + "
                 "(SELECT COUNT(*) FROM trials WHERE family = ? AND candidate_id IS NOT NULL "
-                "AND COALESCE(mode, '') <> ? "
+                "AND COALESCE(mode, '') NOT IN (?, ?) "
                 "AND experiment_id NOT IN (SELECT experiment_id FROM submissions "
                 "WHERE family = ?))",
-                [family, family, PBO_PANEL_MODE, family],
+                [family, family, PBO_PANEL_MODE, PROP_STRESS_MODE, family],
             ).fetchone()
             assert row is not None
             return int(row[0])

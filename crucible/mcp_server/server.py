@@ -412,9 +412,10 @@ def build_server() -> MCPServer:
 
     @server.tool()
     async def crucible_prop_schema(kind: str = "prop-ruleset") -> dict[str, object]:
-        """A prop-firm JSON Schema: `prop-ruleset` (a ruleset file: identity, instruments,
-        verification, phases and every rule kind) or `prop-attempt` (the attempt result: outcome,
-        phases, breach, buffer, costs, payouts, rule coverage, evaluation status)."""
+        """A prop JSON Schema: `prop-ruleset` (a ruleset file: identity, instruments,
+        verification, phases and every rule kind), `prop-attempt` (the attempt result: outcome,
+        phases, breach, buffer, costs, payouts, rule coverage, evaluation status) or `prop-stress`
+        (the C7c stress block of an evaluation summary)."""
         return await run_cli(build_argv("schema", [], {"kind": kind}))
 
     @server.tool()
@@ -660,6 +661,7 @@ def build_server() -> MCPServer:
         home: str | None = None,
         artifacts: str | None = None,
         overwrite: bool = False,
+        stress: str | None = None,
     ) -> dict[str, object]:
         """Evaluate one prop-firm ruleset over a futures run's attempt sequence (C7b, ADR-0107)
         and write the sealed artifact `<PRP-...>/` (attempts.parquet, summary.json,
@@ -684,7 +686,11 @@ def build_server() -> MCPServer:
         component is declared excluded; it is recorded by its canonical SHA-256 in the artifact, and
         `"unknown"` is an allowed value that makes the component a gap rather than a guess.
         `scenarios="all"` adds one
-        sensitivity scenario per conflict alternative beside the primary. Not a submission: no
+        sensitivity scenario per conflict alternative beside the primary. `stress` is the path of a
+        C7c stress-grid YAML: every cell replays the same starts with one worse assumption (cost
+        multiplier, adverse slippage ticks, execution delay, fixed fees), the artifact gains
+        `prop_stress.parquet` and a `stress` block, and every parameter-neighbourhood cell is
+        recorded as a C6 trial. Without it nothing about the artifact changes. Not a submission: no
         trial is recorded. No threshold, no verdict."""
         options: dict[str, Option] = {
             "config": absolute(config),
@@ -701,6 +707,8 @@ def build_server() -> MCPServer:
         }
         if cost_assumption is not None:
             options["cost_assumption"] = absolute(cost_assumption) or cost_assumption
+        if stress is not None:
+            options["stress"] = absolute(stress) or stress
         if home is not None:
             options["home"] = absolute(home)
         if artifacts is not None:
