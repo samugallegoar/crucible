@@ -537,6 +537,26 @@ the evaluation id are exactly C7b's.
 - New firm rulesets are data, not code: add versioned YAML under a ruleset registry and point
   `load_registry` at it (never a value in Python). `tools.docgen --write` refreshes INDEX.json.
 
+## Performance (ADR-0112)
+
+The attempt sequence is the expensive part of a prop evaluation: one run of 253 overlapping starts
+over ES 2024 replays the per-bar overlay loop ~7.7 M times, and the two rule-day functions
+`local_day` / `day_instant_ns` are the hottest single call (they convert the same bar instants to a
+rule day on every bar). Two output-neutral changes make it fast:
+
+- `run_prop_evaluation(max_workers=...)` computes the independent attempts in a spawn process pool
+  and merges them in start-date order, never completion order, so the artifact is byte-identical for
+  every worker count. `None` (the default) uses every core once there are at least 64 attempts and
+  runs in-process otherwise; `1` is the in-process reference; `N >= 2` always spawns `N` workers.
+  The same pool replays every non-parameter stress cell; a parameter cell re-prepares the signal and
+  stays sequential (it is a different candidate, recorded as a C6 trial).
+- `crucible.prop.rules.local_day` and `day_instant_ns` are pure functions and carry a bounded
+  `lru_cache`, so the repeated conversions of the same bar instants become dict lookups;
+  `clear_rule_day_cache()` drops both caches.
+
+The golden test (`tests/golden/test_prop_evaluation_golden.py`) pins the byte-identical artifacts,
+and a worker-count test pins `max_workers=1` against `max_workers=2`.
+
 ## Known gaps
 
 - The stress axes are one-at-a-time plus the joint corner, not the full product: a grid cannot ask

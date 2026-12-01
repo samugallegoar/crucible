@@ -333,6 +333,11 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   the per-cell runner (it needs the prepared run and the store) and the pydantic documents. Without
   `stress` the artifact is exactly C7b's: the basis (and the evaluation id) gains `stress=<sha256>`
   only when a grid is present. `prop_stress_json_schema()` is the block's JSON Schema.
+  **Parallelism (ADR-0112):** `run_prop_evaluation(..., max_workers=None)` computes the independent
+  attempts in a spawn pool and merges in start-date order, so the artifact is byte-identical for
+  every worker count (`None` auto-sizes once there are >= 64 attempts; `1` is in-process;
+  `N >= 2` always spawns `N`). The same pool replays non-parameter stress cells; a parameter cell
+  re-prepares the signal and stays sequential.
 - `futures_signals.py` — the futures signal bridge (ADR-0094, ADR-0098): `futures_targets` turns a
   `StrategySpec`, a `FuturesSignalFunction` or a compiled DSL `CompiledSignal` into the targets and
   the `on_schedule` column of `execution.futures_sim.simulate_futures`. Signal on the

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
 from crucible.core.errors import ConfigurationError
@@ -93,6 +94,13 @@ def basis_at(marks: AccountMarks, price_ticks: int, basis: str) -> int:
     return marks.balance_micro if basis == "balance" else marks.equity_micro(price_ticks)
 
 
+_RULE_DAY_CACHE = 1_000_000
+"""The per-run ceiling on the rule-day caches: the overlapping attempts of one evaluation revisit
+the same bar instants many times, so the cache collapses those repeated ``local_day`` /
+``day_instant_ns`` datetime computations; the bound keeps the process from growing with data."""
+
+
+@lru_cache(maxsize=_RULE_DAY_CACHE)
 def local_day(instant_ns: int, rule_day: dt.time, tz: str) -> int:
     """The rule-day of an instant: the local date after subtracting the reset time in ``tz``,
     as a sortable integer (``YYYYMMDD``)."""
@@ -104,6 +112,7 @@ def local_day(instant_ns: int, rule_day: dt.time, tz: str) -> int:
     return shifted.year * 10_000 + shifted.month * 100 + shifted.day
 
 
+@lru_cache(maxsize=_RULE_DAY_CACHE)
 def day_instant_ns(day: int, clock: dt.time, tz: str) -> int:
     """UTC ns of ``clock`` on rule-day ``day`` (a ``YYYYMMDD`` integer) in ``tz``."""
     from zoneinfo import ZoneInfo
@@ -111,6 +120,12 @@ def day_instant_ns(day: int, clock: dt.time, tz: str) -> int:
     date = dt.date(day // 10_000, (day // 100) % 100, day % 100)
     local = dt.datetime.combine(date, clock).replace(tzinfo=ZoneInfo(tz))
     return int(local.timestamp()) * _NS_PER_S
+
+
+def clear_rule_day_cache() -> None:
+    """Drop the ``local_day``/``day_instant_ns`` caches (pure-function memory, cleared by tests)."""
+    local_day.cache_clear()
+    day_instant_ns.cache_clear()
 
 
 class DayStats:
