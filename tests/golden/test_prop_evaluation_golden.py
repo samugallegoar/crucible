@@ -168,6 +168,7 @@ def _run(
     horizon: int,
     execution_mode: str,
     stress: StressGrid | None = None,
+    max_workers: int | None = None,
 ) -> dict[str, object]:
     ruleset_file = write_ruleset(tmp_path / "ruleset.yaml", ruleset_object)
     result = run_prop_evaluation(
@@ -180,6 +181,7 @@ def _run(
         artifacts_root=tmp_path / "artifacts",
         overwrite=True,
         stress=stress,
+        max_workers=max_workers,
     )
     return _surface(result.evaluation_dir)
 
@@ -314,3 +316,34 @@ def test_prop_evaluations_match_the_stored_golden(
         "golden mismatch: a prop-evaluation artifact changed. If intentional, regenerate with "
         "--regen-golden and justify it in the commit and CHANGELOG (never silently)."
     )
+
+
+def test_the_attempt_pool_is_byte_identical_to_the_sequential_run(
+    store: Path, tmp_path: Path
+) -> None:
+    """The same evaluation with ``max_workers=1`` and ``max_workers=2``: identical bytes.
+
+    ADR-0111: the attempts are independent, and the pool merges in start-date order, never
+    completion order, so the worker count cannot change a single output byte.
+    """
+    cfg = config(**{"strategy.entrypoint": "tests.integration.test_futures_prop:ALWAYS_LONG"})
+    ruleset_object = ruleset((DRAWDOWN,), (TARGET,))
+    sequential = _run(
+        tmp_path / "seq",
+        store,
+        ruleset_object,
+        run_config=cfg,
+        horizon=5,
+        execution_mode="manual",
+        max_workers=1,
+    )
+    parallel = _run(
+        tmp_path / "par",
+        store,
+        ruleset_object,
+        run_config=cfg,
+        horizon=5,
+        execution_mode="manual",
+        max_workers=2,
+    )
+    assert parallel == sequential

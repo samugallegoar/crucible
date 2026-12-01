@@ -8,6 +8,27 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Parallel prop attempts and a rule-day cache, without moving a byte (ADR-0112)
+- **`run_prop_evaluation(..., max_workers=None)`** simulates the independent attempts in a spawn
+  process pool and merges them in start-date order, never completion order, so the artifact is
+  byte-identical for every worker count (`None` auto-sizes to every core once there are at least 64
+  attempts; `1` is the in-process reference; `N >= 2` always spawns `N` workers). The same pool
+  replays every non-parameter stress cell; a parameter cell re-prepares the signal and stays
+  sequential (a different candidate, recorded as a C6 trial).
+- **`crucible.prop.rules.local_day` and `day_instant_ns`** (the per-bar rule-day boundary
+  arithmetic, the single hottest calls in the profile) now carry a bounded `lru_cache`, so the
+  overlapping attempts' repeated `datetime`/`ZoneInfo` conversions become dict lookups;
+  `clear_rule_day_cache()` drops both.
+- **Measured on the null-probe cell** (Topstep 50K, 0.5 %, seed 1, ES 2024, H=20, 253 starts):
+  one `run_prop_evaluation` drops from ~540 s to ~74 s (best of 3, 16 cores); the profiled baseline
+  was 792 s with 93 % inside the per-bar overlay loop. The number is a pure measurement of the
+  ruleset at a given risk cell (ADR-0111), never a strategy result.
+- **Tests**: `tests/golden/test_prop_evaluation_golden.py` pins the byte-identical
+  `attempts.parquet`, `summary.json`, `prop_stress.parquet` and manifest (minus the wall-clock
+  `created_at`) across seven rule shapes, execution modes and a stress grid, and a worker-count test
+  pins `max_workers=1` against `max_workers=2`. The golden is committed BEFORE the optimization and
+  passes unchanged after every step.
+
 ### The null probe: a zero-edge signal that calibrates prop-firm rule harshness (ADR-0111)
 - **`examples/null_probe/futures_signal.py`** is a `FuturesSignalFunction` with no edge by
   construction, a PROBE and never a strategy: one ES contract, exactly one entry per session,

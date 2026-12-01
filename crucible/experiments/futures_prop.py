@@ -61,7 +61,10 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import multiprocessing
+import os
 import shutil
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from pathlib import Path
@@ -96,6 +99,7 @@ from crucible.experiments.futures_config import (
 from crucible.experiments.futures_run import (
     RUN_ID_HEX,
     RUN_ID_PREFIX,
+    _Prepared,
     import_prepared_run,
     run_id_basis,
     write_result_parquet,
@@ -155,7 +159,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from crucible.data.cme_sessions import SessionCalendar
-    from crucible.experiments.futures_run import _Prepared
     from crucible.experiments.futures_signals import DatasetRef
     from crucible.prop.rules_schema import ExecutionMode
 
@@ -1827,6 +1830,137 @@ class _CellRunner:
         return tuple(out)
 
 
+# ---------------------------------------------------------------------------------------------
+# f1. the attempt process pool (ADR-0111)
+
+
+_PARALLEL_MIN_ATTEMPTS = 64
+"""Fewer attempts than this run in-process: a spawn pool costs more than it saves (ADR-0111)."""
+
+
+@dataclass(frozen=True, slots=True)
+class _AttemptPoolInputs:
+    """Everything a worker process needs to simulate attempts, pickled once per worker.
+
+    ``fee_source`` is the one per-attempt input that is not picklable (a ``StoreComponentFees``
+    wraps the store's DuckDB connection), so a worker re-derives it from ``store_root`` when
+    ``needs_fees`` is set; every other input is a pure function of the run and pickles.
+    """
+
+    prepared: _Prepared
+    scenarios: tuple[RulesetScenario, ...]
+    plan: _EvaluationPlan
+    costs: CostSchedule
+    policy: ExecutionPolicy
+    payout_policy: str
+    execution_mode: ExecutionMode
+    news_events: tuple[NewsEvent, ...]
+    news_coverage: Coverage
+    cost_assumption: CostAssumption | None
+    profile: ParticipantProfile | None
+    store_root: Path
+    exchange_fees_dataset: str
+    needs_fees: bool
+
+
+_ATTEMPT_WORKER_RUNNERS: tuple[_CellRunner, ...] = ()
+"""The per-scenario runners of the worker process, set by ``_init_attempt_worker``."""
+
+
+def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
+    """Load the shared, read-only attempt inputs once per worker process (ADR-0111)."""
+    global _ATTEMPT_WORKER_RUNNERS
+    fee_source: ComponentFeeSource | None = None
+    if inputs.needs_fees:
+        fee_source = store_component_fees(
+            ParquetDataStore(inputs.store_root), dataset=inputs.exchange_fees_dataset
+        )
+    _ATTEMPT_WORKER_RUNNERS = tuple(
+        _CellRunner(
+            scenario=scenario,
+            plan=inputs.plan,
+            prepared_now=inputs.prepared,
+            bars_now=inputs.prepared.bars.execution.with_columns(inputs.prepared.bars.on_schedule),
+            calendar=inputs.prepared.calendar,
+            costs=inputs.costs,
+            policy=inputs.policy,
+            payout_policy=inputs.payout_policy,
+            execution_mode=inputs.execution_mode,
+            news_events=inputs.news_events,
+            news_coverage=inputs.news_coverage,
+            fee_source=fee_source,
+            cost_assumption=inputs.cost_assumption,
+            profile=inputs.profile,
+        )
+        for scenario in inputs.scenarios
+    )
+
+
+def _attempt_worker(task: tuple[int, dt.date, StressCell | None]) -> AttemptResult:
+    """One attempt from a worker process: ``(scenario_index, start, cell)``."""
+    scenario_index, start, cell = task
+    assert _ATTEMPT_WORKER_RUNNERS
+    return _ATTEMPT_WORKER_RUNNERS[scenario_index].attempt(start, cell)
+
+
+def _attempt_workers(n_tasks: int, max_workers: int | None) -> int | None:
+    """The pool size for ``n_tasks``, or ``None`` to run sequentially in-process.
+
+    ``max_workers=None`` auto-sizes to the machine's CPU count once there is enough work to justify
+    the spawn cost; ``max_workers=1`` always runs in-process (the deterministic reference);
+    ``max_workers=N >= 2`` always spawns N workers.
+    """
+    if max_workers == 1:
+        return None
+    if max_workers is not None:
+        return max_workers
+    return None if n_tasks < _PARALLEL_MIN_ATTEMPTS else (os.cpu_count() or 1)
+
+
+def _simulate_attempts(
+    runners: Sequence[_CellRunner],
+    tasks: Sequence[tuple[int, dt.date, StressCell | None]],
+    inputs: _AttemptPoolInputs | None,
+    max_workers: int | None,
+) -> list[AttemptResult]:
+    """Every attempt of ``tasks`` in the canonical order, sequential or in a spawn pool.
+
+    ``pool.map`` returns results in input order, so the merge is deterministic regardless of the
+    worker count (ADR-0111): the list equals a sequential loop byte for byte.
+    """
+    workers = _attempt_workers(len(tasks), max_workers)
+    if workers is None:
+        return [runners[i].attempt(start, cell) for i, start, cell in tasks]
+    assert inputs is not None
+    with ProcessPoolExecutor(
+        max_workers=workers,
+        initializer=_init_attempt_worker,
+        initargs=(inputs,),
+        mp_context=multiprocessing.get_context("spawn"),
+    ) as pool:
+        return list(pool.map(_attempt_worker, list(tasks)))
+
+
+def _cell_observations(
+    plan: _EvaluationPlan, starts: Sequence[dt.date], attempts: Sequence[AttemptResult]
+) -> tuple[CellObservation, ...]:
+    """One :class:`CellObservation` per attempt, in start order (the `__call__` shape)."""
+    out: list[CellObservation] = []
+    for start, attempt in zip(starts, attempts, strict=True):
+        complete = plan.is_complete(start)
+        out.append(
+            CellObservation(
+                start=start,
+                outcome=classify_attempt(attempt, complete=complete),
+                complete=complete,
+                breached_rule=attempt.breached_rule,
+                net_cash_usd=attempt.net_cash_usd,
+                slippage_clipped_fills=attempt.slippage_clipped_fills,
+            )
+        )
+    return tuple(out)
+
+
 def _record_parameter_trial(
     registry: DuckDBTrialRegistry,
     variant: FuturesRunConfig,
@@ -1891,6 +2025,9 @@ def _run_stress_grid(
     resamples: int,
     confidence: float,
     session_hash: str,
+    runners: Sequence[_CellRunner],
+    pool_inputs: _AttemptPoolInputs,
+    max_workers: int | None,
 ) -> tuple[PropStress, list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]]]:
     """Replay every cell of the grid over the baseline's starts and build the stress report.
 
@@ -1917,7 +2054,7 @@ def _run_stress_grid(
     scenario_documents: list[PropStressScenario] = []
     total_flips_to_fail = 0
     total_flips_to_pass = 0
-    for scenario, summary in zip(chosen, summaries, strict=True):
+    for scenario_index, (scenario, summary) in enumerate(zip(chosen, summaries, strict=True)):
         baseline = _baseline_observations(
             [item for item in classifications if item.scenario.scenario_id == scenario.scenario_id]
         )
@@ -1926,30 +2063,37 @@ def _run_stress_grid(
         for cell in grid:
             if cell.is_baseline:
                 observations = baseline
+            elif cell.parameter is None:
+                # a cost/execution cell replays the baseline's prepared run: the same attempts the
+                # baseline simulated, under the cell's assumptions, in a pool (ADR-0111)
+                cell_tasks = [(scenario_index, start, cell) for start in plan.start_dates]
+                cell_attempts = _simulate_attempts(runners, cell_tasks, pool_inputs, max_workers)
+                observations = _as_observations(
+                    _cell_observations(plan, plan.start_dates, cell_attempts)
+                )
             else:
                 prepared_now = prepared
-                if cell.parameter is not None:
-                    assert cell.parameter_delta is not None
-                    key = (cell.parameter, str(cell.parameter_delta))
-                    if key not in variants:
-                        variant, _value = parameter_variant(
-                            config, cell.parameter, cell.parameter_delta
+                assert cell.parameter_delta is not None
+                key = (cell.parameter, str(cell.parameter_delta))
+                if key not in variants:
+                    variant, _value = parameter_variant(
+                        config, cell.parameter, cell.parameter_delta
+                    )
+                    prepared_variant = import_prepared_run(variant, store_root)
+                    moved_starts = _start_dates(prepared_variant)
+                    if moved_starts != plan.start_dates:
+                        msg = (
+                            f"the parameter cell {cell.cell_id!r} re-prepares the signal and "
+                            "the start dates changed: a cell must replay the baseline's "
+                            "starts, or its numbers are not comparable"
                         )
-                        prepared_variant = import_prepared_run(variant, store_root)
-                        moved_starts = _start_dates(prepared_variant)
-                        if moved_starts != plan.start_dates:
-                            msg = (
-                                f"the parameter cell {cell.cell_id!r} re-prepares the signal and "
-                                "the start dates changed: a cell must replay the baseline's "
-                                "starts, or its numbers are not comparable"
-                            )
-                            raise DataQualityError(msg)
-                        if registry is not None:
-                            trials = _record_parameter_trial(
-                                registry, variant, prepared_variant, session_hash
-                            )
-                        variants[key] = prepared_variant
-                    prepared_now = variants[key]
+                        raise DataQualityError(msg)
+                    if registry is not None:
+                        trials = _record_parameter_trial(
+                            registry, variant, prepared_variant, session_hash
+                        )
+                    variants[key] = prepared_variant
+                prepared_now = variants[key]
                 observations = _as_observations(make_runner(scenario, prepared_now)(cell))
             cell_tally = tally(cell, observations, baseline=baseline)
             documents.append(
@@ -2277,6 +2421,7 @@ def run_prop_evaluation(
     home: Path | None = None,
     overwrite: bool = False,
     stress: StressGrid | None = None,
+    max_workers: int | None = None,
 ) -> PropEvaluationResult:
     """Evaluate one ruleset over one futures run's attempt sequence and seal the artifact.
 
@@ -2317,6 +2462,12 @@ def run_prop_evaluation(
     cell re-prepares the signal and is recorded as a C6 trial (a different candidate), while a cost
     or execution cell records none (it is the same candidate). When it is ``None`` -- the default --
     nothing about the artifact changes: no field, no file, no different evaluation id.
+
+    ``max_workers``: how the independent attempts are simulated (ADR-0111). ``None`` (the default)
+    runs them in a spawn process pool on every CPU core once there are at least 64 attempts, and in
+    the calling process otherwise; ``1`` always runs in-process; ``N >= 2`` always spawns ``N``
+    workers. The result is byte-identical for every value: ``pool.map`` merges in start-date order,
+    never completion order.
     """
     _refuse_options(
         horizon_trading_days=horizon_trading_days,
@@ -2420,20 +2571,37 @@ def run_prop_evaluation(
         )
 
     classifications: list[_Classified] = []
-    for scenario in chosen:
-        baseline_runner = make_runner(scenario, prepared)
-        for start in plan.start_dates:
-            attempt = baseline_runner.attempt(start, None)
-            classifications.append(
-                _Classified(
-                    scenario=scenario,
-                    start=start,
-                    horizon_end=plan.horizon_end[start],
-                    complete=plan.is_complete(start),
-                    outcome=classify_attempt(attempt, complete=plan.is_complete(start)),
-                    attempt=attempt,
-                )
+    runners = [make_runner(scenario, prepared) for scenario in chosen]
+    pool_inputs = _AttemptPoolInputs(
+        prepared=prepared,
+        scenarios=tuple(chosen),
+        plan=plan,
+        costs=cost_schedule,
+        policy=execution_policy_now,
+        payout_policy=payout_policy,
+        execution_mode=execution_mode,
+        news_events=news_events,
+        news_coverage=news_coverage,
+        cost_assumption=assumption,
+        profile=participant_profile,
+        store_root=store_root,
+        exchange_fees_dataset=exchange_fees_dataset,
+        needs_fees=fee_source is not None,
+    )
+    tasks = [(i, start, None) for i in range(len(chosen)) for start in plan.start_dates]
+    attempts = _simulate_attempts(runners, tasks, pool_inputs, max_workers)
+    for (scenario_index, start, _), attempt in zip(tasks, attempts, strict=True):
+        scenario = chosen[scenario_index]
+        classifications.append(
+            _Classified(
+                scenario=scenario,
+                start=start,
+                horizon_end=plan.horizon_end[start],
+                complete=plan.is_complete(start),
+                outcome=classify_attempt(attempt, complete=plan.is_complete(start)),
+                attempt=attempt,
             )
+        )
 
     summaries = [
         _scenario_summary(
@@ -2468,6 +2636,9 @@ def run_prop_evaluation(
             resamples=config.statistics.resamples,
             confidence=config.statistics.confidence,
             session_hash=_session_table_hash(calendar),
+            runners=runners,
+            pool_inputs=pool_inputs,
+            max_workers=max_workers,
         )
     summary = PropEvaluationSummary(
         schema_version=SCHEMA_VERSION,
