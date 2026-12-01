@@ -1831,11 +1831,11 @@ class _CellRunner:
 
 
 # ---------------------------------------------------------------------------------------------
-# f1. the attempt process pool (ADR-0111)
+# f1. the attempt process pool (ADR-0112)
 
 
 _PARALLEL_MIN_ATTEMPTS = 64
-"""Fewer attempts than this run in-process: a spawn pool costs more than it saves (ADR-0111)."""
+"""Fewer attempts than this run in-process: a spawn pool costs more than it saves (ADR-0112)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1868,7 +1868,7 @@ _ATTEMPT_WORKER_RUNNERS: tuple[_CellRunner, ...] = ()
 
 
 def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
-    """Load the shared, read-only attempt inputs once per worker process (ADR-0111)."""
+    """Load the shared, read-only attempt inputs once per worker process (ADR-0112)."""
     global _ATTEMPT_WORKER_RUNNERS
     fee_source: ComponentFeeSource | None = None
     if inputs.needs_fees:
@@ -1926,7 +1926,7 @@ def _simulate_attempts(
     """Every attempt of ``tasks`` in the canonical order, sequential or in a spawn pool.
 
     ``pool.map`` returns results in input order, so the merge is deterministic regardless of the
-    worker count (ADR-0111): the list equals a sequential loop byte for byte.
+    worker count (ADR-0112): the list equals a sequential loop byte for byte.
     """
     workers = _attempt_workers(len(tasks), max_workers)
     if workers is None:
@@ -2065,7 +2065,7 @@ def _run_stress_grid(
                 observations = baseline
             elif cell.parameter is None:
                 # a cost/execution cell replays the baseline's prepared run: the same attempts the
-                # baseline simulated, under the cell's assumptions, in a pool (ADR-0111)
+                # baseline simulated, under the cell's assumptions, in a pool (ADR-0112)
                 cell_tasks = [(scenario_index, start, cell) for start in plan.start_dates]
                 cell_attempts = _simulate_attempts(runners, cell_tasks, pool_inputs, max_workers)
                 observations = _as_observations(
@@ -2463,7 +2463,7 @@ def run_prop_evaluation(
     or execution cell records none (it is the same candidate). When it is ``None`` -- the default --
     nothing about the artifact changes: no field, no file, no different evaluation id.
 
-    ``max_workers``: how the independent attempts are simulated (ADR-0111). ``None`` (the default)
+    ``max_workers``: how the independent attempts are simulated (ADR-0112). ``None`` (the default)
     runs them in a spawn process pool on every CPU core once there are at least 64 attempts, and in
     the calling process otherwise; ``1`` always runs in-process; ``N >= 2`` always spawns ``N``
     workers. The result is byte-identical for every value: ``pool.map`` merges in start-date order,
