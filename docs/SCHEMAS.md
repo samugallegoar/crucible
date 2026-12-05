@@ -1785,6 +1785,58 @@ adds `bootstrap` (the seeded records, the SAME seed and block length as the base
 `{enabled, cells, trials_recorded, trial_family, reason}`: every parameter cell is recorded as a C6
 trial, and `reason` says why an enabled neighbourhood produced no cell.
 
+### The cuts (C7d, ADR-0113)
+
+`crucible futures prop --cuts FILE` adds two things and changes nothing else: the file
+`prop_cuts.parquet`, a `cuts` block in `summary.json` (`crucible schema --kind prop-cuts` prints
+its JSON Schema), and the `terminal_trade_date` column on `attempts.parquet`. All three are written
+ONLY with a cuts definition, so a run without one keeps exactly the artifact ADR-0107/ADR-0110
+defined.
+
+`terminal_trade_date` is the trade date of the attempt's terminal event — the breach date for a
+`fail`, the pass date for a `pass`, the horizon end for a `horizon` and the timeout date for a
+`timeout` — and is null for a `censored` attempt (the data ended before any terminal event).
+
+<!-- BEGIN GENERATED: artifact-prop-cuts -->
+
+| Column | Dtype | Nullable | Unit / meaning |
+|---|---|---|---|
+| `dimension` | `String` | no | calendar_year \| calendar_quarter \| regime \| trend \| roll_spans/… |
+| `label` | `String` | no | the cut's value of the dimension (2024, low, up, spans_roll, 0-5) |
+| `starts` | `Int64` | no | attempts whose start carries the label |
+| `complete_starts` | `Int64` | no | of those, the ones whose H trade dates fit in the data |
+| `passes` | `Int64` | no | pass count of the cut (ADR-0107 section 4) |
+| `fails` | `Int64` | no | fail count of the cut |
+| `timeouts` | `Int64` | no | timeout count of the cut |
+| `horizons` | `Int64` | no | horizon count of the cut |
+| `censored` | `Int64` | no | censored count of the cut |
+| `pass_probability` | `Float64` | yes | passes/complete_starts; null when insufficient |
+| `interval_status` | `String` | no | available \| unavailable \| insufficient |
+| `interval_low` | `Float64` | yes | the pass-probability percentile interval's low end |
+| `interval_high` | `Float64` | yes | the pass-probability percentile interval's high end |
+| `dominant_failure_rule` | `String` | yes | most frequent breached rule of the fails |
+| `median_days_to_terminal` | `Float64` | yes | median trading days to the terminal event |
+| `mean_net_cash_usd` | `String` | yes | exact USD mean of net cash over complete starts |
+| `cash_status` | `String` | yes | the inherited cash label (exact\|conditional\|…) |
+
+<!-- END GENERATED: artifact-prop-cuts -->
+
+`prop_cuts.parquet` holds one row per cut over the probability dimensions (`calendar_year`,
+`calendar_quarter`, `regime`, `trend`, `roll_spans`, `roll_days`). `pass_probability` is
+passes over complete starts; with fewer than `min_attempts` complete starts it is null and
+`interval_status` is `insufficient`, never a thin-sample number. The session dimension (fails by
+`rth`/`eth`) has no pass probability and is reported in the `cuts` block as `session_fails`.
+
+The `cuts` block is `{schema_version, cuts_sha256, min_attempts, regime_warmup, inherited,
+dimensions, session_fails, source_note}`. `inherited` carries the baseline's labels
+(`evaluation_status`, `estimate_status`, `cash_status`, `cost_bound`, `unverified_ruleset`,
+`counterfactual_starts`, `practical_eligibility`, `reasons`); `dimensions` holds one entry per
+probability dimension with its `cuts` (each `{dimension, label, starts, complete_starts, counts,
+conditional_pass_probability, interval, dominant_failure_rule, median_days_to_terminal,
+mean_net_cash_usd, cash_status}`), and `session_fails` is `{rth, eth, non_fails, total_fails,
+by_rule}`. Every label is causal (it depends only on data available at or before the start), the
+cuts are descriptive, they are multiple comparisons, and there is no threshold and no verdict.
+
 `summary.json` (`crucible schema --kind prop-evaluation`) has one `scenarios` entry per scenario
 simulated:
 

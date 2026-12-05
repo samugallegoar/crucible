@@ -517,6 +517,25 @@ baseline pass that fails under the stress (the flip that makes a pass probabilit
 configuration); `to_pass` is the reverse, which a monotone cost increase cannot produce (invariant
 I15). Neither is a probability.
 
+**Cut** — one label of one dimension of a C7d cuts run (a year, a quarter, a regime, a session or a
+roll bucket) with the same fields as the pooled result restricted to its attempts: the starts, the
+complete attempts, the five outcome counts, the conditional pass probability with its interval, the
+dominant failure rule, the median days to the terminal event and the mean net cash. The cuts are a
+partition of the baseline's attempts (invariant I16), they are descriptive, they are multiple
+comparisons, and a cut below `min_attempts` complete attempts reports `insufficient`, never a
+number. `docs/modules/prop.md`, ADR-0113.
+
+**Causal regime label** — a volatility or trend label of a start date that depends only on data
+available at or before that start: the realized volatility (or the log return) is computed over a
+lookback ENDING the day before the start, and the volatility tercile ranks against an EXPANDING
+history of the same statistic on earlier dates, never a full-sample percentile (which would look
+ahead). `docs/modules/prop.md`, ADR-0113.
+
+**Roll exposure** — a cut's two roll facts about an attempt: `spans_roll` (an executed roll of the
+run's rolls frame falls in `[start, terminal]`) and the `days_to_next_roll` at the start, bucketed
+by the cuts file. The rolls frame is the causal continuous-series roll frame; a censored attempt has
+no terminal date and therefore never spans a roll. `docs/modules/prop.md`, ADR-0113.
+
 **Attempt / start date** — one prop-firm account simulated from one Globex trade date (the
 attempt's START) under one ruleset's phases. A prop evaluation starts one attempt on every trade
 date of a futures run's window with an on-schedule bar; the attempts OVERLAP (two starts a day

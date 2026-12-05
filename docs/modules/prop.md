@@ -105,6 +105,19 @@
   invariant I15 (`crucible/core/invariants.py`) unless the ruleset declares a share-shaped or
   cap-shaped rule. It imports `prop.attempt`, `prop._yaml` and `core.invariants`, never the
   experiment layer.
+- **`cuts.py`** (C7d, ADR-0113): the cuts DEFINITIONS as data and the per-cut tally. `PropCuts` (a
+  frozen Pydantic model: `min_attempts`, `regime_warmup`, and the `calendar`, `regime`
+  (`vol_lookback`), `trend` (`trend_lookback`, `trend_flat_bps`), `session` (`rth_open`,
+  `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by default),
+  `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, the causal labelers `regime_labels`,
+  `trend_labels`, `session_label`, `roll_label` (plus `roll_effective_dates`), the
+  `CutObservation`/`CutTally`/`tally_cuts` tally (counts, pass rate, dominant failure rule, median
+  days to the terminal event, mean cash, the session-of-fails breakdown) and `check_partition(...)`,
+  which raises invariant I16 (`crucible/core/invariants.py`) when a dimension's cuts do not sum to
+  the pooled counts. It imports `prop.attempt`, `prop._yaml`, `data.cme_sessions` and
+  `core.invariants`; it never reads the store and never imports the experiment layer. Every label is
+  causal (it depends only on data available at or before the start), and a thin cut reports
+  `insufficient` instead of a probability.
 - **`promotions.py`**: `resolve_promotions(ruleset, profile) -> (promoted, PromotionOutcome)` and
   `promotion_reason`. A rule may carry `promotions` (a better value for a limited offer: a doubled
   payout cap for an account bought during the offer, or a percentage off a FEE when the offer is a
