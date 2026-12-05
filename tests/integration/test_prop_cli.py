@@ -106,3 +106,32 @@ def test_the_schema_can_be_written_to_a_file(
     assert main(["schema", "--kind", "prop-attempt", "--out", str(out)]) == 0
     assert "properties" in json.loads(out.read_text(encoding="utf-8"))
     assert out.read_text(encoding="utf-8").endswith("\n")
+
+
+def test_the_futures_prop_command_accepts_a_cuts_file() -> None:
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "futures",
+            "prop",
+            "--config",
+            "c.yaml",
+            "--ruleset",
+            "r.yaml",
+            "--horizon",
+            "20",
+            "--execution-mode",
+            "manual",
+            "--cuts",
+            "examples/futures/prop_cuts.yaml",
+        ]
+    )
+    assert args.cuts == "examples/futures/prop_cuts.yaml"
+
+
+def test_the_prop_cuts_schema_is_a_json_schema(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["schema", "--kind", "prop-cuts"]) == 0
+    schema = json.loads(capsys.readouterr().out)
+    assert schema["title"] == "PropCutsReport"
+    assert "dimensions" in schema["properties"]
+    assert "session_fails" in schema["properties"]
