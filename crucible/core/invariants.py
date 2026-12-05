@@ -121,3 +121,88 @@ class CostStressMonotonicity:
 
 _COST_STRESS_INVARIANT = CostStressMonotonicity()
 register(_COST_STRESS_INVARIANT)
+
+
+# ---------------------------------------------------------------------------------------------
+# I16: the C7d prop cuts are a partition of the baseline's attempts (ADR-0113)
+
+CUT_PARTITION = "I16.prop_cut_partition"
+"""The name of the C7d identity in the registry and in ``docs/INVARIANTS.md``."""
+
+
+@dataclass(frozen=True, slots=True)
+class CutPartitionRow:
+    """One cut's outcome counts, for the partition identity (I16).
+
+    ``dimension`` names the cut axis (``calendar_year``, ``regime``, ``roll_days``, ...);
+    ``label`` is the value of that axis (``2024``, ``low``, ``0-5``, ...); ``counts`` maps each
+    evaluation class of ``docs/INVARIANTS.md`` (``pass | fail | timeout | horizon | censored``) to
+    the number of attempts of that class under the cut.
+    """
+
+    dimension: str
+    label: str
+    counts: dict[str, int]
+
+
+class CutPartitionIdentity:
+    """I16: for every cut dimension, the per-cut counts sum to the pooled counts.
+
+    Every attempt carries exactly one label per dimension, so the cuts are a partition of the
+    baseline's attempts: the sum of each outcome's count over a dimension's labels must equal the
+    pooled count of that outcome. ``state`` is ``(pooled, rows, dimensions)`` — the pooled
+    ``{outcome: count}`` of the baseline, the :class:`CutPartitionRow` per cut, and the dimensions
+    to check. A dimension that is entirely absent from ``rows`` is a violation, never a silent
+    skip. Nothing is returned: a violation raises.
+    """
+
+    @property
+    def name(self) -> str:
+        return CUT_PARTITION
+
+    def check(self, state: object) -> None:
+        if not isinstance(state, tuple) or len(state) != 3:
+            msg = (
+                f"{self.name} expects (pooled, rows, dimensions): the baseline's pooled counts, "
+                "the per-cut CutPartitionRow sequence and the dimensions, not "
+                f"{type(state).__name__}"
+            )
+            raise InvariantViolation(msg)
+        pooled, rows, dimensions = state
+        if not isinstance(pooled, dict) or not isinstance(dimensions, (tuple, list)):
+            msg = (
+                f"{self.name} expects pooled counts as a dict and dimensions as a sequence, got "
+                f"{type(pooled).__name__} and {type(dimensions).__name__}"
+            )
+            raise InvariantViolation(msg)
+        by_dimension: dict[str, list[CutPartitionRow]] = {}
+        for row in rows:
+            if not isinstance(row, CutPartitionRow):
+                msg = f"{self.name} expects CutPartitionRow entries, got {type(row).__name__}"
+                raise InvariantViolation(msg)
+            by_dimension.setdefault(row.dimension, []).append(row)
+        for dimension in dimensions:
+            if dimension not in by_dimension:
+                msg = (
+                    f"{self.name}: dimension {dimension!r} has no cuts at all; every attempt "
+                    "must carry exactly one label per dimension"
+                )
+                raise InvariantViolation(msg)
+            summed: dict[str, int] = {}
+            for row in by_dimension[dimension]:
+                for outcome, count in row.counts.items():
+                    summed[outcome] = summed.get(outcome, 0) + count
+            for outcome, expected in pooled.items():
+                got = summed.get(outcome, 0)
+                if got != expected:
+                    msg = (
+                        f"{self.name}: dimension {dimension!r} sums to {summed}, but the pooled "
+                        f"counts are {pooled}: outcome {outcome!r} is {got}, expected {expected}. "
+                        "A cut lost or duplicated an attempt, or a label was assigned twice; "
+                        "every attempt must carry exactly one label per dimension"
+                    )
+                    raise InvariantViolation(msg)
+
+
+_CUT_PARTITION_INVARIANT = CutPartitionIdentity()
+register(_CUT_PARTITION_INVARIANT)
