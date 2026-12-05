@@ -662,6 +662,7 @@ def build_server() -> MCPServer:
         artifacts: str | None = None,
         overwrite: bool = False,
         stress: str | None = None,
+        cuts: str | None = None,
     ) -> dict[str, object]:
         """Evaluate one prop-firm ruleset over a futures run's attempt sequence (C7b, ADR-0107)
         and write the sealed artifact `<PRP-...>/` (attempts.parquet, summary.json,
@@ -690,7 +691,12 @@ def build_server() -> MCPServer:
         C7c stress-grid YAML: every cell replays the same starts with one worse assumption (cost
         multiplier, adverse slippage ticks, execution delay, fixed fees), the artifact gains
         `prop_stress.parquet` and a `stress` block, and every parameter-neighbourhood cell is
-        recorded as a C6 trial. Without it nothing about the artifact changes. Not a submission: no
+        recorded as a C6 trial. Without it nothing about the artifact changes. `cuts` is the path of
+        a C7d cuts YAML: every baseline attempt is labelled by calendar year/quarter, a causal
+        volatility and trend regime, the session of the terminal event and roll exposure, and the
+        artifact gains `prop_cuts.parquet` plus a `cuts` block (and `attempts.parquet` gains
+        `terminal_trade_date`); cuts run on the baseline only and there is no threshold and no
+        verdict. Not a submission: no
         trial is recorded. No threshold, no verdict."""
         options: dict[str, Option] = {
             "config": absolute(config),
@@ -709,6 +715,8 @@ def build_server() -> MCPServer:
             options["cost_assumption"] = absolute(cost_assumption) or cost_assumption
         if stress is not None:
             options["stress"] = absolute(stress) or stress
+        if cuts is not None:
+            options["cuts"] = absolute(cuts) or cuts
         if home is not None:
             options["home"] = absolute(home)
         if artifacts is not None:
