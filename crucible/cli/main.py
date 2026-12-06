@@ -605,6 +605,15 @@ def build_parser() -> argparse.ArgumentParser:
         "artifact changes",
     )
     futures_prop.add_argument(
+        "--max-workers",
+        type=_positive_int,
+        default=None,
+        dest="max_workers",
+        help="How the independent attempts are simulated (ADR-0112): omit to auto-size, 1 runs "
+        "in-process, N >= 2 spawns N worker processes. The artifact is byte-identical for every "
+        "value",
+    )
+    futures_prop.add_argument(
         "--null-reference",
         default=None,
         dest="null_reference",
@@ -735,6 +744,14 @@ def build_parser() -> argparse.ArgumentParser:
         default="exchange_fees_v1",
         dest="exchange_fees_dataset",
         help="The versioned fee table (default: exchange_fees_v1)",
+    )
+    futures_prop_null.add_argument(
+        "--max-workers",
+        type=_positive_int,
+        default=None,
+        dest="max_workers",
+        help="Worker processes per cell (ADR-0112): omit to auto-size, 1 runs in-process, "
+        "N >= 2 spawns N. Every reference is byte-identical for every value",
     )
     futures_prop_null.add_argument(
         "--out",
@@ -2233,6 +2250,7 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
         stress=stress,
         cuts=cuts,
         null_reference=args.null_reference,
+        max_workers=args.max_workers,
     )
     if args.json:
         machine.emit(result.summary)

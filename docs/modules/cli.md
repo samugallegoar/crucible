@@ -29,7 +29,8 @@ ADR-0105).
 automated|manual [--payout-policy max_eligible|none] [--cost-assumption FILE] [--participant-profile
 NAME] [--scenarios primary|all] [--news-dataset NAME] [--exchange-fees-dataset NAME] [--store DIR]
 [--artifacts DIR]
-[--null-reference FILE] [--home DIR] [--overwrite] [--json]` is the prop evaluation (C7b,
+[--null-reference FILE] [--max-workers N] [--home DIR] [--overwrite] [--json]` is the prop
+evaluation (C7b,
 ADR-0107 section 6; the verdict is C7e, ADR-0114). It writes
 `<artifacts>/PRP-<16 hex>/` and prints the per-scenario attempt counts, the pass probability under
 the name its estimate earned (`pass_probability` or `conditional_pass_probability`), its interval,
