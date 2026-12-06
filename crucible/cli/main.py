@@ -2214,9 +2214,11 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     ``--json`` prints ``summary.json`` itself (``<artifacts>/<PRP-ID>/summary.json``), so the CLI
     and the file cannot drift. The text rendering lists, per scenario, the attempt classes, the
     pass probability under the name the estimate earned, its interval and its bounds, and the
-    practical eligibility; it never prints a threshold and never a verdict. With ``--stress`` it
-    also prints the per-cell table (pass probability, cash, label, dominant failure rule, flips),
-    which is descriptive only: the verdict belongs to C7e.
+    practical eligibility; it prints no threshold. It always prints the C7e verdict (level, text,
+    null bar, blockers and flags): without ``--null-reference`` it is ``not_conclusive`` with
+    ``null_not_assessed``. With ``--stress`` it also prints the per-cell table (pass probability,
+    cash, label, dominant failure rule, flips), which is descriptive only: the verdict is computed
+    from the baseline against the bar, never from one cell.
     """
     from crucible.data.exchange_fees import load_participant_profile
     from crucible.experiments.futures_config import load_futures_config
@@ -2281,7 +2283,9 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     cuts_block = summary.get("cuts")
     if isinstance(cuts_block, dict):
         lines.extend(_prop_cuts_lines(cuts_block))
-    lines.append(FUTURES_VERDICT_LINE)
+    verdict = summary.get("verdict")
+    if isinstance(verdict, dict):
+        lines.extend(_prop_verdict_lines(verdict))
     lines.append(f"evaluation dir: {result.evaluation_dir}")
     sys.stdout.write(chr(10).join(lines) + chr(10))
     return 0
@@ -2399,6 +2403,24 @@ def _cmd_futures_prop_report(args: argparse.Namespace) -> int:
         return 0
     sys.stdout.write(str(target) + EOL)
     return 0
+
+
+def _prop_verdict_lines(verdict: dict[str, object]) -> list[str]:
+    """The C7e verdict of ``futures prop``: the level, its blockers, its flags and the bar."""
+    lines = [f"verdict:      {verdict['level']}"]
+    text = verdict.get("text")
+    if isinstance(text, str):
+        lines.append(f"  text:       {text}")
+    null_bar = verdict.get("null_bar")
+    lines.append(f"  null bar:   {'-' if null_bar is None else f'{null_bar:.1%}'}")
+    blockers = verdict.get("blockers")
+    if isinstance(blockers, list) and blockers:
+        lines.append("  blockers:   " + ", ".join(str(code) for code in blockers))
+    flags = verdict.get("flags")
+    if isinstance(flags, list) and flags:
+        codes = [str(entry.get("code")) for entry in flags if isinstance(entry, dict)]
+        lines.append("  flags:      " + ", ".join(codes))
+    return lines
 
 
 def _prop_cuts_lines(cuts: dict[str, object]) -> list[str]:

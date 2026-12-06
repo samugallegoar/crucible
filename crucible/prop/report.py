@@ -134,9 +134,10 @@ def _probability_section(summary: Mapping[str, object], primary: Mapping[str, ob
         f"| `{probability['field']}` | {_pct(probability.get('value'))} "
         f"({probability.get('passes_complete')} of {probability.get('complete_starts')} complete "
         "starts) |",
-        f"| Reported interval ({_pct(reported_confidence)} two-sided) | "
-        f"{_interval_text(reported)} |",
-        f"| Compared interval (Bonferroni, {verdict.get('effective_trials')} effective trial(s), "
+        "| Reported interval"
+        + (f" ({_pct(reported_confidence)} two-sided)" if reported_confidence is not None else "")
+        + f" | {_interval_text(reported)} |",
+        f"| Compared interval (Bonferroni, {trials.get('effective_trials')} effective trial(s), "
         f"{_pct(confidence)}) | {_interval_text(interval)} |",
         f"| Null bar (max over the null reference's cells) | {_pct(verdict.get('null_bar'))} |",
     ]
@@ -146,7 +147,8 @@ def _probability_section(summary: Mapping[str, object], primary: Mapping[str, ob
             f"{_pct(interval.get('raw_high'))} |"
         )
     lines.append(
-        f"| Effective independent attempts | {trials.get('effective_independent_attempts')} |"
+        "| Effective independent attempts | "
+        f"{trials.get('effective_independent_attempts') or 'n/a'} |"
     )
     return lines
 
@@ -255,7 +257,10 @@ def _cuts_section(summary: Mapping[str, object]) -> list[str]:
 def _cash_section(primary: Mapping[str, object]) -> list[str]:
     cash = _mapping(primary["cash"], "scenarios[0].cash")
     value = cash.get("mean_net_cash_usd")
-    shown = "unavailable" if value is None else f"${float(str(value)):,.2f}"
+    if value is None:
+        shown = "not reported (no complete start or an unpriced cost)"
+    else:
+        shown = f"${float(str(value)):,.2f}"
     return [
         "## Cash per attempt",
         "",
