@@ -613,9 +613,9 @@ class PropAccountOverlay:
     def _pass_action(self, marks: AccountMarks, *, at_close: bool) -> OverlayAction | None:
         """A pass at this bar's close: flatten the position here if one is still open (F3).
 
-        ``at_close`` says whether this bar is the rule-day's LAST scheduled bar. It decides which
-        pass conditions are due: an ``evaluated: eod`` one only there, an ``evaluated: intraday``
-        one at every close (``crucible.prop.rules.pass_frequency``).
+        ``at_close`` says whether this bar is the rule-day's LAST scheduled bar. A phase that
+        carries an ``evaluated: eod`` condition can pass only there; an all-intraday phase can pass
+        at every close (``crucible.prop.rules.pass_frequency``, ``_check_pass``).
         """
         if not self._check_pass(marks, at_close=at_close):
             return None
@@ -830,13 +830,17 @@ class PropAccountOverlay:
             )
 
     def _check_pass(self, marks: AccountMarks, *, at_close: bool) -> bool:
-        """Every pass condition DUE at this point holds: at the rule-day's close, all of them.
+        """Every pass condition holds at a point where every one of them can be evaluated.
 
-        An ``evaluated: eod`` target is a test of the closed trade date, so it cannot pass on an
-        intraday close: a target touched inside a bar and lost again by the session's close leaves
-        the account unresolved (ADR-0106 section 3 step 8, ADR-0107 section 9).
+        An ``evaluated: eod`` target is a test of the closed trade date, so a phase that carries
+        one can pass only at the rule-day's last bar: a target touched inside a bar and lost again
+        by the session's close leaves the account unresolved (ADR-0106 section 3 step 8, ADR-0107
+        section 9). An intraday pass is possible only when EVERY pass condition is intraday;
+        ``pass_frequency`` says when a condition is read, never which conditions are required.
         """
         if self.closed or not self.pass_conditions:
+            return False
+        if not at_close and self.eod_pass_conditions:
             return False
         due = self.pass_conditions if at_close else self.intraday_pass_conditions
         if not due:
