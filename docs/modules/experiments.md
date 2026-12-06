@@ -338,6 +338,17 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   every worker count (`None` auto-sizes once there are >= 64 attempts; `1` is in-process;
   `N >= 2` always spawns `N`). The same pool replays non-parameter stress cells; a parameter cell
   re-prepares the signal and stays sequential.
+  **C7e verdict and null reference (ADR-0114):** `run_prop_evaluation(..., null_reference=PATH)`
+  attaches `summary["verdict"]` (the pure `crucible.prop.verdict.prop_verdict`), always present:
+  without a reference it is `not_conclusive` with `null_not_assessed`, and the schema version is 2.
+  The compared interval comes from the SAME pass-indicator resamples the summary reports (the
+  interval helper returns them), widened to `1 - 0.05 / max(1, effective_trials)`; effective trials
+  come from C6 (`futures_effective_trials`), with the registry's `total_trials` as the conservative
+  stand-in and the source recorded. `run_prop_null_reference(cells, ...)` runs one full evaluation
+  per (risk, seed) `NullProbeCell` in a scratch directory, discards the artifacts and returns the
+  `NullReference` whose `null_bar` is the maximum cell pass probability; it refuses cells with
+  different windows or roots. The summary's verdict changes `summary.json` and its seal (hence the
+  golden re-pin) but not the evaluation id, `attempts.parquet` or `prop_stress.parquet`.
 - `futures_signals.py` — the futures signal bridge (ADR-0094, ADR-0098): `futures_targets` turns a
   `StrategySpec`, a `FuturesSignalFunction` or a compiled DSL `CompiledSignal` into the targets and
   the `on_schedule` column of `execution.futures_sim.simulate_futures`. Signal on the

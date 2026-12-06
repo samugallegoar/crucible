@@ -55,3 +55,17 @@ def per_period_sharpe(returns: NDArray[np.float64]) -> float:
     if is_degenerate_returns(returns):
         return 0.0
     return float(returns.mean() / returns.std(ddof=1))
+
+
+def percentile_interval(samples: NDArray[np.float64], confidence: float) -> tuple[float, float]:
+    """The two-sided ``confidence`` percentile interval of a bootstrap sample.
+
+    One definition for every interval this project reports: the futures statistics, the prop
+    evaluation and the prop verdict (ADR-0114) all resample with the same seeded circular block
+    bootstrap and must not invent a second percentile convention. ``0.95`` gives the 2.5th and
+    97.5th percentiles.
+    """
+    alpha = (1.0 - confidence) / 2.0
+    low = float(np.quantile(samples, alpha))
+    high = float(np.quantile(samples, 1.0 - alpha))
+    return low, high

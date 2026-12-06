@@ -44,7 +44,6 @@ the clock read ``event_time`` only (never a price), so the signal is trivially s
 from __future__ import annotations
 
 import datetime as dt
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
@@ -53,6 +52,7 @@ import polars as pl
 
 from crucible.core.errors import ConfigurationError
 from crucible.data.futures_specs import futures_spec
+from crucible.prop.null_reference import bracket_ticks, usd_amount
 from crucible.strategy_spec.models import check_clock_time
 
 if TYPE_CHECKING:
@@ -95,22 +95,6 @@ def _seed(value: object) -> int:
     return value
 
 
-def _money(value: object, what: str) -> Decimal:
-    """An exact decimal from the string a human wrote (a float goes through its ``repr``)."""
-    if isinstance(value, bool):
-        msg = f"{what}={value!r} is a bool; give a non-negative USD amount as a string"
-        raise ConfigurationError(msg)
-    try:
-        amount = Decimal(str(value))
-    except (InvalidOperation, ValueError) as exc:
-        msg = f"{what}={value!r} is not a decimal amount: {exc}"
-        raise ConfigurationError(msg) from exc
-    if not amount.is_finite():
-        msg = f"{what}={value!r} is not a finite amount"
-        raise ConfigurationError(msg)
-    return amount
-
-
 def direction_for(seed: int, trade_date: dt.date) -> int:
     """``+1`` (long) or ``-1`` (short), drawn from ``(seed, trade_date)`` and nothing else.
 
@@ -121,44 +105,6 @@ def direction_for(seed: int, trade_date: dt.date) -> int:
     """
     generator = np.random.default_rng([_seed(seed), trade_date.toordinal()])
     return 1 if int(generator.integers(2)) == 1 else -1
-
-
-def bracket_ticks(
-    *,
-    risk_fraction: object,
-    account_size_usd: object,
-    tick_value_usd: object,
-) -> int:
-    """The 1R bracket in whole ticks: ``round(risk_fraction * account_size_usd / tick_value)``.
-
-    Half a tick rounds UP (``ROUND_HALF_UP``), the direction that risks the extra half tick rather
-    than hiding it. A result below one tick is refused by name: a bracket narrower than the tick
-    grid is not a trade the probe can express, and silently trading one tick would misstate R.
-
-    Units: ``risk_fraction`` is a fraction of the account (0.005 is half a percent),
-    ``account_size_usd`` and ``tick_value_usd`` are USD. Exactness: Decimal throughout (a float is
-    read through its ``repr``), so 50,000 x 0.5 % / 12.50 is 20 ticks, never 19.999999.
-    """
-    fraction = _money(risk_fraction, "risk_fraction")
-    account = _money(account_size_usd, "account_size_usd")
-    tick_value = _money(tick_value_usd, "tick_value_usd")
-    if fraction <= 0 or account <= 0 or tick_value <= 0:
-        msg = (
-            f"risk_fraction={risk_fraction!r}, account_size_usd={account_size_usd!r} and "
-            f"tick_value_usd={tick_value_usd!r} must all be > 0: a zero or negative risk is not a "
-            "bracket (a zero risk would trade a one-tick stop the probe never intended)"
-        )
-        raise ConfigurationError(msg)
-    ticks = (fraction * account / tick_value).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    if ticks < 1:
-        msg = (
-            f"risk_fraction={risk_fraction!r} x account_size_usd={account_size_usd!r} = "
-            f"{fraction * account} USD is less than one tick ({tick_value} USD): the 1R bracket "
-            "would be 0 ticks. Raise the risk fraction, the account size, or trade a root whose "
-            "tick is smaller (MES is 1.25 USD per tick)"
-        )
-        raise ConfigurationError(msg)
-    return int(ticks)
 
 
 def probe_entries(bars: pl.LazyFrame, *, seed: int, entry_time: dt.time) -> pl.DataFrame:
@@ -284,8 +230,8 @@ def null_probe_config(
         account_size_usd=account_size_usd,
         tick_value_usd=spec.tick_value,
     )
-    capital = _money(account_size_usd, "account_size_usd")
-    commission = _money(commission_usd, "commission_usd")
+    capital = usd_amount(account_size_usd, "account_size_usd")
+    commission = usd_amount(commission_usd, "commission_usd")
     if commission <= 0:
         msg = (
             f"commission_usd={commission_usd!r} must be > 0: a zero per-side commission is a "
