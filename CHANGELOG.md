@@ -8,6 +8,26 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: an attempt could pass without its EOD profit target
+- **`crucible/prop/overlay.py::_check_pass`** tested only the `evaluated: intraday` bucket on an
+  intraday close, so a phase whose profit target was `evaluated: eod` could pass at any balance once
+  its frequency-less conditions (`min_trading_days`, `consistency`) held. A $50,000 phase with a
+  $1,000 EOD target and a two-day minimum passed on the first bar of the third rule-day at
+  49,958.50, a loss, instead of waiting for the rule-day's close (ADR-0106 section 3 step 8,
+  ADR-0107 section 9, amended 2026-12-05). The pass test is now the conjunction of EVERY pass
+  condition at a point where each can be evaluated: any `evaluated: eod` condition holds the whole
+  phase back to the rule-day's last bar; an intraday pass needs every condition to be intraday.
+- **All prop pass probabilities published since C7b are overstated** for a ruleset that combines an
+  `evaluated: eod` target with intraday or frequency-less pass conditions, and those runs are
+  flagged as produced by buggy code. Bugfix golden change under `docs/COMPATIBILITY.md` section 6:
+  `prop_evaluation_golden.json`'s `null_probe_manual` case now carries the mixed-frequency shape
+  and is re-pinned (before: 10 passes / 4 fails / 2 censored of 16 starts; after: 0 / 5 / 7 / 4);
+  every other golden case is byte-identical.
+- **Tests:** `tests/unit/test_prop_pass_every_condition.py` (an EOD target is never skipped by an
+  intraday minimum, an all-intraday phase still passes intraday, an EOD-only target passes only at
+  the close) and `tests/property/test_prop_pass_conditions.py` (no pass with any pass condition
+  failing at the pass instant).
+
 ### Cut a prop pass probability by year, regime, session and roll (ADR-0113)
 - **`crucible futures prop --cuts FILE`** breaks the baseline's attempts into per-dimension cuts —
   calendar year/quarter, a causal volatility regime (an expanding tercile of realized volatility
