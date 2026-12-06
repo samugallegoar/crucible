@@ -8,6 +8,24 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Cut a prop pass probability by year, regime, session and roll (ADR-0113)
+- **`crucible futures prop --cuts FILE`** breaks the baseline's attempts into per-dimension cuts —
+  calendar year/quarter, a causal volatility regime (an expanding tercile of realized volatility
+  over a lookback ending the day BEFORE the start, never a full-sample percentile), a causal trend
+  regime, the session of the terminal event (fails only) and roll exposure — and reports each cut
+  with the same fields as the pooled result: the starts, the complete attempts, the five outcome
+  counts, the conditional pass probability with its interval (the same seeded circular block
+  bootstrap, restricted to the cut), the dominant failure rule, the median days to the terminal
+  event and the mean net cash. A cut below `min_attempts` complete attempts reports `insufficient`;
+  there is no threshold and no verdict.
+- **Additive artifact**: `prop_cuts.parquet`, a `cuts` block in `summary.json` (with the
+  session-of-fails breakdown) and the `terminal_trade_date` column on `attempts.parquet`, all
+  written only with `--cuts` — without it the artifact and the evaluation id are byte-identical
+  (the PR #42 golden passes unchanged).
+- **New `crucible/prop/cuts.py`** holds the cuts file, the causal labelers and the per-cut tally;
+  `docs/INVARIANTS.md` gains I16 (the per-cut counts sum to the pooled counts), registered and
+  raised from `crucible/prop/cuts.py::check_partition`.
+
 ### Parallel prop attempts and a rule-day cache, without moving a byte (ADR-0112)
 - **`run_prop_evaluation(..., max_workers=None)`** simulates the independent attempts in a spawn
   process pool and merges them in start-date order, never completion order, so the artifact is

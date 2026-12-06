@@ -767,6 +767,7 @@ SCHEMA_CONSTANTS: tuple[tuple[str, str], ...] = (
     ("crucible.experiments.futures_artifacts", "FUTURES_ROLLS_SCHEMA"),
     ("crucible.experiments.futures_walkforward", "OOS_DAILY_SCHEMA"),
     ("crucible.experiments.futures_prop", "PROP_ATTEMPTS_SCHEMA"),
+    ("crucible.experiments.futures_prop", "PROP_CUTS_SCHEMA"),
 )
 
 
@@ -846,6 +847,7 @@ def _artifact_blocks() -> dict[str, str]:
         "artifact-prop-stress": schema_table(
             "crucible.experiments.futures_prop", "PROP_STRESS_SCHEMA"
         ),
+        "artifact-prop-cuts": schema_table("crucible.experiments.futures_prop", "PROP_CUTS_SCHEMA"),
         "artifact-manifest": (
             f"Current `schema_version`: **{SCHEMA_VERSION}**.\n\n"
             + _table(("Key", "JSON type", "Nullable", "Written by", "Meaning"), manifest_rows)

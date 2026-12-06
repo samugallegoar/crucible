@@ -1,0 +1,55 @@
+# A prop cuts definition (C7d, ADR-0113): what `crucible futures prop --cuts` breaks the baseline
+# pass probability into.
+#
+#   uv run crucible futures prop --config examples/futures/null_probe.yaml \
+#       --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+#       --horizon 20 --execution-mode manual \
+#       --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+#       --cuts examples/futures/prop_cuts.yaml \
+#       --store data/processed --artifacts experiments
+#
+# Every baseline attempt (one per start date of the primary scenario) gets one label per dimension,
+# and each cut reports the same fields as the pooled result: the starts, the complete attempts, the
+# five outcome counts, the pass probability with its interval (the SAME seeded circular block
+# bootstrap, restricted to the cut's attempts), the dominant failure rule, the median days to the
+# terminal event and the mean net cash. A cut with fewer than `min_attempts` complete attempts
+# reports `insufficient` instead of a number. Nothing here is a threshold and nothing produces a
+# verdict: the cuts are descriptive, they are multiple comparisons, and judging them belongs to
+# C7e.
+#
+#   calendar      the start date's year and quarter (2024, 2024Q1, ...).
+#   regime        the causal volatility regime: the realized volatility of daily
+#                 settlement-to-settlement log returns over `vol_lookback` trade dates (ending the
+#                 day BEFORE the start) as an EXPANDING tercile (low/mid/high). Never a full-sample
+#                 percentile: that would look ahead. `warmup` when the expanding history has fewer
+#                 than `regime_warmup` values.
+#   trend         the causal trend regime: the sign of the log return over `trend_lookback` trade
+#                 dates ending the day before the start (up/down), or `flat` when the absolute
+#                 return is below `trend_flat_bps`. `warmup` applies as in the regime.
+#   session       the session of the terminal event, for FAILS only: the breach instant is `rth`
+#                 when it falls in the local-time window [rth_open, rth_close) in `timezone`, else
+#                 `eth`. Passes, timeouts and censored attempts are `n/a`. Descriptive, no
+#                 probability.
+#   roll          `spans_roll` when an executed roll falls in [start, terminal], else `no_roll`;
+#                 `roll_buckets` bucket the trade dates from the start to the next roll.
+kind: prop_cuts
+schema_version: 1
+min_attempts: 20
+regime_warmup: 60
+calendar:
+  enabled: true
+regime:
+  enabled: true
+  vol_lookback: 20
+trend:
+  enabled: true
+  trend_lookback: 20
+  trend_flat_bps: 10.0
+session:
+  enabled: true
+  rth_open: "08:30"
+  rth_close: "15:00"
+  timezone: America/Chicago
+roll:
+  enabled: true
+  roll_buckets: [5, 20]

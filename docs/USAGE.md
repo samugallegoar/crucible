@@ -816,6 +816,39 @@ parameter cell's own C6 trial) and `submission_count` does not move. There is no
 verdict — a pass probability is not evidence of an edge, and the same data under a different ruleset
 is a different question.
 
+### Cutting the number (C7d, ADR-0113)
+
+A pooled pass probability hides whether it comes from one good quarter, one volatility regime,
+overnight breaches or attempts that straddle a roll. `--cuts FILE` breaks the BASELINE's attempts
+into per-dimension cuts:
+
+```bash
+uv run crucible futures prop \
+  --config examples/futures/null_probe.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --horizon 20 --execution-mode manual \
+  --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+  --cuts examples/futures/prop_cuts.yaml \
+  --store D:/proyectos/crucible/data/processed --artifacts experiments
+```
+
+The dimensions are calendar year/quarter, a causal volatility regime (an expanding tercile of
+realized volatility over a lookback ending the day BEFORE the start — never a full-sample
+percentile), a causal trend regime (the sign of the lookback log return), the session of the
+terminal event (fails only, `rth`/`eth`) and roll exposure (`spans_roll` and the days to the next
+roll). Every label is causal; a start without enough history is `warmup`, never a silent fill. Each
+cut reports the same fields as the pooled result — the starts, the complete attempts, the five
+outcome counts, the conditional pass probability with its interval (the same seeded circular block
+bootstrap, restricted to the cut), the dominant failure rule, the median days to the terminal event
+and the mean net cash with its inherited label. A cut below `min_attempts` complete attempts reports
+`insufficient`, never a number.
+
+The artifact gains `prop_cuts.parquet` (one row per cut over the probability dimensions), a `cuts`
+block in `summary.json` (with the session-of-fails breakdown), and the `terminal_trade_date` column
+on `attempts.parquet`. WITHOUT `--cuts` nothing changes: the same result files, the same manifest
+and the same evaluation id. The cuts are descriptive and are multiple comparisons — overlapping
+attempts make neighbouring cuts dependent — and there is no threshold and no verdict (C7e).
+
 ### The null probe: how hard are a firm's rules, independent of skill
 
 `examples/futures/null_probe.yaml` is a futures run whose signal has **no edge by construction**. It

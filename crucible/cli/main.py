@@ -594,6 +594,17 @@ def build_parser() -> argparse.ArgumentParser:
         "recorded as a C6 trial. Without this option nothing about the artifact changes",
     )
     futures_prop.add_argument(
+        "--cuts",
+        default=None,
+        metavar="FILE",
+        help="Path of a prop cuts YAML (C7d, ADR-0113): every baseline attempt is labelled by "
+        "calendar year/quarter, a causal volatility and trend regime, the session of the terminal "
+        "event and roll exposure, and the artifact gains prop_cuts.parquet plus a 'cuts' block in "
+        "summary.json (and attempts.parquet gains terminal_trade_date). Cuts run on the baseline "
+        "only and there is no threshold and no verdict. Without this option nothing about the "
+        "artifact changes",
+    )
+    futures_prop.add_argument(
         "--news-dataset",
         default="econ_events_v2",
         dest="news_dataset",
@@ -648,6 +659,7 @@ def build_parser() -> argparse.ArgumentParser:
             "prop-attempt",
             "prop-evaluation",
             "prop-stress",
+            "prop-cuts",
             *OUTPUT_SCHEMAS,
         ],
         default="experiment",
@@ -2056,10 +2068,12 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     from crucible.data.exchange_fees import load_participant_profile
     from crucible.experiments.futures_config import load_futures_config
     from crucible.experiments.futures_prop import run_prop_evaluation
+    from crucible.prop.cuts import load_prop_cuts
     from crucible.prop.stress import load_stress_grid
 
     config = load_futures_config(Path(args.config))
     stress = None if args.stress is None else load_stress_grid(Path(args.stress))
+    cuts = None if args.cuts is None else load_prop_cuts(Path(args.cuts))
     profile = (
         None
         if args.participant_profile is None
@@ -2081,6 +2095,7 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
         home=None if args.home is None else Path(args.home),
         overwrite=args.overwrite,
         stress=stress,
+        cuts=cuts,
     )
     if args.json:
         machine.emit(result.summary)
@@ -2108,10 +2123,60 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     stress_block = summary.get("stress")
     if isinstance(stress_block, dict):
         lines.extend(_prop_stress_lines(stress_block))
+    cuts_block = summary.get("cuts")
+    if isinstance(cuts_block, dict):
+        lines.extend(_prop_cuts_lines(cuts_block))
     lines.append(FUTURES_VERDICT_LINE)
     lines.append(f"evaluation dir: {result.evaluation_dir}")
     sys.stdout.write(chr(10).join(lines) + chr(10))
     return 0
+
+
+def _prop_cuts_lines(cuts: dict[str, object]) -> list[str]:
+    """The per-cut table and the session of fails of ``futures prop --cuts`` (C7d, ADR-0113).
+
+    One line per cut across the probability dimensions: the dimension, the label, the starts, the
+    complete attempts, the pass probability with its interval (or ``insufficient``), and the
+    dominant failure rule; then the session cut of fails. Descriptive only: no threshold and no
+    verdict (C7e owns judging the cuts).
+    """
+    inherited = cuts.get("inherited")
+    assert isinstance(inherited, dict)
+    lines = [f"cuts:  {cuts['cuts_sha256']} (min_attempts {cuts['min_attempts']})"]
+    dimensions = cuts["dimensions"]
+    assert isinstance(dimensions, list)
+    for dimension in dimensions:
+        assert isinstance(dimension, dict)
+        for entry in dimension["cuts"]:
+            assert isinstance(entry, dict)
+            probability = entry["conditional_pass_probability"]
+            interval = entry["interval"]
+            assert isinstance(interval, dict)
+            if probability is None:
+                value = interval["status"]
+            else:
+                value = (
+                    f"{probability:.3f} [{interval['low']:.3f}, {interval['high']:.3f}]"
+                    if interval["low"] is not None
+                    else f"{probability:.3f} ({interval['status']})"
+                )
+            dominant = entry["dominant_failure_rule"] or "-"
+            lines.append(
+                f"  {entry['dimension']:<15} {entry['label']:<12} starts={entry['starts']:>3} "
+                f"complete={entry['complete_starts']:>3} p={value} dominant={dominant}"
+            )
+    session = cuts["session_fails"]
+    assert isinstance(session, dict)
+    lines.append(
+        f"  session fails: rth {session['rth']}, eth {session['eth']} "
+        f"(of {session['total_fails']} fails; {session['non_fails']} non-fails)"
+    )
+    by_rule = session["by_rule"]
+    assert isinstance(by_rule, list)
+    for entry in by_rule:
+        assert isinstance(entry, dict)
+        lines.append(f"    {entry['session']} {entry['rule']}: {entry['fails']}")
+    return lines
 
 
 def _prop_stress_lines(stress: dict[str, object]) -> list[str]:
@@ -2528,6 +2593,10 @@ def _cmd_schema(args: argparse.Namespace) -> int:
         from crucible.experiments.futures_prop import prop_stress_json_schema
 
         schema = prop_stress_json_schema()
+    elif args.kind == "prop-cuts":
+        from crucible.experiments.futures_prop import prop_cuts_json_schema
+
+        schema = prop_cuts_json_schema()
     elif args.kind in OUTPUT_SCHEMAS:
         schema = output_json_schema(args.kind)
     else:

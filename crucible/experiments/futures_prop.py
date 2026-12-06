@@ -75,7 +75,8 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict
 
 from crucible.core.errors import ConfigurationError, CrucibleError, DataQualityError
-from crucible.core.types import DatasetId
+from crucible.core.types import DatasetId, TimestampNs
+from crucible.data.cme_sessions import session_trade_dates, trade_date_of
 from crucible.data.econ_events import (
     EVENT_TYPES,
     load_econ_events,
@@ -92,6 +93,7 @@ from crucible.data.vault import refuse_protected_window
 from crucible.execution.futures_sim import CostSchedule, ExecutionPolicy
 from crucible.experiments.artifact_id import read_seal, seal_artifact, write_manifest
 from crucible.experiments.futures_config import (
+    BAR_SECONDS,
     FuturesRunConfig,
     candidate_id,
     futures_config_hash,
@@ -128,6 +130,20 @@ from crucible.prop.coverage import (
     EvaluationStatus,
     evaluation_status,
     rule_coverage,
+)
+from crucible.prop.cuts import (
+    ALL_DIMENSIONS,
+    PROBABILITY_DIMENSIONS,
+    CutObservation,
+    PropCuts,
+    check_partition,
+    prop_cuts_sha256,
+    regime_labels,
+    roll_effective_dates,
+    roll_label,
+    session_label,
+    tally_cuts,
+    trend_labels,
 )
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.promotions import resolve_promotions
@@ -335,6 +351,53 @@ _STRESS_SOURCE_NOTE = (
     "a ceiling is still a ceiling."
 )
 """Recorded verbatim in the stress block of ``summary.json``."""
+
+
+PROP_ATTEMPTS_TERMINAL_SCHEMA: dict[str, pl.DataType] = {
+    **PROP_ATTEMPTS_SCHEMA,
+    "terminal_trade_date": pl.Date(),  # nullable: the terminal event's date; None for censored
+}
+"""``attempts.parquet`` when ``--cuts`` is given: the baseline columns plus ``terminal_trade_date``.
+
+The column is written ONLY with ``--cuts`` (ADR-0113): a run without the option keeps exactly the
+``PROP_ATTEMPTS_SCHEMA`` columns, so the PR #42 golden stays byte-identical.
+"""
+
+PROP_CUTS_SCHEMA: dict[str, pl.DataType] = {
+    "dimension": pl.String(),  # calendar_year | calendar_quarter | regime | trend | roll_spans/…
+    "label": pl.String(),  # the cut's value of the dimension (2024, low, up, spans_roll, 0-5)
+    "starts": pl.Int64(),  # attempts whose start carries the label
+    "complete_starts": pl.Int64(),  # of those, the ones whose H trade dates fit in the data
+    "passes": pl.Int64(),  # pass count of the cut (ADR-0107 section 4)
+    "fails": pl.Int64(),  # fail count of the cut
+    "timeouts": pl.Int64(),  # timeout count of the cut
+    "horizons": pl.Int64(),  # horizon count of the cut
+    "censored": pl.Int64(),  # censored count of the cut
+    "pass_probability": pl.Float64(),  # nullable: passes/complete_starts; null when insufficient
+    "interval_status": pl.String(),  # available | unavailable | insufficient
+    "interval_low": pl.Float64(),  # nullable: the pass-probability percentile interval's low end
+    "interval_high": pl.Float64(),  # nullable: the pass-probability percentile interval's high end
+    "dominant_failure_rule": pl.String(),  # nullable: most frequent breached rule of the fails
+    "median_days_to_terminal": pl.Float64(),  # nullable: median trading days to the terminal event
+    "mean_net_cash_usd": pl.String(),  # nullable: exact USD mean of net cash over complete starts
+    "cash_status": pl.String(),  # nullable: the inherited cash label (exact|conditional|…)
+}
+"""``prop_cuts.parquet``: one row per cut over the probability dimensions, written only with cuts.
+
+The session dimension has no pass probability and is reported in ``summary.json["cuts"]`` instead.
+The artifact is additive (ADR-0113): without ``--cuts`` the file does not exist.
+"""
+
+CUTS_RESULT_FILE: Final = "prop_cuts.parquet"
+"""The cuts result file, written only when a cuts definition is given."""
+
+_CUTS_SOURCE_NOTE = (
+    "The cuts are descriptive and are multiple comparisons: overlapping attempts make neighbouring "
+    "cuts dependent, and no multiple-test correction is applied. There is no threshold and no "
+    "verdict (C7e). Every label is causal: at a start date it depends only on data available at or "
+    "before that start."
+)
+"""Recorded verbatim in the cuts block of ``summary.json``."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -702,6 +765,91 @@ class PropStress(_Strict):
 def prop_stress_json_schema() -> dict[str, object]:
     """The JSON Schema of the stress block (``crucible schema --kind prop-stress``)."""
     return PropStress.model_json_schema()
+
+
+class PropCutInterval(_Strict):
+    """One cut's pass-probability interval, or the reason it is not a number.
+
+    ``status`` is ``available`` (a percentile interval), ``unavailable`` (fewer than two blocks, so
+    no dispersion) or ``insufficient`` (fewer than ``min_attempts`` complete starts, so no number).
+    """
+
+    status: Literal["available", "unavailable", "insufficient"]
+    low: float | None
+    high: float | None
+    reason: str | None
+
+
+class PropCut(_Strict):
+    """One cut: the same fields as the pooled result, restricted to the cut's attempts."""
+
+    dimension: str
+    label: str
+    starts: int
+    complete_starts: int
+    counts: dict[str, int]
+    conditional_pass_probability: float | None
+    interval: PropCutInterval
+    dominant_failure_rule: str | None
+    median_days_to_terminal: float | None
+    mean_net_cash_usd: str | None
+    cash_status: str | None
+
+
+class PropCutDimension(_Strict):
+    """Every cut of one dimension, in report order."""
+
+    dimension: str
+    cuts: list[PropCut]
+
+
+class PropSessionRuleFail(_Strict):
+    """One (rule, session) cell of the session-of-fails breakdown."""
+
+    session: str
+    rule: str
+    fails: int
+
+
+class PropSessionFails(_Strict):
+    """The session cut of fails: where the failures happened, and by which rule (descriptive)."""
+
+    rth: int
+    eth: int
+    non_fails: int
+    total_fails: int
+    by_rule: list[PropSessionRuleFail]
+
+
+class PropCutsInherited(_Strict):
+    """The baseline's labels, which every cut inherits (ADR-0113)."""
+
+    evaluation_status: str
+    estimate_status: str
+    cash_status: str
+    cost_bound: str | None
+    unverified_ruleset: bool
+    counterfactual_starts: int
+    practical_eligibility: str
+    reasons: list[str]
+
+
+class PropCutsReport(_Strict):
+    """``summary.json["cuts"]``: the per-cut table, the session of fails and inherited labels."""
+
+    schema_version: Literal[1]
+    cuts_sha256: str
+    min_attempts: int
+    regime_warmup: int
+    inherited: PropCutsInherited
+    dimensions: list[PropCutDimension]
+    session_fails: PropSessionFails
+    source_note: str
+
+
+def prop_cuts_json_schema() -> dict[str, object]:
+    """The JSON Schema of the cuts block (``crucible schema --kind prop-cuts``)."""
+    return PropCutsReport.model_json_schema()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1412,6 +1560,56 @@ def _scenario_summary(
 # f. the attempt rows
 
 
+def _terminal_trade_date(
+    item: _Classified, calendar: SessionCalendar, bar_seconds: int
+) -> dt.date | None:
+    """The trade date of the attempt's terminal event (ADR-0113 section 4).
+
+    The breach date for a ``fail``, the pass date for a ``pass``, the horizon end for a ``horizon``
+    and the timeout date for a ``timeout``; ``None`` for a ``censored`` attempt (the data ended
+    before any terminal event). The pass date and the timeout date count trade dates from the
+    start; the breach date is read back from the breach instant's bar.
+    """
+    attempt = item.attempt
+    if item.outcome == "pass":
+        assert attempt.days_to_pass_trading is not None
+        return _nth_trade_date(calendar, item.start, attempt.days_to_pass_trading)
+    if item.outcome == "fail":
+        assert attempt.breach_time_ns is not None
+        day = trade_date_of(
+            calendar, np.asarray([attempt.breach_time_ns], dtype=np.int64), bar_seconds
+        )[0]
+        if day is None:
+            msg = (
+                f"the breach of the attempt starting {item.start} at "
+                f"{attempt.breach_time_ns} ns is outside every scheduled session, so the session "
+                "calendar cannot date the terminal event"
+            )
+            raise DataQualityError(msg)
+        return day
+    if item.outcome == "horizon":
+        return item.horizon_end
+    if item.outcome == "timeout":
+        current: dt.date = item.start
+        for phase in attempt.phase_outcomes[:-1]:
+            nxt = _nth_trade_date(calendar, current, phase.trading_days)
+            if nxt is None:
+                return None
+            current = nxt
+        terminal_phase = attempt.phase_outcomes[-1]
+        return _nth_trade_date(calendar, current, terminal_phase.trading_days)
+    return None
+
+
+def _days_to_terminal(
+    terminal: dt.date | None, item: _Classified, calendar: SessionCalendar
+) -> int | None:
+    """Trading dates from the start through the terminal event, or ``None`` for a censored start."""
+    if terminal is None:
+        return None
+    return len(calendar.sessions(item.start, terminal))
+
+
 def _attempt_row(item: _Classified, horizon_trading_days: int) -> dict[str, object]:
     """One ``attempts.parquet`` row: the attempt, its class and its coverage."""
     attempt = item.attempt
@@ -1470,16 +1668,24 @@ def _attempt_row(item: _Classified, horizon_trading_days: int) -> dict[str, obje
 
 
 def attempts_frame(
-    classifications: Sequence[_Classified], horizon_trading_days: int
+    classifications: Sequence[_Classified],
+    horizon_trading_days: int,
+    *,
+    calendar: SessionCalendar | None = None,
+    bar_seconds: int = BAR_SECONDS,
 ) -> pl.DataFrame:
-    """``attempts.parquet``: one row per (scenario, start), sorted by scenario then start date."""
-    rows = [
-        _attempt_row(item, horizon_trading_days)
-        for item in sorted(
-            classifications, key=lambda item: (item.scenario.scenario_id, item.start)
-        )
-    ]
-    return pl.DataFrame(rows, schema=PROP_ATTEMPTS_SCHEMA, strict=True)
+    """``attempts.parquet``: one row per (scenario, start), sorted by scenario then start date.
+
+    With ``calendar`` (the ``--cuts`` path) the frame also carries ``terminal_trade_date`` per
+    attempt; without it the frame is exactly ``PROP_ATTEMPTS_SCHEMA`` (the PR #42 golden).
+    """
+    ordered = sorted(classifications, key=lambda item: (item.scenario.scenario_id, item.start))
+    rows = [_attempt_row(item, horizon_trading_days) for item in ordered]
+    if calendar is not None:
+        for item, row in zip(ordered, rows, strict=True):
+            row["terminal_trade_date"] = _terminal_trade_date(item, calendar, bar_seconds)
+    schema = PROP_ATTEMPTS_TERMINAL_SCHEMA if calendar is not None else PROP_ATTEMPTS_SCHEMA
+    return pl.DataFrame(rows, schema=schema, strict=True)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2180,6 +2386,265 @@ def _run_stress_grid(
 # g. the evaluation
 
 
+def _label(mapping: Mapping[dt.date, str], start: dt.date, dimension: str) -> str:
+    """One labelled value for ``start``; a missing date is a data gap, never a silent ``warmup``."""
+    try:
+        return mapping[start]
+    except KeyError:
+        msg = (
+            f"the {dimension} labeler has no value for start date {start}: the daily-close "
+            "series does not cover the window's start dates"
+        )
+        raise DataQualityError(msg) from None
+
+
+def _daily_closes(
+    store: ParquetDataStore,
+    dataset: str,
+    calendar: SessionCalendar,
+    *,
+    window_start: dt.date,
+    window_end: dt.date,
+    warmup_trade_dates: int,
+) -> pl.DataFrame:
+    """Daily settlement closes (the last on-schedule close per trade date) of ``dataset``.
+
+    Read from ``warmup_trade_dates`` trade dates before ``window_start`` through ``window_end``, so
+    a start anywhere in the window has an expanding history for the causal regime labels. The
+    dataset is the run's SIGNAL series — the ratio-adjusted continuous series, so a contract roll
+    never reads as a price jump in the settlement-to-settlement returns. Columns: ``trade_date``
+    (Date), ``close`` (Float64), sorted ascending.
+    """
+    prior = [
+        session.trade_date
+        for session in calendar.sessions(calendar.first, window_start - dt.timedelta(days=1))
+    ]
+    if len(prior) >= warmup_trade_dates:
+        start_day = prior[-warmup_trade_dates]
+    elif prior:
+        start_day = prior[0]
+    else:
+        start_day = window_start
+    start_ns = _midnight_ns(start_day - dt.timedelta(days=1))
+    # the read ends at the last trade date's SESSION close, never midnight of the next day: the
+    # run's own horizon, so a window ending on the last covered date does not reach into the vault
+    end_ns = calendar.session(window_end).close_ns
+    frame = (
+        store.read(DatasetId(dataset), TimestampNs(end_ns))
+        .filter(pl.col("event_time") >= start_ns)
+        .collect()
+    )
+    if frame.height == 0:
+        msg = (
+            f"the signal dataset {dataset} has no bar in [{start_day}, {window_end}]: the cuts "
+            "cannot compute a causal regime label"
+        )
+        raise DataQualityError(msg)
+    days, on_schedule = session_trade_dates(calendar, frame["event_time"].to_numpy(), BAR_SECONDS)
+    frame = frame.with_columns(
+        pl.Series("_trade_date", days).cast(pl.Date),
+        pl.Series("_on_schedule", on_schedule, dtype=pl.Boolean),
+    )
+    return (
+        frame.filter(pl.col("_on_schedule") & (pl.col("_trade_date") >= start_day))
+        .sort("event_time")
+        .group_by("_trade_date")
+        .agg(pl.col("close").last())
+        .rename({"_trade_date": "trade_date"})
+        .sort("trade_date")
+        .select(["trade_date", "close"])
+    )
+
+
+def _cut_observations(
+    classifications: Sequence[_Classified],
+    *,
+    cuts: PropCuts,
+    calendar: SessionCalendar,
+    bar_seconds: int,
+    closes: pl.DataFrame,
+    rolls: pl.DataFrame,
+) -> list[CutObservation]:
+    """The baseline attempts with one label per dimension, for the cut tally (ADR-0113)."""
+    regime = regime_labels(
+        closes, vol_lookback=cuts.regime.vol_lookback, regime_warmup=cuts.regime_warmup
+    )
+    trend = trend_labels(
+        closes,
+        trend_lookback=cuts.trend.trend_lookback,
+        trend_flat_bps=cuts.trend.trend_flat_bps,
+        regime_warmup=cuts.regime_warmup,
+    )
+    effective = roll_effective_dates(rolls)
+    observations: list[CutObservation] = []
+    for item in sorted(classifications, key=lambda entry: entry.start):
+        terminal = _terminal_trade_date(item, calendar, bar_seconds)
+        spans, bucket = roll_label(
+            effective, item.start, terminal, calendar, cuts.roll.roll_buckets
+        )
+        quarter = (item.start.month - 1) // 3 + 1
+        observations.append(
+            CutObservation(
+                start=item.start,
+                outcome=item.outcome,
+                complete=item.complete,
+                breached_rule=item.attempt.breached_rule,
+                breach_time_ns=item.attempt.breach_time_ns,
+                terminal_trade_date=terminal,
+                days_to_terminal=_days_to_terminal(terminal, item, calendar),
+                net_cash_usd=item.attempt.net_cash_usd,
+                labels={
+                    "calendar_year": f"{item.start.year}",
+                    "calendar_quarter": f"{item.start.year}Q{quarter}",
+                    "regime": _label(regime, item.start, "regime"),
+                    "trend": _label(trend, item.start, "trend"),
+                    "session": session_label(
+                        item.attempt.breach_time_ns,
+                        rth_open=cuts.session.rth_open,
+                        rth_close=cuts.session.rth_close,
+                        timezone=cuts.session.timezone,
+                    ),
+                    "roll_spans": spans,
+                    "roll_days": bucket,
+                },
+            )
+        )
+    return observations
+
+
+def _cuts_report(
+    observations: Sequence[CutObservation],
+    *,
+    cuts: PropCuts,
+    primary: PropScenarioSummary,
+    evaluation_id: str,
+    horizon_trading_days: int,
+    resamples: int,
+    confidence: float,
+    unverified_ruleset: bool,
+    counterfactual_starts: int,
+) -> PropCutsReport:
+    """The cuts report: the per-cut table (with intervals) and the session of fails (ADR-0113)."""
+    tally = tally_cuts(observations, dimensions=ALL_DIMENSIONS)
+    pooled = dict(primary.counts)
+    check_partition(tally.tallies, pooled=pooled, dimensions=ALL_DIMENSIONS)
+    cash_unavailable = primary.cash.status == "unavailable"
+    dimension_docs: list[PropCutDimension] = []
+    for dimension in PROBABILITY_DIMENSIONS:
+        cut_docs: list[PropCut] = []
+        for entry in tally.tallies:
+            if entry.dimension != dimension:
+                continue
+            if entry.complete_starts < cuts.min_attempts:
+                probability: float | None = None
+                interval = PropCutInterval(
+                    status="insufficient",
+                    low=None,
+                    high=None,
+                    reason=(
+                        f"{entry.complete_starts} complete start(s) is fewer than "
+                        f"min_attempts = {cuts.min_attempts}"
+                    ),
+                )
+            else:
+                document, _ = _interval_document(
+                    entry.complete_indicator,
+                    evaluation_id=evaluation_id,
+                    statistic_name=f"cut:{dimension}:{entry.label}",
+                    horizon_trading_days=horizon_trading_days,
+                    resamples=resamples,
+                    confidence=confidence,
+                    what="pass probability",
+                )
+                probability = _ratio(entry.passes_complete, entry.complete_starts)
+                interval = PropCutInterval(
+                    status=document.status,
+                    low=document.low,
+                    high=document.high,
+                    reason=document.reason,
+                )
+            cut_docs.append(
+                PropCut(
+                    dimension=dimension,
+                    label=entry.label,
+                    starts=entry.starts,
+                    complete_starts=entry.complete_starts,
+                    counts=dict(entry.counts),
+                    conditional_pass_probability=probability,
+                    interval=interval,
+                    dominant_failure_rule=entry.dominant_failure_rule,
+                    median_days_to_terminal=entry.median_days_to_terminal,
+                    mean_net_cash_usd=(
+                        None
+                        if cash_unavailable or entry.mean_net_cash_usd is None
+                        else str(entry.mean_net_cash_usd)
+                    ),
+                    cash_status=primary.cash.status,
+                )
+            )
+        dimension_docs.append(PropCutDimension(dimension=dimension, cuts=cut_docs))
+    session = tally.session
+    session_doc = PropSessionFails(
+        rth=session.rth,
+        eth=session.eth,
+        non_fails=session.non_fails,
+        total_fails=pooled["fail"],
+        by_rule=[
+            PropSessionRuleFail(session=entry_session, rule=rule, fails=fails)
+            for entry_session, rule, fails in session.by_rule
+        ],
+    )
+    return PropCutsReport(
+        schema_version=1,
+        cuts_sha256=prop_cuts_sha256(cuts),
+        min_attempts=cuts.min_attempts,
+        regime_warmup=cuts.regime_warmup,
+        inherited=PropCutsInherited(
+            evaluation_status=primary.probability.evaluation_status,
+            estimate_status=primary.estimate_status,
+            cash_status=primary.cash.status,
+            cost_bound=primary.cost_bound,
+            unverified_ruleset=unverified_ruleset,
+            counterfactual_starts=counterfactual_starts,
+            practical_eligibility=primary.practical_eligibility.status,
+            reasons=list(primary.probability.reasons),
+        ),
+        dimensions=dimension_docs,
+        session_fails=session_doc,
+        source_note=_CUTS_SOURCE_NOTE,
+    )
+
+
+def cuts_frame(report: PropCutsReport) -> pl.DataFrame:
+    """``prop_cuts.parquet``: one row per cut, in report order, over the probability dimensions."""
+    rows: list[dict[str, object]] = []
+    for dimension in report.dimensions:
+        for cut in dimension.cuts:
+            interval = cut.interval
+            rows.append(
+                {
+                    "dimension": cut.dimension,
+                    "label": cut.label,
+                    "starts": cut.starts,
+                    "complete_starts": cut.complete_starts,
+                    "passes": cut.counts["pass"],
+                    "fails": cut.counts["fail"],
+                    "timeouts": cut.counts["timeout"],
+                    "horizons": cut.counts["horizon"],
+                    "censored": cut.counts["censored"],
+                    "pass_probability": cut.conditional_pass_probability,
+                    "interval_status": interval.status,
+                    "interval_low": interval.low,
+                    "interval_high": interval.high,
+                    "dominant_failure_rule": cut.dominant_failure_rule,
+                    "median_days_to_terminal": cut.median_days_to_terminal,
+                    "mean_net_cash_usd": cut.mean_net_cash_usd,
+                    "cash_status": cut.cash_status,
+                }
+            )
+    return pl.DataFrame(rows, schema=PROP_CUTS_SCHEMA, strict=True)
+
+
 @dataclass(frozen=True, slots=True)
 class PropEvaluationResult:
     """What a finished evaluation hands back. ``summary`` is the ``summary.json`` document."""
@@ -2305,12 +2770,14 @@ def evaluation_basis(
     exchange_fees_hash: str,
     participant_profile_sha256: str | None = None,
     stress_hash: str = "",
+    cuts_hash: str = "",
 ) -> str:
     """The text the evaluation id hashes: every input that can change a number or a label.
 
     ``stress_hash`` is the stress grid's content hash, appended ONLY when a grid is given: a run
     without ``--stress`` keeps its basis (and therefore its id and its bytes) exactly, so adding
-    the stress option never renames an existing evaluation (ADR-0110).
+    the stress option never renames an existing evaluation (ADR-0110). ``cuts_hash`` is the cuts
+    definition's content hash, appended the same way (ADR-0113).
     """
     parts = [
         run_basis,
@@ -2328,6 +2795,8 @@ def evaluation_basis(
     ]
     if stress_hash:
         parts.append(f"stress={stress_hash}")
+    if cuts_hash:
+        parts.append(f"cuts={cuts_hash}")
     return "|".join(parts)
 
 
@@ -2421,6 +2890,7 @@ def run_prop_evaluation(
     home: Path | None = None,
     overwrite: bool = False,
     stress: StressGrid | None = None,
+    cuts: PropCuts | None = None,
     max_workers: int | None = None,
 ) -> PropEvaluationResult:
     """Evaluate one ruleset over one futures run's attempt sequence and seal the artifact.
@@ -2468,6 +2938,14 @@ def run_prop_evaluation(
     the calling process otherwise; ``1`` always runs in-process; ``N >= 2`` always spawns ``N``
     workers. The result is byte-identical for every value: ``pool.map`` merges in start-date order,
     never completion order.
+
+    ``cuts``: an optional :class:`crucible.prop.cuts.PropCuts` (C7d, ADR-0113). When it is given,
+    every baseline attempt gets one label per dimension (calendar year/quarter, causal volatility
+    and trend regimes, the session of the terminal event, roll exposure) and the artifact gains
+    ``prop_cuts.parquet`` plus a ``cuts`` block in ``summary.json``, and ``attempts.parquet`` gains
+    the ``terminal_trade_date`` column. When it is ``None`` — the default — nothing about the
+    artifact changes (the PR #42 golden stays byte-identical). Cuts run on the baseline only, never
+    crossed with a stress grid, and there is no threshold and no verdict.
     """
     _refuse_options(
         horizon_trading_days=horizon_trading_days,
@@ -2543,6 +3021,7 @@ def run_prop_evaluation(
             None if participant_profile is None else participant_profile.sha256
         ),
         stress_hash="" if stress is None else grid_sha256(stress),
+        cuts_hash="" if cuts is None else prop_cuts_sha256(cuts),
     )
     evaluation_id = evaluation_id_of(basis)
     evaluation_dir = artifacts_root / evaluation_id
@@ -2640,6 +3119,44 @@ def run_prop_evaluation(
             pool_inputs=pool_inputs,
             max_workers=max_workers,
         )
+    cuts_block: PropCutsReport | None = None
+    cuts_frame_now: pl.DataFrame | None = None
+    if cuts is not None:
+        primary_items = [
+            item for item in classifications if item.scenario.scenario_id == PRIMARY_SCENARIO_ID
+        ]
+        closes = _daily_closes(
+            store,
+            config.datasets.signal,
+            calendar,
+            window_start=config.window.start,
+            window_end=plan.trade_dates[-1],
+            warmup_trade_dates=cuts.regime_warmup
+            + max(cuts.regime.vol_lookback, cuts.trend.trend_lookback)
+            + 2,
+        )
+        observations = _cut_observations(
+            primary_items,
+            cuts=cuts,
+            calendar=calendar,
+            bar_seconds=config.fidelity.bar_seconds,
+            closes=closes,
+            rolls=prepared.rolls,
+        )
+        cuts_block = _cuts_report(
+            observations,
+            cuts=cuts,
+            primary=summaries[0],
+            evaluation_id=evaluation_id,
+            horizon_trading_days=horizon_trading_days,
+            resamples=config.statistics.resamples,
+            confidence=config.statistics.confidence,
+            unverified_ruleset=not ruleset.verified,
+            counterfactual_starts=sum(
+                1 for item in primary_items if item.attempt.counterfactual_application
+            ),
+        )
+        cuts_frame_now = cuts_frame(cuts_block)
     summary = PropEvaluationSummary(
         schema_version=SCHEMA_VERSION,
         kind=KIND,
@@ -2754,17 +3271,28 @@ def run_prop_evaluation(
         source_note=_SOURCE_NOTE,
     )
 
-    frame = attempts_frame(classifications, horizon_trading_days)
+    frame = attempts_frame(
+        classifications,
+        horizon_trading_days,
+        calendar=calendar if cuts is not None else None,
+        bar_seconds=config.fidelity.bar_seconds,
+    )
     stress_frame_now = None if stress_block is None else stress_frame(stress_rows)
     _replace(evaluation_dir, overwrite)
     write_result_parquet(frame, evaluation_dir / "attempts.parquet")
     if stress_frame_now is not None:
         write_result_parquet(stress_frame_now, evaluation_dir / STRESS_RESULT_FILE)
+    if cuts_frame_now is not None:
+        write_result_parquet(cuts_frame_now, evaluation_dir / CUTS_RESULT_FILE)
     payload = summary.model_dump(mode="json")
     if stress_block is not None:
         # the stress block is added to the PAYLOAD, not to the summary model: a run without
         # ``--stress`` must keep exactly the bytes it wrote before this option existed
         payload["stress"] = stress_block.model_dump(mode="json")
+    if cuts_block is not None:
+        # the cuts block is added to the PAYLOAD, not to the summary model: a run without
+        # ``--cuts`` must keep exactly the bytes it wrote before this option existed (ADR-0113)
+        payload["cuts"] = cuts_block.model_dump(mode="json")
     (evaluation_dir / "summary.json").write_text(
         json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -2831,7 +3359,11 @@ def run_prop_evaluation(
             "seeds": {name: bootstrap_seed(evaluation_id, name) for name in STATISTICS},
         },
         "files": (
-            sorted(STRESS_RESULT_FILES) if stress_block is not None else sorted(RESULT_FILES)
+            sorted(
+                RESULT_FILES
+                + ((STRESS_RESULT_FILE,) if stress_block is not None else ())
+                + ((CUTS_RESULT_FILE,) if cuts_block is not None else ())
+            )
         ),
         "trial_recorded": False,
         "not_a_submission": (
@@ -2850,6 +3382,16 @@ def run_prop_evaluation(
             "parameter_trials_recorded": stress_block.parameter_neighbourhood.trials_recorded,
             "source_note": stress_block.source_note,
         }
+    if cuts_block is not None:
+        # the cuts block is in the manifest ONLY when a definition was given: a run without
+        # --cuts keeps the manifest (and the artifact id) it had before C7d (ADR-0113)
+        manifest["cuts"] = {
+            "cuts_sha256": cuts_block.cuts_sha256,
+            "result_file": CUTS_RESULT_FILE,
+            "min_attempts": cuts_block.min_attempts,
+            "dimensions": [dimension.dimension for dimension in cuts_block.dimensions],
+            "source_note": cuts_block.source_note,
+        }
     write_manifest(evaluation_dir, manifest)
     artifact_id = seal_artifact(evaluation_dir, prior=prior)
     return PropEvaluationResult(
@@ -2863,17 +3405,21 @@ def run_prop_evaluation(
 __all__ = [
     "BLOCK_LENGTH_POLICY",
     "CONDITIONAL_PASS_PROBABILITY",
+    "CUTS_RESULT_FILE",
     "EVALUATION_PREFIX",
     "EVALUATION_VERSION",
     "KIND",
     "OUTCOMES",
     "PASS_PROBABILITY",
     "PROP_ATTEMPTS_SCHEMA",
+    "PROP_ATTEMPTS_TERMINAL_SCHEMA",
+    "PROP_CUTS_SCHEMA",
     "PROP_STRESS_SCHEMA",
     "RESULT_FILES",
     "SCHEMA_VERSION",
     "STRESS_RESULT_FILE",
     "STRESS_RESULT_FILES",
+    "PropCutsReport",
     "PropEvaluationResult",
     "PropEvaluationSummary",
     "PropScenarioSummary",
@@ -2883,11 +3429,13 @@ __all__ = [
     "calendar_event_types",
     "classify_attempt",
     "covered_intervals",
+    "cuts_frame",
     "evaluation_basis",
     "evaluation_id_of",
     "numeric_parameters",
     "parameter_variant",
     "prop_block_length",
+    "prop_cuts_json_schema",
     "prop_evaluation_json_schema",
     "prop_stress_json_schema",
     "run_prop_evaluation",

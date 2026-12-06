@@ -139,5 +139,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0110](0110-prop-pass-stress-grid.md) | A stress grid for a prop pass probability — costs, adverse slippage, execution delay and a parameter neighbourhood | accepted | Where. A new `crucible/prop/stress.py` holds the grid (a Pydantic model and its YAML loader), the cells it implies, one cell's tally and the monotonicity check |
 | [0111](0111-the-null-probe.md) | The null probe, a zero-edge signal that calibrates prop-firm rule harshness | accepted | The probe is an example, not library code. `examples/null_probe/futures_signal.py` implements `FuturesSignalFunction` and is addressed by `strategy.entrypoint` … |
 | [0112](0112-parallel-prop-attempts-rule-day-cache.md) | Parallel prop attempts and a rule-day cache, without moving a byte | accepted | Run the independent attempts in a spawn pool, merged in start-date order |
+| [0113](0113-prop-pass-cuts.md) | Cut a prop pass probability by year, regime, session and roll | accepted | Where. A new `crucible/prop/cuts.py` holds the cut definitions (a Pydantic model and its YAML loader), the labelers and the per-cut tally |
 
 <!-- END GENERATED: adr-index -->
