@@ -118,6 +118,19 @@
   `core.invariants`; it never reads the store and never imports the experiment layer. Every label is
   causal (it depends only on data available at or before the start), and a thin cut reports
   `insufficient` instead of a probability.
+- **`null_reference.py`** (C7e, ADR-0114): the null reference as data. `NullReference` (kind,
+  schema version, ruleset id/version/hash, window, H, execution mode, payout policy, cost-assumption
+  hash, participant-profile hash, data fingerprint, the risk grid, the seeds, every cell's pass
+  probability, `null_bar` and the cell that reached it), `NullReferenceKeys`/`check_match` (refuses
+  another firm, horizon, mode, cost, profile or data; the window must contain the evaluation's),
+  `null_bar_of` (the maximum, ties to the first cell), `bracket_ticks`/`usd_amount` (the risk-cell
+  conversion, shared with the null probe's config builder), and the deterministic JSON I/O.
+- **`verdict.py`** (C7e, ADR-0114): `prop_verdict(inputs, reference) -> PropVerdict`, a pure
+  function. It imports `core.types` (`Flag`, `VERDICT_LEVELS`), `core.stats.percentile_interval`,
+  `core.invariants.VerdictMonotonicity` (I17) and `prop.null_reference`; it never imports `product`
+  (above it) or the experiment layer. `PropCutObservation` is the one cut field it reads.
+- **`report.py`** (C7e, ADR-0114): `prop_report(summary, manifest) -> str` (pure, deterministic) and
+  `write_prop_report(evaluation_dir, out=None)`, the fixed order of sections of `prop_report.md`.
 - **`promotions.py`**: `resolve_promotions(ruleset, profile) -> (promoted, PromotionOutcome)` and
   `promotion_reason`. A rule may carry `promotions` (a better value for a limited offer: a doubled
   payout cap for an account bought during the offer, or a percentage off a FEE when the offer is a
@@ -493,7 +506,8 @@ stress. A cell inherits the baseline's labels: its probability is always
 `conditional_pass_probability`, and its cash label is the baseline's (an `upper_bound` cost file
 stays `cost_bound: upper`). The derived values -- the change from the baseline, the per-axis change,
 the worst corner and the flip counts (`to_fail`, the ones that make a number an artefact, and
-`to_pass`) -- are descriptive: there is no threshold and no verdict (C7e).
+`to_pass`) -- are descriptive: a cell carries no threshold and no verdict of its own. The verdict
+is C7e's, computed from the BASELINE against a null bar (next section), never from one cell.
 
 A parameter cell is a different candidate, so it is recorded in the shared C6 trial registry
 (`mode = prop_stress_parameter`) and counts toward `unique_candidate_count`/`total_trials`, never
@@ -503,6 +517,53 @@ refuses a costlier cell that turns a `fail` into a `pass`; a ruleset declaring `
 its rule ids are listed instead. The artifact gains `prop_stress.parquet` (one row per scenario,
 cell and start) and a `stress` block in `summary.json`; WITHOUT a grid the artifact, the manifest and
 the evaluation id are exactly C7b's.
+
+## The verdict and the null bar (C7e, ADR-0114)
+
+A pass probability is only meaningful against what a zero-edge strategy gets under the same rules.
+`crucible futures prop-null` measures that once: the null probe (ADR-0111) is run as a full
+evaluation for every risk fraction of a grid (default `0.0025, 0.005, 0.01`) x N seeds (default 20,
+seeds 1..N), and `null_bar` is the MAXIMUM pass probability over those cells -- the best result a
+coin flip reached at any risk size. It is deliberately conservative: no risk matching, no quantile.
+The artifact (`prop_null_reference.json`) records every match key -- ruleset id and content hash,
+window, H, execution mode, payout policy, cost-assumption hash, participant-profile hash and a data
+fingerprint (SHA-256 over the evaluation's sorted `role: content_hash` pairs) -- and
+`check_match` refuses any other evaluation. The window may be a superset of the evaluated one; a
+disjoint window is refused. The reference costs about 60 evaluations (~70 s each on one machine)
+per firm file and window, and is reused by every strategy on it.
+
+`crucible.prop.verdict.prop_verdict(inputs, reference)` is the pure judgement:
+`some_evidence | not_conclusive | no_edge_detected`, the text, the blockers, the flags and every
+number it compared. The compared interval is the summary's OWN bootstrap resample at
+`1 - 0.05 / max(1, effective_trials)` (effective trials from C6; the registry's total is the
+conservative stand-in), so the multiple-testing widening costs no second bootstrap.
+
+| Level | When |
+|---|---|
+| `no_edge_detected` | the adjusted interval's UPPER bound is at or below `null_bar` |
+| `some_evidence` | no blocker fires AND the adjusted LOWER bound is above `null_bar` |
+| `not_conclusive` | anything else, including every blocker |
+
+Blockers (each caps the level at `not_conclusive`): `null_not_assessed`, `ruleset_unverified`,
+`material_rule_unmodeled` (material or critical), `blocked_by_compliance` / `eligibility_unknown`,
+`few_independent_attempts` (< 30), `very_short_sample` (window < 1 year; 1..2 years is the
+`short_sample` flag), `not_above_null` (adjusted lower bound at or below the bar, or no interval),
+`stress_not_assessed` / `fragile_to_stress` (worst-corner point at or below the bar),
+`cuts_not_assessed` / `uneven_across_years` (a calendar-year cut with an upper bound at or below the
+bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). EVERY current ruleset
+is unverified, so every current evaluation is `not_conclusive`: C7's binding is visible, not implied.
+Flags (never blocking): `counterfactual_rules`, `cost_upper_bound`, `cash_unavailable`,
+`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `fails_concentrated_eth`,
+`stress_flips`, `short_sample`. The wording never says a strategy passes, works or is recommended.
+Invariant I17 refuses a level that rises when a blocker is added.
+
+`summary.json` always carries the `verdict` block (schema version 2; the field is additive -- no
+other key changed, but the bytes and the seal do, so the golden was re-pinned with its reason).
+Without `--null-reference` the verdict is `not_conclusive` with `null_not_assessed`.
+`crucible futures prop-report DIR` renders `prop_report.md` from the artifact: the verdict, the
+probability against the bar (raw and adjusted), the labels, the stress table, the cuts and the
+session of fails, the cash per attempt and the provenance. It holds no new number and is
+deterministic.
 
 ## Interfaces
 
@@ -530,11 +591,18 @@ the evaluation id are exactly C7b's.
   (`store_component_fees(store, dataset="exchange_fees_v1")`, `StoreComponentFees(dataset=None)`),
   so a consumer that pinned a version reads that version and the content hash it cites is the table
   it priced with.
+- `crucible.prop.verdict.prop_verdict(inputs, reference) -> PropVerdict` and
+  `crucible.prop.null_reference`: `NullReference` (the document), `load_null_reference`,
+  `write_null_reference`, `check_match`, `null_bar_of`, `bracket_ticks` (the one risk-cell
+  conversion, shared with the example's `null_probe_config`). `crucible.prop.report.prop_report`
+  renders the markdown.
 - Entry points: `crucible prop validate [--snapshots-root DIR]|list|confirm`, `crucible futures prop`
-  (the evaluation, `--stress GRID` for a grid), `crucible schema --kind
-  prop-ruleset|prop-attempt|prop-evaluation|prop-stress`; the MCP tools
-  `crucible_prop_validate`, `crucible_prop_list`, `crucible_prop_schema` and
-  `crucible_futures_prop` (never `confirm`). `--snapshots-root` runs `crucible.prop.sources` over the
+  (the evaluation, `--stress GRID` for a grid, `--null-reference FILE` for the verdict),
+  `crucible futures prop-null` (measure a reference) and `crucible futures prop-report DIR`;
+  `crucible schema --kind prop-ruleset|prop-attempt|prop-evaluation|prop-stress|prop-null-reference`;
+  the MCP tools `crucible_prop_validate`, `crucible_prop_list`, `crucible_prop_schema`,
+  `crucible_futures_prop`, `crucible_futures_prop_null` and `crucible_prop_report` (never
+  `confirm`). `--snapshots-root` runs `crucible.prop.sources` over the
   file: every quote is looked for in the page its own hash names and every image transcription's file
   is hashed, so the report says `N attribution(s), M image(s), 0 synthetic` and refuses a mismatch.
 
@@ -578,6 +646,15 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   information the one-at-a-time table already shows.
 - The cost axis multiplies only the money cost (`fees_per_side`); the run's `spread_ticks` and
   `slippage_ticks` are stressed by the slippage axis alone, so a grid cannot scale the spread.
+- The null bar is a point maximum over the reference's cells, not an interval around it: a strategy
+  whose adjusted upper bound sits a hair above the bar reads `not_conclusive`, never
+  `no_edge_detected`, even when every other guard fails. That asymmetry is deliberate.
+- A reference covers a window; a strategy evaluated on a sub-window may use it (the bar is a
+  maximum over more starts), but a sub-window's own null maximum is not provably below the
+  full-window one. The direction is documented as conservative, not proven.
+- The verdict reads C6's effective trials only when the family has sealed candidates with daily
+  series; otherwise it falls back to the registry's total (never smaller), which widens the interval
+  more than C6 would.
 - The fixed-fee axis moves `net_cash_usd` and the fee columns, never the pass path: a firm's fixed
   fees are paid outside the simulated account's equity, so no attempt outcome can depend on them.
 - The parameter neighbourhood moves `strategy.params` only. A spec strategy carries its literals in
@@ -656,5 +733,5 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
 - The news calendar is ingested separately (the economic-calendar dataset doc under `docs/data/`); an uncovered period makes
   the news rule `not_modeled` and the estimate `partial`, never "no news".
 - The attempt statistics (the overlapping-attempt bootstrap, censoring as a class) live in
-  `crucible.experiments.futures_prop` (below), and any verdict is C7e: `attempt.py` reports one
-  attempt's mechanics, estimate status and practical eligibility.
+  `crucible.experiments.futures_prop` (below), and the verdict is `verdict.py`'s (C7e, ADR-0114):
+  `attempt.py` reports one attempt's mechanics, estimate status and practical eligibility.

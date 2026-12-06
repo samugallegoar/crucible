@@ -812,9 +812,9 @@ rules, and the artifact says so instead of asserting a property that does not ho
 The artifact is `<artifacts>/PRP-<16 hex>/` with `attempts.parquet` (one row per scenario and start),
 `summary.json`, the `ruleset.yaml` that was read and `manifest.json` with the seal, plus
 `prop_stress.parquet` when a grid was given. It is NOT a submission: no trial is recorded (except a
-parameter cell's own C6 trial) and `submission_count` does not move. There is no threshold and no
-verdict — a pass probability is not evidence of an edge, and the same data under a different ruleset
-is a different question.
+parameter cell's own C6 trial) and `submission_count` does not move. The stress cells carry no threshold of their own: the verdict is C7e's (below), computed from the
+baseline against a null bar, not from one cell. A pass probability is not evidence of an edge, and
+the same data under a different ruleset is a different question.
 
 ### Cutting the number (C7d, ADR-0113)
 
@@ -847,7 +847,71 @@ The artifact gains `prop_cuts.parquet` (one row per cut over the probability dim
 block in `summary.json` (with the session-of-fails breakdown), and the `terminal_trade_date` column
 on `attempts.parquet`. WITHOUT `--cuts` nothing changes: the same result files, the same manifest
 and the same evaluation id. The cuts are descriptive and are multiple comparisons — overlapping
-attempts make neighbouring cuts dependent — and there is no threshold and no verdict (C7e).
+attempts make neighbouring cuts dependent — and the cuts themselves carry no threshold: the
+verdict is C7e's (below).
+
+### The verdict and the null bar (C7e, ADR-0114)
+
+A pass probability means little on its own: a zero-edge strategy also gets through sometimes. The
+null reference measures how often, under the SAME firm file, window, horizon, execution mode, cost
+assumption and participant profile. Measure it once per firm file and window:
+
+```bash
+uv run crucible futures prop-null \
+  --config examples/futures/null_probe.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --horizon 20 --execution-mode manual \
+  --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+  --seeds 20 --risks 0.0025 0.005 0.01 \
+  --store D:/proyectos/crucible/data/processed --artifacts experiments \
+  --out experiments/prop_null_reference.json
+```
+
+That is 20 seeds x 3 risk fractions = 60 full evaluations (about 70 s each on one machine), run in a
+scratch directory and discarded; the artifact is `prop_null_reference.json`. `null_bar` is the
+MAXIMUM pass probability over the 60 cells: the best result a coin flip reached at any risk size. A
+strategy must beat the luckiest zero-edge configuration, which is deliberately conservative. The file
+records every match key (ruleset hash, window, H, mode, payout policy, cost-assumption hash,
+participant-profile hash, data fingerprint), so it can only be compared with an evaluation built
+from the same inputs; the evaluation's window may be a SUBSET of the reference's.
+
+Then evaluate a strategy with the reference:
+
+```bash
+uv run crucible futures prop \
+  --config examples/futures/es_sma_cross.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --horizon 20 --execution-mode manual \
+  --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
+  --null-reference experiments/prop_null_reference.json \
+  --stress examples/futures/prop_stress_grid.yaml \
+  --cuts examples/futures/prop_cuts.yaml \
+  --store D:/proyectos/crucible/data/processed --artifacts experiments
+```
+
+`summary.json` always carries a `verdict` block; without `--null-reference` its level is
+`not_conclusive` with the blocker `null_not_assessed`. With one, the level is:
+
+- `no_edge_detected` when the upper end of the pass probability's interval — at
+  `1 - 0.05 / max(1, effective_trials)`, the Bonferroni adjustment for the trials the family has
+  tried — is at or below `null_bar`;
+- `some_evidence` only when NO blocker fires (see `docs/modules/prop.md` for the list);
+- `not_conclusive` otherwise.
+
+Every shipped ruleset is unverified, so every verdict today is `not_conclusive`. That is by design:
+C7 binds definitive verdicts to confirmed rules. The verdict never says a strategy passes, works or
+is recommended, and a blocker can only lower the level, never raise it.
+
+Render the one-page report:
+
+```bash
+uv run crucible futures prop-report experiments/PRP-<16 hex>
+```
+
+It writes `prop_report.md` beside `summary.json`: the verdict and its blockers/flags, the pass
+probability against the null bar (raw and adjusted intervals), the labels, the stress table, the cuts
+and the session of fails, the cash per attempt and the provenance. It holds no new number and two
+renders of the same artifact are byte-identical.
 
 ### The null probe: how hard are a firm's rules, independent of skill
 

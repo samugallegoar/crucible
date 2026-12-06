@@ -28,6 +28,38 @@ kind of change is recorded).
   the close) and `tests/property/test_prop_pass_conditions.py` (no pass with any pass condition
   failing at the pass instant).
 
+### A conservative prop verdict and a null reference (C7e, ADR-0114)
+- **`crucible futures prop --null-reference FILE`** attaches a `verdict` block to
+  `summary.json` and compares the pass probability with the null bar: the maximum pass probability a
+  zero-edge probe reached under the same ruleset, window, horizon, execution mode, cost assumption
+  and participant profile, over a risk grid x seeds. The levels are the product vocabulary
+  (`some_evidence | not_conclusive | no_edge_detected`); the compared interval is the summary's own
+  bootstrap resample at `1 - 0.05 / max(1, effective_trials)` (C6's effective trials, with the
+  registry's total as the conservative stand-in). Ten blockers cap the level at `not_conclusive`
+  (`null_not_assessed`, `ruleset_unverified`, `material_rule_unmodeled`, compliance/eligibility,
+  `few_independent_attempts`, `very_short_sample`, `not_above_null`, stress not assessed or fragile,
+  cuts not assessed or an uneven calendar year, `estimate_not_conditional`); flags are reported and
+  never block. Every current ruleset is unverified, so every current verdict is `not_conclusive`.
+  Invariant I17 refuses a level that rises when a blocker is added.
+- **`crucible futures prop-null --config PROBE.yaml --ruleset ... --horizon ... --execution-mode ...
+  --seeds N --risks ...`** measures the reference (`prop_null_reference.json`) once per firm file
+  and window: 60 full evaluations by default, run in a scratch directory and discarded. The
+  reference records ruleset hash, window, H, mode, payout policy, cost-assumption hash, participant
+  profile hash and a data fingerprint; a comparison with different keys is refused.
+- **`crucible futures prop-report DIR`** renders `prop_report.md` from a sealed evaluation: verdict,
+  probability against the bar, labels, stress, cuts and the session of fails, cash per attempt and
+  provenance. No new number, deterministic.
+- **Schema**: `summary.json` `schema_version` 2. The `verdict` block is additive (no key changed) but
+  moves the bytes and the seal, so the prop golden's `summary.json` and manifest hashes are re-pinned
+  once with that reason; `evaluation_id`, `attempts.parquet`, `prop_stress.parquet` and
+  `prop_cuts.parquet` are unchanged. `crucible schema --kind prop-null-reference` is new.
+- **Vocabulary**: `Flag` and `VERDICT_LEVELS` moved to `crucible/core/types.py` so the product
+  summary and the prop verdict share one definition; `percentile_interval` moved to
+  `crucible/core/stats.py`; `bracket_ticks` moved from the null-probe example into
+  `crucible/prop/null_reference.py` so the CLI and the example share it.
+- **MCP**: `null_reference` on `crucible_futures_prop`, and the tools `crucible_futures_prop_null`
+  and `crucible_prop_report`.
+
 ### Cut a prop pass probability by year, regime, session and roll (ADR-0113)
 - **`crucible futures prop --cuts FILE`** breaks the baseline's attempts into per-dimension cuts —
   calendar year/quarter, a causal volatility regime (an expanding tercile of realized volatility
