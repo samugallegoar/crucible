@@ -8,7 +8,7 @@ options, is listed in `docs/INVENTORY.md`: `backtest`, `results`, `simulate-path
 `validate`, `compare`, `schema`, `artifact show`, `artifact verify`, `data build`, `data continuous`,
 `data fetch`, `data check`, `data integrity`, `data catalog`, `data list`, `futures run`,
 `futures check`, `futures batch`, `futures walkforward`, `futures compare`, `futures trials`,
-`futures prop`,
+`futures prop`, `futures prop-null`, `futures prop-report`,
 `vault declare`, `vault status`, `vault register`, `vault authorize`, `vault evaluate`,
 `vault log`, `vault set-admin`.
 Handlers are
@@ -20,19 +20,22 @@ run, `artifact verify` recomputes its id from the files; a futures run's `artifa
 futures-run document (`experiments.futures_document`, ADR-0097); `schema --kind` also serves `run`,
 `verification`, `error`, `manifest`, `futures-run-document`, `futures-batch`, `futures-walkforward`,
 `futures-compare` (the comparison document of C5c, ADR-0102), `futures-trials` (the
-effective-trials report of C6b, ADR-0104), `prop-ruleset`, `prop-attempt` and `prop-evaluation`
-(C7a/C7b, ADR-0106/0107), `vault-declaration` and `vault-registration` (the holdout vault of C6c,
+effective-trials report of C6b, ADR-0104), `prop-ruleset`, `prop-attempt`, `prop-evaluation`,
+`prop-stress`, `prop-cuts` and `prop-null-reference` (C7a/C7b/C7c/C7d/C7e,
+ADR-0106/0107/0110/0113/0114), `vault-declaration` and `vault-registration` (the holdout vault of C6c,
 ADR-0105).
 
 `crucible futures prop --config RUN --ruleset FILE --horizon H --execution-mode
 automated|manual [--payout-policy max_eligible|none] [--cost-assumption FILE] [--participant-profile
 NAME] [--scenarios primary|all] [--news-dataset NAME] [--exchange-fees-dataset NAME] [--store DIR]
 [--artifacts DIR]
-[--home DIR] [--overwrite] [--json]` is the prop evaluation (C7b, ADR-0107 section 6). It writes
+[--null-reference FILE] [--home DIR] [--overwrite] [--json]` is the prop evaluation (C7b,
+ADR-0107 section 6; the verdict is C7e, ADR-0114). It writes
 `<artifacts>/PRP-<16 hex>/` and prints the per-scenario attempt counts, the pass probability under
 the name its estimate earned (`pass_probability` or `conditional_pass_probability`), its interval,
 its all-start bounds, the mean net cash per attempt, the practical eligibility and the verdict
-line; `--json` prints `summary.json` itself, so the command and the file cannot drift. `--horizon`
+line; `--null-reference` attaches the C7e verdict (without it: `not_conclusive` /
+`null_not_assessed`); `--json` prints `summary.json` itself, so the command and the file cannot drift. `--horizon`
 is a positive integer in TRADING days, `--execution-mode` is required (practical eligibility
 depends on it) and `--ruleset` is one prop-firm YAML whose exact bytes are copied into the
 artifact. stdout and
@@ -321,6 +324,20 @@ evaluation).
 - **`crucible schema --kind prop-ruleset`** prints the JSON Schema of a ruleset file and
   **`crucible schema --kind prop-attempt`** the JSON Schema of an attempt result (outcome, phases,
   breach, buffer, fees, payouts, coverage, estimate status, practical eligibility).
+
+- **`crucible futures prop-null --config PROBE.yaml --ruleset FILE --horizon H --execution-mode
+  automated|manual [--seeds N] [--risks FRACTION ...] [--cost-assumption FILE]
+  [--participant-profile FILE] [--payout-policy ...] [--scenarios ...] [--news-dataset NAME]
+  [--exchange-fees-dataset NAME] [--store DIR] [--artifacts DIR] [--home DIR] [--out FILE] [--json]`**
+  measures the null reference (C7e, ADR-0114): one full evaluation of the null probe per (risk,
+  seed) cell, `null_bar` = the maximum pass probability over the cells. `--config` is the probe's
+  own futures-run YAML; the seed and the 1R bracket are rewritten per cell
+  (`round(fraction x capital / tick value)`). It writes `prop_null_reference.json` (default in the
+  artifacts root) and prints the ruleset, the window, the cell count and the bar.
+- **`crucible futures prop-report <evaluation_dir> [--out FILE] [--json]`** renders
+  `prop_report.md` (C7e, ADR-0114) from a sealed evaluation's `summary.json` and `manifest.json`:
+  the verdict, the pass probability against the null bar, the labels, the stress table, the cuts
+  and the session of fails, the cash per attempt and the provenance. No new number; deterministic.
 
 ## Extension points
 Handlers stay thin: parse args, call into `experiments`/`analytics`/`data`,
