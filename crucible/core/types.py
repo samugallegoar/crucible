@@ -11,6 +11,7 @@ Units and timing semantics
 from __future__ import annotations
 
 import enum
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, NewType
 
@@ -150,3 +151,43 @@ class CorporateActionType(enum.Enum):
     MERGER = "merger"
     SYMBOL_CHANGE = "symbol_change"
     DELISTING = "delisting"
+
+
+# ------------------------------------------------------------------ the verdict vocabulary
+
+VERDICT_LEVELS: Final = ("some_evidence", "not_conclusive", "no_edge_detected")
+"""The one verdict vocabulary, strongest first (ADR-0068, ADR-0114).
+
+It lives in the kernel because both the product reading (``crucible/product/summary.py``) and the
+prop verdict (``crucible/prop/verdict.py``) speak it, and neither layer may import the other. A
+second list of levels anywhere is a bug: the futures document, the product summary and the prop
+verdict all read this tuple.
+"""
+
+_VERDICT_RANK: Final[dict[str, int]] = {
+    "no_edge_detected": 0,
+    "not_conclusive": 1,
+    "some_evidence": 2,
+}
+"""How strong each level is. Adding evidence raises the rank; a blocker can only lower it."""
+
+
+def verdict_rank(level: str) -> int:
+    """The strength of a level (``no_edge_detected`` 0 ... ``some_evidence`` 2).
+
+    Raises ``KeyError`` for a level outside :data:`VERDICT_LEVELS`; the callers that accept an
+    arbitrary string validate it against the tuple first.
+    """
+    return _VERDICT_RANK[level]
+
+
+@dataclass(frozen=True, slots=True)
+class Flag:
+    """One named caveat of a reading: a stable code and the sentence a person reads.
+
+    Shared by the product summary (ADR-0068) and the prop verdict (ADR-0114). A flag is reported,
+    never a blocker; the blockers are their own sorted list of codes.
+    """
+
+    code: str
+    text: str
