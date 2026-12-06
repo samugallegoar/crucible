@@ -7,7 +7,8 @@ SHA-256 (no wall-clock fields), the ``prop_stress.parquet`` SHA-256 where a grid
 manifest SHA-256 with ``created_at`` stripped -- so any optimisation that changes a single output
 byte fails here. The coverage spans the rule shapes the per-bar overlay evaluates (intraday and
 end-of-day trailing drawdown, a daily loss limit with a news window, a funded phase with payouts
-that reaches a pass, a stress grid, the null probe, and both execution modes).
+that reaches a pass, a stress grid, the null probe with a mixed-frequency pass set (an EOD target
+plus a frequency-less minimum), and both execution modes).
 
 Everything runs on the synthetic store built by ``tests.integration.test_futures_prop``: nothing
 reads the real store, the real home or the repository. Regeneration requires ``--regen-golden``
@@ -90,6 +91,16 @@ _DLL: dict[str, object] = {
     "action": "fail",
     "reset": {"time": "17:00:00", "tz": "America/Chicago"},
 }
+_MIN_DAYS: dict[str, object] = {
+    "kind": "min_trading_days",
+    "rule_id": "min_days",
+    "days": 2,
+    "unit": "trading_days",
+    "day_counts_if": {"min_trades": 1},
+    "comparison": ">=",
+    "action": "promote_phase",
+}
+"""A two-day minimum with no declared frequency: an intraday pass condition (ADR-0107 section 9)."""
 _FUNDED_TARGET: dict[str, object] = {
     "kind": "profit_target",
     "rule_id": "funded_target",
@@ -282,7 +293,9 @@ def _cases(tmp_path: Path, store: Path) -> dict[str, dict[str, object]]:
     out["null_probe_manual"] = _run(
         tmp_path / "null_probe",
         store,
-        ruleset((DRAWDOWN,), (TARGET,)),
+        # the EOD target with a frequency-less minimum: the mixed-frequency pass set that used to
+        # pass intraday without its target (ADR-0107 amendment of 2026-12-05)
+        ruleset((DRAWDOWN,), (TARGET, _MIN_DAYS)),
         run_config=null_cfg,
         horizon=5,
         execution_mode="manual",

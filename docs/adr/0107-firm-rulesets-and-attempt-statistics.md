@@ -1190,3 +1190,24 @@ sessions: 2), plus the assertion on the 2024-01-09 failure in
   verification status. No verdict is made.
 - With overlapping attempts, intervals are wide on short windows. That is the honest amount of
   information, and the report says so.
+
+## Amendment (2026-12-05): an EOD pass condition holds the whole phase back to the rule-day's close
+
+Section 9 puts the pass conditions at the end-of-day boundary. The overlay's intraday branch read
+only the `evaluated: intraday` bucket, so a phase whose profit target was `evaluated: eod` could
+pass on an intraday close once its frequency-less conditions (`min_trading_days`, `consistency`)
+held -- at any balance, because the target was never in the bucket it tested. A ruleset with a
+$1,000 EOD target and a two-day minimum passed on the first bar of the third rule-day at 49,958.50,
+a loss.
+
+**Decision.** The pass test is the conjunction of EVERY pass condition, read at a point where every
+one of them can be evaluated. A phase carrying any `evaluated: eod` condition can pass only at the
+rule-day's last scheduled bar; an intraday pass is possible only when every pass condition is
+`evaluated: intraday` or frequency-less. `pass_frequency` says when a condition is read, never which
+conditions are required.
+
+**Consequence.** Every prop pass probability published since C7b for a ruleset that combines an
+`evaluated: eod` target with intraday or frequency-less pass conditions is overstated; the golden
+fixture is re-pinned with the corrected outcome (bugfix, `docs/COMPATIBILITY.md` section 6). The
+regression is `tests/unit/test_prop_pass_every_condition.py` and
+`tests/property/test_prop_pass_conditions.py`.
