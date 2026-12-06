@@ -605,6 +605,16 @@ def build_parser() -> argparse.ArgumentParser:
         "artifact changes",
     )
     futures_prop.add_argument(
+        "--null-reference",
+        default=None,
+        dest="null_reference",
+        metavar="FILE",
+        help="Path of a prop_null_reference.json (C7e, ADR-0114) written by `futures prop-null`: "
+        "the summary's verdict then compares the pass probability with the measured null bar. "
+        "A reference from another ruleset, horizon, mode, cost assumption, profile or data is "
+        "refused. Without it the verdict is `not_conclusive` / `null_not_assessed`",
+    )
+    futures_prop.add_argument(
         "--news-dataset",
         default="econ_events_v2",
         dest="news_dataset",
@@ -638,6 +648,127 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_json(futures_prop)
 
+    futures_prop_null = futures_sub.add_parser(
+        "prop-null",
+        help="Measure a prop firm's null reference (C7e, ADR-0114): the pass probability a "
+        "zero-edge probe reaches, per risk and seed, and the bar a strategy must beat",
+    )
+    futures_prop_null.add_argument(
+        "--config",
+        required=True,
+        help="Path to a futures-run YAML of the NULL PROBE "
+        "(e.g. examples/futures/null_probe.yaml): its signal is a zero-edge coin flip and its "
+        "window, root, capital and session are the ones measured",
+    )
+    futures_prop_null.add_argument(
+        "--ruleset",
+        required=True,
+        help="Path to one prop-firm ruleset YAML (schema version 2), the firm file measured",
+    )
+    futures_prop_null.add_argument(
+        "--horizon",
+        type=_positive_int,
+        required=True,
+        dest="horizon",
+        help="The analyst's horizon H in TRADING days, the same H the strategy evaluation will use",
+    )
+    futures_prop_null.add_argument(
+        "--execution-mode",
+        choices=["automated", "manual"],
+        required=True,
+        dest="execution_mode",
+        help="How the account is traded: a critical compliance rule depends on it, so the bar "
+        "is only comparable with an evaluation in the same mode",
+    )
+    futures_prop_null.add_argument(
+        "--payout-policy",
+        choices=["max_eligible", "none"],
+        default="max_eligible",
+        dest="payout_policy",
+        help="The trader's choice (default max_eligible), part of the reference's match keys",
+    )
+    futures_prop_null.add_argument(
+        "--seeds",
+        type=_positive_int,
+        default=20,
+        help="How many null-probe seeds per risk (default 20): seeds 1..N, so two references "
+        "share every seed",
+    )
+    futures_prop_null.add_argument(
+        "--risks",
+        nargs="+",
+        default=["0.0025", "0.005", "0.01"],
+        metavar="FRACTION",
+        help="Risk fractions of the account to measure (default 0.0025 0.005 0.01): the 1R "
+        "bracket is round(fraction x capital / tick value)",
+    )
+    futures_prop_null.add_argument(
+        "--cost-assumption",
+        default=None,
+        dest="cost_assumption",
+        metavar="FILE",
+        help="The same cost-assumption YAML file the strategy evaluation will use: its hash is a "
+        "match key, so a reference measured with one refuses an evaluation without it",
+    )
+    futures_prop_null.add_argument(
+        "--participant-profile",
+        default=None,
+        dest="participant_profile",
+        metavar="FILE",
+        help="The same participant-profile YAML file the strategy evaluation will use",
+    )
+    futures_prop_null.add_argument(
+        "--scenarios",
+        choices=["primary", "all"],
+        default="primary",
+        help="'primary' measures the selected ruleset only (default); 'all' would also run every "
+        "sensitivity scenario, which no bar uses",
+    )
+    futures_prop_null.add_argument(
+        "--news-dataset",
+        default="econ_events_v2",
+        dest="news_dataset",
+        help="The versioned economic calendar the rules read (default: econ_events_v2)",
+    )
+    futures_prop_null.add_argument(
+        "--exchange-fees-dataset",
+        default="exchange_fees_v1",
+        dest="exchange_fees_dataset",
+        help="The versioned fee table (default: exchange_fees_v1)",
+    )
+    futures_prop_null.add_argument(
+        "--out",
+        default=None,
+        metavar="FILE",
+        help="Where to write the reference (default: prop_null_reference.json in the artifacts "
+        "root)",
+    )
+    futures_prop_null.add_argument(
+        "--store",
+        default=None,
+        help="Data store root (default: the --home's data folder when --home is given)",
+    )
+    futures_prop_null.add_argument(
+        "--artifacts",
+        default=None,
+        help="Artifact store root (default: experiments/, or the --home's experiments folder)",
+    )
+    _add_home(futures_prop_null)
+    _add_json(futures_prop_null)
+
+    futures_prop_report = futures_sub.add_parser(
+        "prop-report",
+        help="Render the compact prop robustness report (C7e, ADR-0114) of a sealed prop "
+        "evaluation: prop_report.md in its directory",
+    )
+    futures_prop_report.add_argument(
+        "evaluation_dir", help="A sealed prop evaluation directory (the one holding summary.json)"
+    )
+    futures_prop_report.add_argument(
+        "--out", default=None, metavar="FILE", help="Write here instead of prop_report.md inside it"
+    )
+    _add_json(futures_prop_report)
+
     schema = subparsers.add_parser(
         "schema",
         help="Print a JSON Schema: the experiment config (default), a strategy spec, or an "
@@ -660,6 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
             "prop-evaluation",
             "prop-stress",
             "prop-cuts",
+            "prop-null-reference",
             *OUTPUT_SCHEMAS,
         ],
         default="experiment",
@@ -1708,6 +1840,10 @@ def _cmd_futures(args: argparse.Namespace) -> int:
         return _cmd_futures_trials(args)
     if args.futures_command == "prop":
         return _cmd_futures_prop(args)
+    if args.futures_command == "prop-null":
+        return _cmd_futures_prop_null(args)
+    if args.futures_command == "prop-report":
+        return _cmd_futures_prop_report(args)
     config = load_futures_config(Path(args.config))
     if args.futures_command == "check":
         config_hash = futures_config_hash(config)
@@ -2096,6 +2232,7 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
         overwrite=args.overwrite,
         stress=stress,
         cuts=cuts,
+        null_reference=args.null_reference,
     )
     if args.json:
         machine.emit(result.summary)
@@ -2129,6 +2266,120 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     lines.append(FUTURES_VERDICT_LINE)
     lines.append(f"evaluation dir: {result.evaluation_dir}")
     sys.stdout.write(chr(10).join(lines) + chr(10))
+    return 0
+
+
+def _cmd_futures_prop_null(args: argparse.Namespace) -> int:
+    """``crucible futures prop-null``: measure the null bar of one ruleset and window (C7e).
+
+    Every (risk, seed) cell is a full evaluation of the null probe, run in a scratch directory and
+    discarded; the artifact is the reference document. The bar is the maximum pass probability over
+    every cell, so a strategy has to beat the luckiest zero-edge configuration.
+    """
+    import copy
+
+    import yaml
+
+    from crucible.core.errors import ConfigurationError
+    from crucible.data.exchange_fees import load_participant_profile
+    from crucible.data.futures_specs import futures_spec
+    from crucible.experiments.futures_config import parse_futures_config
+    from crucible.experiments.futures_prop import NullProbeCell, run_prop_null_reference
+    from crucible.prop.null_reference import (
+        NULL_REFERENCE_FILE,
+        bracket_ticks,
+        write_null_reference,
+    )
+    from crucible.prop.ruleset import load_ruleset
+
+    raw = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        msg = f"{args.config} is not a futures-run YAML mapping"
+        raise ConfigurationError(msg)
+    strategy = raw.get("strategy")
+    if not isinstance(strategy, dict) or not isinstance(strategy.get("params"), dict):
+        msg = (
+            f"{args.config} has no strategy.params mapping: prop-null varies the seed and the 1R "
+            "bracket, so it needs the null probe's config (examples/futures/null_probe.yaml), not "
+            "an arbitrary strategy"
+        )
+        raise ConfigurationError(msg)
+    root, capital = raw.get("root"), raw.get("capital")
+    if not isinstance(root, str) or capital is None:
+        msg = f"{args.config} must declare root and capital: the 1R bracket is fraction x capital"
+        raise ConfigurationError(msg)
+    tick_value = futures_spec(root).tick_value
+    cells = []
+    for risk in (str(risk) for risk in args.risks):
+        ticks = bracket_ticks(
+            risk_fraction=risk, account_size_usd=capital, tick_value_usd=tick_value
+        )
+        for seed in range(1, args.seeds + 1):
+            mapping = copy.deepcopy(raw)
+            mapping["strategy"]["params"]["seed"] = seed
+            mapping["execution"]["stop_ticks"] = ticks
+            mapping["execution"]["target_ticks"] = ticks
+            mapping["run"]["name"] = f"{raw['run']['name']}-rf{risk}-s{seed}"
+            cells.append(
+                NullProbeCell(
+                    risk_fraction=risk,
+                    seed=seed,
+                    config=parse_futures_config(mapping),
+                )
+            )
+    profile = (
+        None
+        if args.participant_profile is None
+        else load_participant_profile(Path(args.participant_profile))
+    )
+    reference = run_prop_null_reference(
+        cells,
+        ruleset_path=Path(args.ruleset),
+        horizon_trading_days=args.horizon,
+        execution_mode=args.execution_mode,
+        payout_policy=args.payout_policy,
+        cost_assumption=args.cost_assumption,
+        participant_profile=profile,
+        scenarios=args.scenarios,
+        news_dataset=args.news_dataset,
+        exchange_fees_dataset=args.exchange_fees_dataset,
+        store_root=_store_root(args),
+        artifacts_root=_artifacts_root(args),
+        home=None if args.home is None else Path(args.home),
+    )
+    out = Path(args.out) if args.out is not None else _artifacts_root(args) / NULL_REFERENCE_FILE
+    write_null_reference(out, reference)
+    ruleset = load_ruleset(Path(args.ruleset))
+    if args.json:
+        machine.emit(reference.model_dump(mode="json"))
+        return 0
+    lines = [
+        f"ruleset:      {ruleset.ruleset_id} v{ruleset.version} ({ruleset.verification.status})",
+        f"window:       {reference.window.start} .. {reference.window.end}, H = "
+        f"{reference.horizon_trading_days} trading days, {reference.execution_mode}",
+        f"cells:        {len(reference.cells)} ({len(reference.risks)} risk(s) x "
+        f"{len(reference.seeds)} seed(s))",
+        f"null bar:     {reference.null_bar:.1%} (risk {reference.null_bar_cell['risk_fraction']}, "
+        f"seed {reference.null_bar_cell['seed']})",
+        f"reference:    {out}",
+        "The null bar is the MAXIMUM pass probability over the cells: the best a zero-edge "
+        "strategy reached. A strategy must beat it.",
+    ]
+    sys.stdout.write(EOL.join(lines) + EOL)
+    return 0
+
+
+def _cmd_futures_prop_report(args: argparse.Namespace) -> int:
+    """``crucible futures prop-report``: render ``prop_report.md`` from a sealed evaluation."""
+    from crucible.prop.report import write_prop_report
+
+    evaluation_dir = Path(args.evaluation_dir)
+    out = None if args.out is None else Path(args.out)
+    target = write_prop_report(evaluation_dir, out)
+    if args.json:
+        machine.emit({"report": str(target)})
+        return 0
+    sys.stdout.write(str(target) + EOL)
     return 0
 
 
@@ -2593,6 +2844,10 @@ def _cmd_schema(args: argparse.Namespace) -> int:
         from crucible.experiments.futures_prop import prop_stress_json_schema
 
         schema = prop_stress_json_schema()
+    elif args.kind == "prop-null-reference":
+        from crucible.prop.null_reference import null_reference_schema
+
+        schema = null_reference_schema()
     elif args.kind == "prop-cuts":
         from crucible.experiments.futures_prop import prop_cuts_json_schema
 
