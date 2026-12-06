@@ -38,6 +38,8 @@ EXPECTED_TOOLS = {
     "crucible_futures_compare",
     "crucible_futures_trials",
     "crucible_futures_prop",
+    "crucible_futures_prop_null",
+    "crucible_prop_report",
     "crucible_vault_status",
     "crucible_vault_register",
     "crucible_vault_log",
