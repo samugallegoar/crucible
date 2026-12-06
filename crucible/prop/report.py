@@ -3,7 +3,9 @@
 It is a fixed order of sections built from ``summary.json`` (and the sealed ``manifest.json`` for
 provenance), so it holds NO new number: every value it prints is already in the artifact. It is
 deterministic -- the same inputs give the same bytes, with no wall-clock values -- and its first
-sentence says the result is not a recommendation.
+sentence says the result is not a recommendation. It is a PRESENTATION file: the seal's digest
+covers the result names and ``*.parquet`` only, so writing ``prop_report.md`` inside a sealed
+artifact cannot change its ``artifact_id`` (``crucible artifact verify`` still passes).
 
 The sections, in order (ADR-0114 section 6):
 
