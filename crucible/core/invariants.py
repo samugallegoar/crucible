@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from crucible.core.errors import InvariantViolation
+from crucible.core.types import verdict_rank
 
 
 class Invariant(Protocol):
@@ -206,3 +207,72 @@ class CutPartitionIdentity:
 
 _CUT_PARTITION_INVARIANT = CutPartitionIdentity()
 register(_CUT_PARTITION_INVARIANT)
+
+
+# ---------------------------------------------------------------------------------------------
+# I17: a blocker never raises a prop verdict (C7e, ADR-0114)
+
+PROP_VERDICT_MONOTONE = "I17.prop_verdict_monotone"
+"""The name of the C7e identity in the registry and in ``docs/INVARIANTS.md``."""
+
+
+@dataclass(frozen=True, slots=True)
+class VerdictObservation:
+    """One computed verdict, for the monotonicity identity (I17).
+
+    ``level`` is a value of ``crucible.core.types.VERDICT_LEVELS``; ``blockers`` is the sorted
+    tuple of blocker codes that capped it. ``before``/``after`` observations of the same
+    evaluation are what the identity compares: adding a blocker may keep or lower the level,
+    never raise it.
+    """
+
+    level: str
+    blockers: tuple[str, ...] = ()
+
+
+class VerdictMonotonicity:
+    """I17: more blockers never raise a verdict level.
+
+    The prop verdict (``crucible/prop/verdict.py``) computes a base level from the numbers and
+    then caps it at ``not_conclusive`` when any blocker fires, and ``no_edge_detected`` is the
+    floor. ``check`` refuses an ``after`` observation whose level is stronger than its ``before``
+    and whose blocker set contains the before set: that is exactly the direction a bug in the cap
+    would take, and it would let a caveat turn into evidence.
+    """
+
+    @property
+    def name(self) -> str:
+        return PROP_VERDICT_MONOTONE
+
+    def check(self, state: object) -> None:
+        if not isinstance(state, tuple) or len(state) != 2:
+            msg = (
+                f"{self.name} expects (before, after) VerdictObservation values, not "
+                f"{type(state).__name__}"
+            )
+            raise InvariantViolation(msg)
+        before, after = state
+        if not isinstance(before, VerdictObservation) or not isinstance(after, VerdictObservation):
+            msg = (
+                f"{self.name} expects VerdictObservation values, got "
+                f"{type(before).__name__} and {type(after).__name__}"
+            )
+            raise InvariantViolation(msg)
+        if not set(before.blockers) <= set(after.blockers):
+            msg = (
+                f"{self.name}: the compared blockers are not nested ({before.blockers} vs "
+                f"{after.blockers}); the identity speaks only about ADDING a blocker"
+            )
+            raise InvariantViolation(msg)
+        if verdict_rank(after.level) > verdict_rank(before.level):
+            msg = (
+                f"{self.name}: the verdict rose from {before.level!r} to {after.level!r} while "
+                f"blockers went from {before.blockers} to {after.blockers}. A blocker may keep "
+                "the level or lower it, never raise it: the cap at not_conclusive was skipped "
+                "or inverted"
+            )
+            raise InvariantViolation(msg)
+
+
+_PROP_VERDICT_INVARIANT = VerdictMonotonicity()
+register(_PROP_VERDICT_INVARIANT)
