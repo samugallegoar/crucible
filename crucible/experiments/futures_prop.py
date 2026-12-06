@@ -2426,7 +2426,9 @@ def _daily_closes(
     else:
         start_day = window_start
     start_ns = _midnight_ns(start_day - dt.timedelta(days=1))
-    end_ns = _midnight_ns(window_end) + _NS_PER_DAY
+    # the read ends at the last trade date's SESSION close, never midnight of the next day: the
+    # run's own horizon, so a window ending on the last covered date does not reach into the vault
+    end_ns = calendar.session(window_end).close_ns
     frame = (
         store.read(DatasetId(dataset), TimestampNs(end_ns))
         .filter(pl.col("event_time") >= start_ns)
