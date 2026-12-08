@@ -14,6 +14,8 @@ import datetime as dt
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from crucible.core.errors import ConfigurationError, DataQualityError
 from crucible.data.calendars import chicago_wall_to_utc_ns, utc_ns_to_chicago_wall
@@ -24,6 +26,7 @@ from crucible.data.cme_sessions import (
     SessionOverride,
     SessionRegime,
     SessionTable,
+    TradeDateSession,
     assign_bars,
     schedule_report,
     session_rule_masks,
@@ -56,6 +59,40 @@ def walls(session_segments: tuple[tuple[int, int], ...]) -> list[str]:
 def bars(session_or_ends: object) -> np.ndarray:
     ends = session_or_ends.bar_ends() if hasattr(session_or_ends, "bar_ends") else session_or_ends
     return np.asarray(ends, dtype=np.int64)
+
+
+def two_segment_calendar() -> SessionCalendar:
+    """A synthetic Presidents-Day shape: a Sunday 17:00 open for a Tuesday trade date, a
+    Monday 12:00-17:00 halt (the holiday), and the regular Tuesday 16:00 close. The Monday
+    holiday has no trade date of its own, so the Tuesday session covers two segments."""
+    table = _toy(
+        no_trade_dates=(NoTradeDate(d("2024-07-08"), frozenset({"ES"}), "s", "holiday"),),
+        overrides=(
+            SessionOverride(
+                d("2024-07-09"),
+                frozenset({"ES"}),
+                "s",
+                "holiday",
+                "synthetic Monday holiday",
+                open=dt.datetime(2024, 7, 7, 17, 0),
+                halts=((dt.datetime(2024, 7, 8, 12, 0), dt.datetime(2024, 7, 8, 17, 0)),),
+            ),
+        ),
+    )
+    return SessionCalendar(table, "ES")
+
+
+def first_instant(session: TradeDateSession, clock: str) -> int:
+    """The first occurrence of Chicago wall clock ``clock`` at or after the session's open,
+    derived from its segments and independent of the engine's resolver."""
+    wall = dt.time.fromisoformat(clock)
+    opened = utc_ns_to_chicago_wall([session.open_ns])[0]
+    day = opened.date()
+    while True:
+        instant = chicago_wall_to_utc_ns([dt.datetime.combine(day, wall)])[0]
+        if instant >= session.open_ns:
+            return instant
+        day += dt.timedelta(days=1)
 
 
 # --- 1. regular sessions and the daily breaks -------------------------------------------------
@@ -407,16 +444,92 @@ def test_exit_at_is_an_instant_of_the_trade_date() -> None:
     masks = session_rule_masks(ES, ends, exit_at="02:00")
     first_flat = utc_ns_to_chicago_wall([int(ends[np.argmax(masks.force_flat)])])[0]
     assert first_flat == dt.datetime(2024, 3, 6, 2, 0)
+    # a normal session has no early close or halt, so the trade-date clock is unchanged
+    normal = session_rule_masks(ES, ends, exit_at="11:55")
+    first_normal = utc_ns_to_chicago_wall([int(ends[np.argmax(normal.force_flat)])])[0]
+    assert first_normal == dt.datetime(2024, 3, 6, 11, 55)
     assert trade_date_instant(ES, s, "18:30") == utc("2024-03-05 18:30")
     assert trade_date_instant(ES, s, "15:50") == utc("2024-03-06 15:50")
 
 
-def test_exit_at_after_an_early_close_falls_back_to_flat_by_close() -> None:
-    s = ES.session(d("2024-11-29"))
+def test_exit_at_before_a_two_segment_early_close_flattens_that_morning() -> None:
+    cal = two_segment_calendar()
+    s = cal.session(d("2024-07-09"))
+    assert walls(s.segments) == [
+        "2024-07-07 17:00",
+        "2024-07-08 12:00",
+        "2024-07-08 17:00",
+        "2024-07-09 16:00",
+    ]
     ends = bars(s)
+    masks = session_rule_masks(cal, ends, exit_at="11:55")
+    first_flat = utc_ns_to_chicago_wall([int(ends[np.argmax(masks.force_flat)])])[0]
+    assert first_flat == dt.datetime(2024, 7, 8, 11, 55)
+    # the bar closing at the noon halt is flat and closed to entries: the next open fill is
+    # inside the segment, so the position cannot cross the halt
+    halt = int(np.searchsorted(ends, utc("2024-07-08 12:00")))
+    assert ends[halt] == utc("2024-07-08 12:00")
+    assert masks.force_flat[halt]
+    assert not masks.entry_ok[halt:].any()
+
+
+def test_exit_at_after_an_early_close_flattens_by_that_close() -> None:
+    # 2024-12-24 is one segment ending at 12:15: 15:00 falls after the close
+    ends = bars(ES.session(d("2024-12-24")))
     masks = session_rule_masks(ES, ends, exit_at="15:00")
     first_flat = utc_ns_to_chicago_wall([int(ends[np.argmax(masks.force_flat)])])[0]
-    assert first_flat == dt.datetime(2024, 11, 29, 12, 14)
+    assert first_flat == dt.datetime(2024, 12, 24, 12, 14)
+
+
+def test_exit_at_inside_a_holiday_halt_flattens_before_it() -> None:
+    # Thanksgiving 2024: the trade date opens Wed 17:00, halts Thu 12:00-17:00, closes Fri 12:15.
+    # 15:00 first occurs on Thursday, inside the halt, so the position is flat by Thu's close.
+    ends = bars(ES.session(d("2024-11-29")))
+    masks = session_rule_masks(ES, ends, exit_at="15:00")
+    first_flat = utc_ns_to_chicago_wall([int(ends[np.argmax(masks.force_flat)])])[0]
+    assert first_flat == dt.datetime(2024, 11, 28, 11, 59)
+    halt = int(np.searchsorted(ends, utc("2024-11-28 12:00")))
+    assert masks.force_flat[halt]
+    assert not masks.entry_ok[halt:].any()
+
+
+_CASES: tuple[tuple[SessionCalendar, dt.date], ...] = (
+    (ES, d("2024-03-06")),
+    (ES, d("2024-02-20")),
+    (ES, d("2024-11-29")),
+    (ES, d("2024-12-24")),
+    (ES, d("2019-10-16")),
+)
+_CLOCKS = ("02:00", "09:05", "11:55", "12:00", "12:30", "15:00", "15:20", "16:00", "18:00")
+
+
+@pytest.fixture(scope="module")
+def exit_cases() -> tuple[tuple[SessionCalendar, TradeDateSession, np.ndarray], ...]:
+    return tuple((cal, cal.session(day), bars(cal.session(day))) for cal, day in _CASES)
+
+
+@given(clock=st.sampled_from(_CLOCKS), case=st.sampled_from(range(len(_CASES))))
+@settings(max_examples=40, deadline=None)
+def test_no_position_is_open_after_the_exit_or_across_a_preceding_halt(
+    exit_cases: tuple[tuple[SessionCalendar, TradeDateSession, np.ndarray], ...],
+    clock: str,
+    case: int,
+) -> None:
+    cal, session, ends = exit_cases[case]
+    instant = first_instant(session, clock)
+    masks = session_rule_masks(cal, ends, exit_at=clock)
+    after = ends >= instant
+    assert masks.force_flat[after].all(), f"{cal.root} {session.trade_date} {clock}"
+    assert not masks.entry_ok[after].any(), f"{cal.root} {session.trade_date} {clock}"
+    # every segment that closes before the intended instant is flat from its penultimate bar,
+    # so the exit fills at the final bar's open and never crosses that close or halt
+    for _start, end in session.segments:
+        if end > instant:
+            continue
+        penultimate = end - 60 * 1_000_000_000  # minute bars, minute-aligned segments
+        parked = int(np.searchsorted(ends, penultimate))
+        assert ends[parked] == penultimate
+        assert masks.force_flat[parked], f"{cal.root} {session.trade_date} {clock} {penultimate}"
 
 
 def test_a_reversed_entry_window_or_bad_clock_is_refused() -> None:
