@@ -22,8 +22,10 @@ What it does, exactly:
   flat clock, whichever comes first: the shipped cell sets ``session.exit_at`` to ``11:55``
   Chicago (``12:55`` New York), five minutes before the earliest close the 2024 ES data shows, so
   the trade never spans a close — including the MLK 2024 session whose early close no transcribed
-  CME schedule carries (a coverage gap the run reports, ADR-0091). A firm's own ``flat_by`` rule
-  applies on top and is the firm's to enforce.
+  CME schedule carries (a coverage gap the run reports, ADR-0091). On a session the transcribed
+  schedule splits with a halt (a Monday holiday), the clock resolves to the first segment's morning
+  and the position is flat before the halt (ADR-0115). A firm's own ``flat_by`` rule applies on top
+  and is the firm's to enforce.
 
 The bracket is symmetric 1R and belongs to the run's execution policy (brackets are whole ticks of
 that policy in the futures path, ADR-0093): ``stop_ticks = target_ticks = round(risk_usd /
@@ -65,12 +67,14 @@ DEFAULT_ENTRY_TIME = "10:00"
 """The default entry clock, ``HH:MM`` in ``America/New_York``."""
 
 DEFAULT_EXIT_TIME = "11:55"
-"""The default flat clock, ``HH:MM`` on the run's Chicago trade-date clock (ADR-0091).
+"""The default flat clock, ``HH:MM`` in Chicago on the run's session (ADR-0091, ADR-0115).
 
 11:55 Chicago is 12:55 New York, five minutes before the earliest ES close the 2024 data shows (the
 MLK session, 12:00 Chicago, whose schedule no transcribed CME table carries): a trade opened at
 10:00 New York therefore always ends inside its own session, early closes included, without reading
-an unsourced schedule.
+an unsourced schedule. On a session the transcribed table splits with a halt (a Monday holiday) the
+clock resolves to the first segment's morning, so the trade is flat before the halt instead of
+crossing it.
 """
 
 DEFAULT_ROOT = "ES"
@@ -216,8 +220,10 @@ def null_probe_config(
     the CME schedule, and the MLK 2024 session's early close (12:00 Chicago in the data) is a window
     no transcribed schedule carries, so the table's 16:00 guess would look for a final bar that does
     not exist. A clock inside every close of the data year needs no such guess; 11:55 Chicago is
-    five minutes before the earliest one. ``allow_unverified_sessions`` admits that handful of
-    unsourced windows and every attempt reports them as a coverage gap.
+    five minutes before the earliest one. The clock resolves on the session's own segments
+    (ADR-0115), so on a halt-split holiday session the trade is flat before the halt.
+    ``allow_unverified_sessions`` admits that handful of unsourced windows and every attempt reports
+    them as a coverage gap.
 
     Returns a futures-run mapping, ready for ``parse_futures_config`` or YAML.
     """

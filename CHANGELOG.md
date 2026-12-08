@@ -8,6 +8,27 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: a timed exit crossed an early close or a holiday halt
+- **`crucible/data/cme_sessions.py::session_rule_masks`** resolved `session.exit_at` on the
+  trade-date clock (`trade_date_instant`), which maps an `HH:MM` clock from the regime's 17:00
+  evening open. A session that opens a day early — a Monday holiday's Sunday 17:00 open — got the
+  clock a day late, so a position opened on the holiday morning was held across the early close or
+  halt. On the 2024-02-20 ES trade date (Presidents Day) the null probe's 11:55 flat clock resolved
+  to Tuesday 11:55, the Monday-morning bars carried no `force_flat`, and a position crossed the
+  Monday 12:00 halt with +1,591.80 USD into the next rule day. The clock now resolves with
+  `session_instant` (its first occurrence at or after the session's open), and every segment that
+  closes at or before it — plus the segment containing it when it falls in that segment's final bar
+  — is flattened by its close: decision at the penultimate scheduled bar, fill at the final bar's
+  open. A normal session has one segment and is byte-identical (ADR-0115; `docs/TIMING.md` §7.1).
+  Runs of the affected dates before this change were produced by buggy code. The 2024 ES dates with
+  two segments are 2024-02-20, -05-28, -06-20, -07-05, -09-03 and -11-29; 2024-07-03, -11-29 and
+  -12-24 close early. No golden fixture changed.
+- **Tests:** `tests/unit/test_cme_sessions.py` (a synthetic two-segment early-close day before and
+  inside the halt, the single-segment 2024-12-24 early close, the Thanksgiving halt, a normal day,
+  and a property over representative sessions that no bar after the resolved instant is open and
+  every segment closing before it is flat from its penultimate bar) and
+  `tests/lookahead/test_futures_exit_at_prefix.py` (the masks at a bar never read a later bar).
+
 ### Fixed: an attempt could pass without its EOD profit target
 - **`crucible/prop/overlay.py::_check_pass`** tested only the `evaluated: intraday` bucket on an
   intraday close, so a phase whose profit target was `evaluated: eod` could pass at any balance once

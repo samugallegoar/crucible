@@ -264,6 +264,27 @@ close (from the CME session calendar) and its own OHLC are the only facts it see
 A new attempt phase starts a fresh, flat account at the next bar with the re-entry reset in force
 (`initial_blocked_target`): the strategy re-enters only after its decided target changes.
 
+### 7.1 The futures session rules and the timed exit (ADR-0091, ADR-0115)
+
+`futures_targets` evaluates `session.flat_by_close`, `session.exit_at` and `session.entry_window`
+on the CME session's scheduled segments before the simulator sees a target (`session_rule_masks`;
+per bar, `force_flat` makes the target 0 at that bar's close). The times are Chicago wall-clock.
+
+- **`exit_at`** resolves to the first occurrence of the clock at or after the session's open, on the
+  session's own segments — not on the trade date's calendar day. A segment that closes at or before
+  that instant, and the segment containing it when the instant falls in its final bar, is flattened
+  by its close: the decision is taken at its penultimate scheduled bar and the fill lands at the
+  final bar's open, inside the segment. So a position is never open across an early close or a halt
+  that precedes the exit clock, and no entry is admitted after the resolved instant. A normal
+  session has one segment and the old instant; only override sessions (early close/halt) and
+  pre-2021 sessions with the daily break move.
+- **`flat_by_close`** decides at the session's penultimate bar and fills at the final bar's open;
+  a missing final bar is refused rather than filled elsewhere.
+- **`entry_window`** keeps the trade-date clock (`trade_date_instant`); on an early-open session it
+  is narrower, never wider.
+- The decisions read the published schedule and the bars up to the current one only; no later bar
+  is consulted (the prefix property in `tests/lookahead/test_futures_exit_at_prefix.py`).
+
 ## 8. Known gaps
 
 - `Strategy.on_data` and `Strategy.on_session` exist on the Protocol (and

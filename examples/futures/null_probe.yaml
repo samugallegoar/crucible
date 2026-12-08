@@ -23,6 +23,8 @@
 # session.exit_at is 11:55 Chicago (12:55 New York), five minutes before the earliest ES close the
 # 2024 data shows: the MLK session closes at 12:00 Chicago and no transcribed CME schedule carries
 # that early close, so a flat-by-close exit would look for a final bar that does not exist.
+# The clock resolves on the CME session's segments (ADR-0115): on a Monday-holiday session it
+# flattens the first morning, before the halt, instead of holding across it.
 # allow_unverified_sessions admits that handful of unsourced windows; every attempt reports them
 # as a coverage gap (ADR-0091).
 kind: futures_run

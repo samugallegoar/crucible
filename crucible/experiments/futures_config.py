@@ -440,8 +440,9 @@ class FuturesSessionConfig(_FrozenModel):
     )
     exit_at: str | None = Field(
         default=None,
-        description="HH:MM Chicago on the trade-date clock: flat from the first bar ending at or "
-        "after it, and no entry after it.",
+        description="HH:MM Chicago: flat from the first bar ending at or after the clock's first "
+        "occurrence at or after the session's open, and no entry after it. An instant in a halt or "
+        "after an early close flattens by the last segment's close (ADR-0115).",
     )
     entry_window: tuple[str, str] | None = Field(
         default=None,

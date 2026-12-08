@@ -361,7 +361,10 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   - refusal of the spec's percentage stops, `max_holding_bars`, explicit sizing, `time` and
     `session`;
   - CME session rules (`FuturesSessionPolicy`): a missing final bar and unverified sessions are
-    refused.
+    refused. `session.exit_at` resolves on the session's own segments (ADR-0115): the first
+    occurrence of the clock at or after the open, and every segment that closes before it is
+    flattened by its close, so a position never crosses an early close or a halt that precedes the
+    exit clock. A normal session is byte-identical.
 
   It returns a provenance record. The run that uses it is C3b-3.
 

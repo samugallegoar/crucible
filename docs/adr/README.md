@@ -141,5 +141,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0112](0112-parallel-prop-attempts-rule-day-cache.md) | Parallel prop attempts and a rule-day cache, without moving a byte | accepted | Run the independent attempts in a spawn pool, merged in start-date order |
 | [0113](0113-prop-pass-cuts.md) | Cut a prop pass probability by year, regime, session and roll | accepted | Where. A new `crucible/prop/cuts.py` holds the cut definitions (a Pydantic model and its YAML loader), the labelers and the per-cut tally |
 | [0114](0114-prop-verdict.md) | A concrete prop verdict, measured against a zero-edge null bar | accepted | The shared vocabulary moves down, never sideways. `product` sits ABOVE `prop` in the layering contract, so `prop` may not import it |
+| [0115](0115-segment-aware-timed-exit.md) | The timed exit resolves against the CME session's segments | accepted | Resolve the clock against the session, not the trade date's calendar day |
 
 <!-- END GENERATED: adr-index -->
