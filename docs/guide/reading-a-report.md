@@ -107,6 +107,37 @@ The report lists concrete follow-ups generated from the flags: a different perio
 instruments, worse costs, and nearby parameter values (with the reminder that each is a trial).
 These are how a result earns trust: it holds elsewhere, not just once.
 
+## A prop report (`prop_report.md`)
+
+A prop evaluation answers a different question: would this account get through a firm's evaluation
+under the firm's rules, costs and drawdown limits? `crucible futures prop-report DIR` writes
+`prop_report.md` beside the artifact, in a fixed order:
+
+1. **The verdict**, the same three levels as above, with its blockers and flags. Every current
+   ruleset is unverified, so every current verdict is **not conclusive**: the evidence cannot be
+   called definite until the owner confirms the rules. A blocker caps the level; it never raises it.
+2. **The pass probability against the null bar.** The null bar is the best pass probability a
+   zero-edge probe reached under the same firm file, window, horizon and costs, over a grid of risk
+   sizes and seeds. The compared interval is widened for the number of trials the family has run
+   (Bonferroni). `No edge detected` means the interval's upper end is at or below that bar: nothing
+   tells the strategy apart from a coin flip. `Some evidence` needs the interval's lower end above
+   the bar AND no blocker.
+3. **The labels**: unverified ruleset, counterfactual rules (today's rules on older data), the cost
+   bound, practical eligibility, unmodelled rules.
+4. **The stress table**: what the pass probability did under worse costs, adverse slippage and
+   execution delay. A cell whose to-pass flips outnumber its to-fail flips is flagged: a monotone
+   cost increase cannot improve an outcome, so the cell's assumption may not be strictly worse.
+5. **The cuts**: year/quarter, volatility and trend regime, roll exposure, and where the fails
+   happened (RTH or overnight). An uneven calendar year (an upper bound at or below the bar) is a
+   blocker: one strong year cannot carry the result. The cuts are multiple comparisons.
+6. **The cash per attempt**, with its label (`lower_bound` under an upper-bound cost file,
+   `unavailable` when a cost component is unpriced).
+7. **Provenance**: the ruleset's content hash, the data fingerprint, the artifact and the null
+   reference it was compared with.
+
+No number in the report is new: it is a reading of `summary.json`. The report never says a strategy
+passes, works or is recommended, and the same artifact always renders the same bytes.
+
 ## The files
 
 | File | What it is |

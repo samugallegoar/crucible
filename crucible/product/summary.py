@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from crucible.core.types import Flag
+
 # --- thresholds (documented in docs/guide/reading-a-report.md) ---------------------------------
 MIN_TRADES = 100
 """Fewer completed trades than this is "few trades": the result rests on too few decisions."""
@@ -86,12 +88,6 @@ class SummaryInputs:
     """Distinct one-step trials in this home, every family (ADR-0070)."""
     dsr_home_wide: float | None = None
     """DSR deflated by every one-step trial in this home, not only this family's."""
-
-
-@dataclass(frozen=True, slots=True)
-class Flag:
-    code: str
-    text: str
 
 
 @dataclass(frozen=True, slots=True)

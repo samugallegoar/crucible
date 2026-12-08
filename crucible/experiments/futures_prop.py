@@ -64,11 +64,12 @@ import json
 import multiprocessing
 import os
 import shutil
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import numpy as np
 import polars as pl
@@ -146,6 +147,15 @@ from crucible.prop.cuts import (
     trend_labels,
 )
 from crucible.prop.news import Coverage, NewsEvent
+from crucible.prop.null_reference import (
+    NullReference,
+    NullReferenceCell,
+    NullReferenceKeys,
+    NullReferenceRuleset,
+    NullReferenceWindow,
+    load_null_reference,
+    null_bar_of,
+)
 from crucible.prop.promotions import resolve_promotions
 from crucible.prop.ruleset import PropRuleset, load_ruleset
 from crucible.prop.scenarios import (
@@ -167,6 +177,7 @@ from crucible.prop.stress import (
     grid_sha256,
     tally,
 )
+from crucible.prop.verdict import PropCutObservation, PropVerdictInputs, prop_verdict
 from crucible.validation.trial_registry import PROP_STRESS_MODE, DuckDBTrialRegistry
 
 if TYPE_CHECKING:
@@ -182,8 +193,12 @@ EVALUATION_PREFIX: Final = "PRP-"
 EVALUATION_ID_HEX: Final = 16
 """Hex digits of the SHA-256 kept in the directory name (64 bits, like a run id)."""
 
-SCHEMA_VERSION: Final = 1
-"""Version of this artifact layout: its file set, its attempt columns and its summary fields."""
+SCHEMA_VERSION: Final = 2
+"""Version of this artifact layout: its file set, its attempt columns and its summary fields.
+
+Version 2 (C7e, ADR-0114) adds the always-present ``summary["verdict"]`` block. It is additive -- no
+existing key changed -- but adding a key to ``summary.json`` changes the bytes (and therefore the
+seal), so the version moves with it and the golden fixture was re-pinned with its reason."""
 
 EVALUATION_VERSION: Final = "prop-evaluation:2"
 """The semantics of a prop evaluation, in the evaluation id: a change to how an attempt is
@@ -590,10 +605,62 @@ class PropRulesetReference(_Strict):
     file: str
 
 
+class PropFlag(_Strict):
+    """One reported caveat of a verdict: a stable code and the sentence a person reads."""
+
+    code: str
+    text: str
+
+
+class PropVerdictInterval(_Strict):
+    """The interval the verdict compared, at the Bonferroni-adjusted confidence.
+
+    ``raw_low``/``raw_high`` are the interval the summary already reports at the evaluation's
+    confidence, kept beside the adjusted one so a reader sees the widening. ``status`` is
+    ``unavailable`` when there was no bootstrap distribution to take a percentile of.
+    """
+
+    status: Literal["available", "unavailable"]
+    confidence: float
+    low: float | None
+    high: float | None
+    raw_low: float | None
+    raw_high: float | None
+    reason: str | None
+
+
+class PropVerdictCompared(_Strict):
+    """Every number the verdict compared, so the level can be recomputed by hand."""
+
+    probability: float | None
+    effective_trials: int
+    trials_source: Literal["one", "c6_effective", "registry_total"]
+    effective_independent_attempts: float | None
+    window_years: float
+    worst_corner_pass_probability: float | None
+    stress_to_pass: int
+    stress_to_fail: int
+    uneven_calendar_years: list[str]
+    uneven_regimes: list[str]
+
+
+class PropVerdictDocument(_Strict):
+    """``summary.json["verdict"]``: the conservative reading of one prop evaluation (C7e)."""
+
+    level: Literal["some_evidence", "not_conclusive", "no_edge_detected"]
+    text: str
+    blockers: list[str]
+    flags: list[PropFlag]
+    interval: PropVerdictInterval
+    null_bar: float | None
+    null_reference: NullReference | None
+    compared: PropVerdictCompared
+
+
 class PropEvaluationSummary(_Strict):
     """``summary.json``: the statistics, the bootstrap record and the coverage of one evaluation."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     kind: Literal["prop_evaluation"]
     evaluation_id: str
     run_id: str
@@ -620,6 +687,7 @@ class PropEvaluationSummary(_Strict):
     news: PropNewsCoverage
     exchange_fees: dict[str, str] | None
     scenarios: list[PropScenarioSummary]
+    verdict: PropVerdictDocument
     not_a_submission: bool
     source_note: str
 
@@ -990,11 +1058,14 @@ def _interval_document(
     resamples: int,
     confidence: float,
     what: str,
-) -> tuple[PropInterval, PropBootstrapRecord | None]:
-    """The seeded circular block bootstrap interval of one statistic, and how it was made.
+) -> tuple[PropInterval, PropBootstrapRecord | None, NDArray[np.float64] | None]:
+    """The seeded circular block bootstrap interval of one statistic, how it was made and the
+    resamples themselves.
 
     Fewer than two blocks (``n < 2 * block``) makes the interval ``unavailable`` with its reason:
-    one block resampled twice is the same block, so there is no dispersion to report.
+    one block resampled twice is the same block, so there is no dispersion to report. The samples
+    are returned so the verdict (ADR-0114) can take a percentile at a Bonferroni-adjusted
+    confidence of the SAME resample, never a second bootstrap.
     """
     n = len(values)
     if n == 0:
@@ -1005,6 +1076,7 @@ def _interval_document(
                 high=None,
                 reason=f"there is no complete start to resample the {what} from",
             ),
+            None,
             None,
         )
     block = prop_block_length(n, horizon_trading_days)
@@ -1029,6 +1101,7 @@ def _interval_document(
                 ),
             ),
             record,
+            None,
         )
     samples = circular_block_bootstrap(
         values,
@@ -1038,7 +1111,7 @@ def _interval_document(
         length=block,
     )
     low, high = percentile_interval(samples, confidence)
-    return PropInterval(status="available", low=low, high=high, reason=None), record
+    return PropInterval(status="available", low=low, high=high, reason=None), record, samples
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
@@ -1384,8 +1457,12 @@ def _scenario_summary(
     cost_bound: str | None = None,
     resamples: int,
     confidence: float,
-) -> PropScenarioSummary:
-    """One scenario's statistics, bootstrap records, funded descriptives and labels."""
+) -> tuple[PropScenarioSummary, NDArray[np.float64] | None]:
+    """One scenario's statistics, bootstrap records, funded descriptives and labels.
+
+    The second value is the pass indicator's bootstrap sample (``None`` when it could not be
+    resampled); the verdict takes its adjusted percentile from it (ADR-0114).
+    """
     counts = dict.fromkeys(OUTCOMES, 0)
     for item in classifications:
         counts[item.outcome] += 1
@@ -1398,7 +1475,7 @@ def _scenario_summary(
     indicator = np.array(
         [1.0 if item.outcome == "pass" else 0.0 for item in complete], dtype=np.float64
     )
-    interval, pass_record = _interval_document(
+    interval, pass_record, pass_samples = _interval_document(
         indicator,
         evaluation_id=evaluation_id,
         statistic_name=PASS_PROBABILITY,
@@ -1421,7 +1498,7 @@ def _scenario_summary(
     cash_values = np.array(
         [float(item.attempt.net_cash_usd) for item in complete], dtype=np.float64
     )
-    cash_interval, cash_record = _interval_document(
+    cash_interval, cash_record, _ = _interval_document(
         cash_values,
         evaluation_id=evaluation_id,
         statistic_name="mean_net_cash_usd",
@@ -1500,7 +1577,7 @@ def _scenario_summary(
     for item in classifications:
         warnings.update(item.attempt.warnings)
     passing = [item for item in classifications if item.outcome == "pass"]
-    return PropScenarioSummary(
+    summary = PropScenarioSummary(
         scenario_id=scenario.scenario_id,
         ruleset_scenario_label=scenario.label,
         scenario_label=_scenario_label(scenario),
@@ -1554,6 +1631,7 @@ def _scenario_summary(
         ],
         warnings=sorted(warnings),
     )
+    return summary, pass_samples
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1759,7 +1837,7 @@ def _stress_probability(
     same statistic name, same block length), which is the common-random-numbers rule: two cells
     differ because of the stress, never because a different sample was drawn.
     """
-    interval, record = _interval_document(
+    interval, record, _ = _interval_document(
         cell_tally.complete_indicator,
         evaluation_id=evaluation_id,
         statistic_name=PASS_PROBABILITY,
@@ -1821,7 +1899,7 @@ def _stress_cell_document(
         resamples=resamples,
         confidence=confidence,
     )
-    cash_interval, cash_record = _interval_document(
+    cash_interval, cash_record, _ = _interval_document(
         cell_tally.cash_values,
         evaluation_id=evaluation_id,
         statistic_name="mean_net_cash_usd",
@@ -2547,7 +2625,7 @@ def _cuts_report(
                     ),
                 )
             else:
-                document, _ = _interval_document(
+                document, _, _ = _interval_document(
                     entry.complete_indicator,
                     evaluation_id=evaluation_id,
                     statistic_name=f"cut:{dimension}:{entry.label}",
@@ -2873,6 +2951,138 @@ def _ref_document(ref: DatasetRef) -> dict[str, object]:
     return dict(asdict(ref))
 
 
+def _fingerprint_of(pairs: Iterable[tuple[str, str]]) -> str:
+    """A stable SHA-256 over sorted ``role: content_hash`` pairs (the data's identity)."""
+    return hashlib.sha256(
+        "|".join(f"{role}:{content}" for role, content in sorted(pairs)).encode("utf-8")
+    ).hexdigest()
+
+
+def _data_fingerprint(refs: Mapping[str, DatasetRef]) -> str:
+    """The fingerprint of every dataset an evaluation read (the null reference's data key)."""
+    return _fingerprint_of((role, ref.content_hash) for role, ref in refs.items())
+
+
+def _effective_trials(family: str, artifacts_root: Path) -> tuple[int, str]:
+    """The C6 effective trial count (ADR-0104), and where it came from.
+
+    The reported interval is Bonferroni-adjusted by this count (ADR-0114). C6 is the estimator;
+    when it cannot produce a number (no sealed candidates, a pair without a valid coefficient),
+    the registry's ``total_trials`` is the conservative stand-in: it is never SMALLER than the
+    effective count, so the interval is never narrower than C6 would make it. A family with no
+    trial at all counts one.
+    """
+    from crucible.experiments.futures_trials import REGISTRY_FILE, futures_effective_trials
+
+    try:
+        report = futures_effective_trials(family, artifacts_root=artifacts_root)
+        count = report.estimator.effective_trials
+    except CrucibleError:
+        count = None
+    if count is not None and count > 0:
+        return count, "c6_effective"
+    registry = DuckDBTrialRegistry(artifacts_root / REGISTRY_FILE)
+    total = registry.total_trials(family)
+    return max(1, total), ("registry_total" if total > 0 else "one")
+
+
+def _verdict_inputs(
+    *,
+    primary: PropScenarioSummary,
+    samples: NDArray[np.float64] | None,
+    primary_items: Sequence[_Classified],
+    stress_block: PropStress | None,
+    cuts_block: PropCutsReport | None,
+    config: FuturesRunConfig,
+    ruleset: PropRuleset,
+    execution_mode: ExecutionMode,
+    horizon_trading_days: int,
+    payout_policy: str,
+    assumption: CostAssumption | None,
+    participant_profile: ParticipantProfile | None,
+    data_fingerprint: str,
+    artifacts_root: Path,
+) -> PropVerdictInputs:
+    """Collect every number the verdict compares from the summary pieces (C7e, ADR-0114)."""
+    trials, trials_source = _effective_trials(config.run.family, artifacts_root)
+    stress_scenario = None
+    if stress_block is not None:
+        for scenario in stress_block.scenarios:
+            if scenario.scenario_id == PRIMARY_SCENARIO_ID:
+                stress_scenario = scenario
+                break
+    cell_flips = (
+        tuple(
+            (cell.cell_id, cell.flips.to_pass, cell.flips.to_fail)
+            for cell in stress_scenario.cells
+            if not cell.is_baseline
+        )
+        if stress_scenario is not None
+        else ()
+    )
+    cuts = (
+        tuple(
+            PropCutObservation(
+                dimension=dimension.dimension,
+                label=cut.label,
+                status=cut.interval.status,
+                low=cut.interval.low,
+                high=cut.interval.high,
+            )
+            for dimension in cuts_block.dimensions
+            for cut in dimension.cuts
+        )
+        if cuts_block is not None
+        else ()
+    )
+    return PropVerdictInputs(
+        samples=samples,
+        probability=primary.probability.value,
+        raw_low=primary.probability.interval.low,
+        raw_high=primary.probability.interval.high,
+        effective_trials=trials,
+        trials_source=trials_source,
+        effective_independent_attempts=primary.probability.effective_independent_attempts,
+        estimate_status=primary.estimate_status,
+        evaluation_status=primary.probability.evaluation_status,
+        unmodeled_materialities=tuple(entry.materiality for entry in primary.unmodeled_rules),
+        eligibility_status=primary.practical_eligibility.status,
+        ruleset_unverified=not ruleset.verified,
+        counterfactual_starts=sum(
+            1 for item in primary_items if item.attempt.counterfactual_application
+        ),
+        cost_bound=UPPER_BOUND_COST_LABEL if assumption and assumption.is_upper_bound else None,
+        cash_status=primary.cash.status,
+        window_start=config.window.start,
+        window_end=config.window.end,
+        stress_assessed=stress_block is not None,
+        worst_corner=(
+            None if stress_scenario is None else stress_scenario.worst_corner.pass_probability
+        ),
+        stress_to_pass=sum(flip[1] for flip in cell_flips),
+        stress_to_fail=sum(flip[2] for flip in cell_flips),
+        stress_flip_cells=cell_flips,
+        cuts_assessed=cuts_block is not None,
+        cuts=cuts,
+        session_fails_eth=None if cuts_block is None else cuts_block.session_fails.eth,
+        session_fails_total=None if cuts_block is None else cuts_block.session_fails.total_fails,
+        match_keys=NullReferenceKeys(
+            ruleset_id=ruleset.ruleset_id,
+            ruleset_sha256=ruleset.ruleset_sha256,
+            window_start=config.window.start.isoformat(),
+            window_end=config.window.end.isoformat(),
+            horizon_trading_days=horizon_trading_days,
+            execution_mode=execution_mode,
+            payout_policy=payout_policy,
+            cost_assumption_sha256=None if assumption is None else assumption.sha256,
+            participant_profile_sha256=(
+                None if participant_profile is None else participant_profile.sha256
+            ),
+            data_fingerprint=data_fingerprint,
+        ),
+    )
+
+
 def run_prop_evaluation(
     config: FuturesRunConfig,
     *,
@@ -2891,6 +3101,7 @@ def run_prop_evaluation(
     overwrite: bool = False,
     stress: StressGrid | None = None,
     cuts: PropCuts | None = None,
+    null_reference: str | Path | None = None,
     max_workers: int | None = None,
 ) -> PropEvaluationResult:
     """Evaluate one ruleset over one futures run's attempt sequence and seal the artifact.
@@ -2938,6 +3149,15 @@ def run_prop_evaluation(
     the calling process otherwise; ``1`` always runs in-process; ``N >= 2`` always spawns ``N``
     workers. The result is byte-identical for every value: ``pool.map`` merges in start-date order,
     never completion order.
+
+    ``null_reference``: the PATH of a ``prop_null_reference.json`` written by
+    :func:`run_prop_null_reference` (C7e, ADR-0114). The summary ALWAYS carries a ``verdict``
+    block: without a reference it is ``not_conclusive`` with the blocker ``null_not_assessed``, and
+    with one the pass probability is compared against the reference's ``null_bar`` at a
+    Bonferroni-adjusted confidence. A reference measured for another ruleset, horizon, execution
+    mode, cost assumption, participant profile or data is refused, and so is one whose window does
+    not contain this evaluation's. The verdict is additive: it changes no other key, but it does
+    change ``summary.json`` (and the seal), which is why the schema version is 2.
 
     ``cuts``: an optional :class:`crucible.prop.cuts.PropCuts` (C7d, ADR-0113). When it is given,
     every baseline attempt gets one label per dimension (calendar year/quarter, causal volatility
@@ -3082,7 +3302,7 @@ def run_prop_evaluation(
             )
         )
 
-    summaries = [
+    built = [
         _scenario_summary(
             scenario,
             [item for item in classifications if item.scenario.scenario_id == scenario.scenario_id],
@@ -3096,6 +3316,9 @@ def run_prop_evaluation(
         )
         for scenario in chosen
     ]
+    summaries = [summary for summary, _ in built]
+    primary_samples = built[0][1]
+    reference = None if null_reference is None else load_null_reference(Path(null_reference))
     stress_block: PropStress | None = None
     stress_rows: list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]] = []
     if stress is not None:
@@ -3157,6 +3380,30 @@ def run_prop_evaluation(
             ),
         )
         cuts_frame_now = cuts_frame(cuts_block)
+    primary_items = [
+        item for item in classifications if item.scenario.scenario_id == PRIMARY_SCENARIO_ID
+    ]
+    verdict = PropVerdictDocument.model_validate(
+        prop_verdict(
+            _verdict_inputs(
+                primary=summaries[0],
+                samples=primary_samples,
+                primary_items=primary_items,
+                stress_block=stress_block,
+                cuts_block=cuts_block,
+                config=config,
+                ruleset=ruleset,
+                execution_mode=execution_mode,
+                horizon_trading_days=horizon_trading_days,
+                payout_policy=payout_policy,
+                assumption=assumption,
+                participant_profile=participant_profile,
+                data_fingerprint=_data_fingerprint(prepared.refs),
+                artifacts_root=artifacts_root,
+            ),
+            reference,
+        ).document()
+    )
     summary = PropEvaluationSummary(
         schema_version=SCHEMA_VERSION,
         kind=KIND,
@@ -3267,6 +3514,7 @@ def run_prop_evaluation(
             }
         ),
         scenarios=summaries,
+        verdict=verdict,
         not_a_submission=True,
         source_note=_SOURCE_NOTE,
     )
@@ -3402,6 +3650,153 @@ def run_prop_evaluation(
     )
 
 
+NULL_REFERENCE_SOURCE_NOTE = (
+    "The null bar is the MAXIMUM pass probability over the null probe's risk grid x seeds: the "
+    "best result a zero-edge strategy reached at any risk size under this ruleset, window, "
+    "horizon, execution mode, cost assumption, participant profile and data. It is deliberately "
+    "conservative -- there is no risk matching and no quantile choice (ADR-0114 section 4)."
+)
+"""Recorded verbatim in the null reference."""
+
+
+@dataclass(frozen=True, slots=True)
+class NullProbeCell:
+    """One cell of the null probe's grid: a risk fraction, a seed and the run that is that cell."""
+
+    risk_fraction: str
+    seed: int
+    config: FuturesRunConfig
+
+
+def run_prop_null_reference(
+    cells: Sequence[NullProbeCell],
+    *,
+    ruleset_path: str | Path,
+    horizon_trading_days: int,
+    execution_mode: ExecutionMode,
+    payout_policy: str = "max_eligible",
+    cost_assumption: str | Path | None = None,
+    participant_profile: ParticipantProfile | None = None,
+    scenarios: str = "primary",
+    news_dataset: str = "econ_events_v2",
+    exchange_fees_dataset: str = "exchange_fees_v1",
+    store_root: Path,
+    artifacts_root: Path,
+    home: Path | None = None,
+    max_workers: int | None = None,
+) -> NullReference:
+    """Measure the null bar: one full evaluation per (risk, seed) cell, then the maximum.
+
+    ``cells`` is the probe's grid, built by the caller from ``null_probe_config`` (which owns the
+    account, the 1R bracket and the signal); this function refuses cells with different windows or
+    roots, because one reference speaks for one firm file and one window. Every cell is a normal
+    evaluation inside a scratch directory that is removed afterwards: the artifact of this function
+    is the reference document, and the 60 evaluations it costs are not kept (the note's ~60 x 70 s).
+    The result is deterministic: cells keep the caller's order, no wall-clock value is recorded and
+    the bar is the first maximum in that order.
+
+    ``null_bar`` is the maximum pass probability over every cell (``None`` cells -- no complete
+    start -- cannot be the bar). The artifact records the ruleset, the window, H, the mode, the
+    cost-assumption hash, the participant profile and the data fingerprint, which
+    ``prop_verdict`` refuses to compare against any other evaluation.
+    """
+    if not cells:
+        msg = (
+            "a null reference needs at least one (risk, seed) cell: with none there is no bar to "
+            "compare a strategy with"
+        )
+        raise ConfigurationError(msg)
+    base = cells[0].config
+    for cell in cells[1:]:
+        other = cell.config
+        if (
+            other.window.start != base.window.start
+            or other.window.end != base.window.end
+            or other.root != base.root
+        ):
+            msg = (
+                f"null-probe cell (risk {cell.risk_fraction}, seed {cell.seed}) runs "
+                f"{other.root} {other.window.start}..{other.window.end}, but the first cell runs "
+                f"{base.root} {base.window.start}..{base.window.end}: one reference speaks for one "
+                "instrument and one window"
+            )
+            raise ConfigurationError(msg)
+    ruleset = load_ruleset(Path(ruleset_path))
+    records: list[NullReferenceCell] = []
+    fingerprint: str | None = None
+    scratch_root = Path(tempfile.mkdtemp(prefix="crucible-prop-null-"))
+    try:
+        for cell in cells:
+            result = run_prop_evaluation(
+                cell.config,
+                ruleset_path=ruleset_path,
+                horizon_trading_days=horizon_trading_days,
+                execution_mode=execution_mode,
+                payout_policy=payout_policy,
+                cost_assumption=cost_assumption,
+                participant_profile=participant_profile,
+                scenarios=scenarios,
+                news_dataset=news_dataset,
+                exchange_fees_dataset=exchange_fees_dataset,
+                store_root=store_root,
+                artifacts_root=scratch_root,
+                home=home,
+                overwrite=True,
+                max_workers=max_workers,
+            )
+            summary = result.summary
+            entries = summary["scenarios"]
+            assert isinstance(entries, list)
+            primary = cast("Mapping[str, object]", entries[0])
+            probability = cast("Mapping[str, object]", primary["probability"])
+            records.append(
+                NullReferenceCell(
+                    risk_fraction=cell.risk_fraction,
+                    seed=cell.seed,
+                    pass_probability=cast("float | None", probability["value"]),
+                    starts=cast("int", primary["starts"]),
+                    complete_starts=cast("int", primary["complete_starts"]),
+                )
+            )
+            if fingerprint is None:
+                manifest = json.loads(
+                    (result.evaluation_dir / "manifest.json").read_text(encoding="utf-8")
+                )
+                datasets = cast("Mapping[str, Mapping[str, object]]", manifest["datasets"])
+                fingerprint = _fingerprint_of(
+                    (role, cast("str", entry["content_hash"])) for role, entry in datasets.items()
+                )
+    finally:
+        shutil.rmtree(scratch_root, ignore_errors=True)
+    assert fingerprint is not None  # the loop ran at least once
+    bar, best = null_bar_of(records)
+    assumption = None if cost_assumption is None else load_cost_assumption(Path(cost_assumption))
+    return NullReference(
+        kind="prop_null_reference",
+        schema_version=1,
+        ruleset=NullReferenceRuleset(
+            ruleset_id=ruleset.ruleset_id, version=ruleset.version, sha256=ruleset.ruleset_sha256
+        ),
+        window=NullReferenceWindow(
+            start=base.window.start.isoformat(), end=base.window.end.isoformat()
+        ),
+        horizon_trading_days=horizon_trading_days,
+        execution_mode=execution_mode,
+        payout_policy=payout_policy,
+        cost_assumption_sha256=None if assumption is None else assumption.sha256,
+        participant_profile_sha256=(
+            None if participant_profile is None else participant_profile.sha256
+        ),
+        data_fingerprint=fingerprint,
+        risks=list(dict.fromkeys(cell.risk_fraction for cell in cells)),
+        seeds=list(dict.fromkeys(cell.seed for cell in cells)),
+        cells=records,
+        null_bar=bar,
+        null_bar_cell={"risk_fraction": best.risk_fraction, "seed": best.seed},
+        source_note=NULL_REFERENCE_SOURCE_NOTE,
+    )
+
+
 __all__ = [
     "BLOCK_LENGTH_POLICY",
     "CONDITIONAL_PASS_PROBABILITY",
@@ -3409,6 +3804,7 @@ __all__ = [
     "EVALUATION_PREFIX",
     "EVALUATION_VERSION",
     "KIND",
+    "NULL_REFERENCE_SOURCE_NOTE",
     "OUTCOMES",
     "PASS_PROBABILITY",
     "PROP_ATTEMPTS_SCHEMA",
@@ -3419,12 +3815,14 @@ __all__ = [
     "SCHEMA_VERSION",
     "STRESS_RESULT_FILE",
     "STRESS_RESULT_FILES",
+    "NullProbeCell",
     "PropCutsReport",
     "PropEvaluationResult",
     "PropEvaluationSummary",
     "PropScenarioSummary",
     "PropStress",
     "PropStressCell",
+    "PropVerdictDocument",
     "attempts_frame",
     "calendar_event_types",
     "classify_attempt",
@@ -3439,5 +3837,6 @@ __all__ = [
     "prop_evaluation_json_schema",
     "prop_stress_json_schema",
     "run_prop_evaluation",
+    "run_prop_null_reference",
     "stress_frame",
 ]

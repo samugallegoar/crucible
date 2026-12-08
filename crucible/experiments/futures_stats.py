@@ -54,7 +54,7 @@ import numpy as np
 import polars as pl
 
 from crucible.core.errors import ConfigurationError, CrucibleError, DataQualityError
-from crucible.core.stats import is_degenerate_returns, per_period_sharpe
+from crucible.core.stats import is_degenerate_returns, per_period_sharpe, percentile_interval
 from crucible.data.cme_sessions import session_trade_dates
 from crucible.experiments.futures_config import (
     ANNUALIZATION_PERIODS_PER_YEAR,
@@ -415,24 +415,6 @@ def circular_block_bootstrap(
     return out
 
 
-def _interval(samples: NDArray[np.float64], confidence: float) -> tuple[float, float]:
-    """The percentile interval of a bootstrap sample at ``confidence``."""
-    alpha = (1.0 - confidence) / 2.0
-    low = float(np.quantile(samples, alpha))
-    high = float(np.quantile(samples, 1.0 - alpha))
-    return low, high
-
-
-def percentile_interval(samples: NDArray[np.float64], confidence: float) -> tuple[float, float]:
-    """The 100*``confidence`` percentile interval of a bootstrap sample (``_interval``, public).
-
-    One definition for every interval this layer reports: the prop evaluation
-    (``crucible.experiments.futures_prop``) resamples attempt sequences with the same seeded
-    circular block bootstrap and must not invent a second percentile convention.
-    """
-    return _interval(samples, confidence)
-
-
 @dataclass(frozen=True, slots=True)
 class _BootstrapRecord:
     """The manifest's ``bootstrap`` block: exactly how every interval in this report was made."""
@@ -755,9 +737,9 @@ def futures_statistics(
     if reasons is None:
         sharpe = per_period_sharpe(values)
         annualized = sharpe * math.sqrt(ANNUALIZATION_PERIODS_PER_YEAR)
-        sharpe_low, sharpe_high = _interval(samples["sharpe_per_period"], confidence)
-        annual_low, annual_high = _interval(samples["sharpe_annualized"], confidence)
-        mean_low, mean_high = _interval(samples["mean_daily_return"], confidence)
+        sharpe_low, sharpe_high = percentile_interval(samples["sharpe_per_period"], confidence)
+        annual_low, annual_high = percentile_interval(samples["sharpe_annualized"], confidence)
+        mean_low, mean_high = percentile_interval(samples["mean_daily_return"], confidence)
         metrics["sharpe_per_period"] = _metric(
             sharpe,
             "sharpe",
@@ -938,7 +920,7 @@ def _ic_metric(
         resamples=resamples,
         length=block_length(len(daily)),
     )
-    low, high = _interval(samples, confidence)
+    low, high = percentile_interval(samples, confidence)
     return _metric(
         ic.value, IC_UNIT, assessment="inferential", ci_low=low, ci_high=high, method=IC_METHOD
     )

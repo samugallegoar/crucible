@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args
 from pydantic import BaseModel, ConfigDict, Field
 
 from crucible.core.errors import ExperimentError, InvariantViolation
+from crucible.core.types import VERDICT_LEVELS
 from crucible.experiments.artifact_id import verify_artifact
 from crucible.experiments.futures_stats import STATISTICS_METRIC_UNITS
 
@@ -46,10 +47,10 @@ VERDICT_REASON_CODES = ("robustness_not_assessed",)
 (ADR-0103 decision 8) a futures artifact reports inferential STATISTICS, but no VERDICT --
 robustness and prop-firm rules are C7, so nothing states an edge yet."""
 
-VERDICT_VOCABULARY = ("some_evidence", "not_conclusive", "no_edge_detected")
-"""The verdict levels of ``crucible/product/summary.py``, in the order the product uses them. A
-futures run assigns none of them today; the document lists them so a reader knows the vocabulary
-without importing Crucible."""
+VERDICT_VOCABULARY = VERDICT_LEVELS
+"""The verdict levels of ``crucible/core/types.py`` (shared with the product summary and the prop
+verdict), in the order the product uses them. A futures run assigns none of them today; the
+document lists them so a reader knows the vocabulary without importing Crucible."""
 
 METRIC_ASSESSMENTS = ("descriptive", "inferential", "statistical")
 """The closed set of metric assessments. ``descriptive``: a total, a count or a conservative

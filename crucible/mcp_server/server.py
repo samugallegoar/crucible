@@ -663,6 +663,7 @@ def build_server() -> MCPServer:
         overwrite: bool = False,
         stress: str | None = None,
         cuts: str | None = None,
+        null_reference: str | None = None,
     ) -> dict[str, object]:
         """Evaluate one prop-firm ruleset over a futures run's attempt sequence (C7b, ADR-0107)
         and write the sealed artifact `<PRP-...>/` (attempts.parquet, summary.json,
@@ -696,8 +697,13 @@ def build_server() -> MCPServer:
         volatility and trend regime, the session of the terminal event and roll exposure, and the
         artifact gains `prop_cuts.parquet` plus a `cuts` block (and `attempts.parquet` gains
         `terminal_trade_date`); cuts run on the baseline only and there is no threshold and no
-        verdict. Not a submission: no
-        trial is recorded. No threshold, no verdict."""
+        verdict. `null_reference` is the path of a `prop_null_reference.json` written by
+        `crucible_futures_prop_null`: the summary's `verdict` then compares the pass probability
+        with the measured null bar at a Bonferroni-adjusted confidence. A reference measured for
+        another ruleset, horizon, mode, cost assumption, participant profile or data is refused,
+        and so is one whose window does not contain this run's. The verdict is always present:
+        without a reference it is `not_conclusive` with `null_not_assessed`. Not a submission: no
+        trial is recorded; the verdict never says a strategy works."""
         options: dict[str, Option] = {
             "config": absolute(config),
             "ruleset": absolute(ruleset) or ruleset,
@@ -717,6 +723,8 @@ def build_server() -> MCPServer:
             options["stress"] = absolute(stress) or stress
         if cuts is not None:
             options["cuts"] = absolute(cuts) or cuts
+        if null_reference is not None:
+            options["null_reference"] = absolute(null_reference) or null_reference
         if home is not None:
             options["home"] = absolute(home)
         if artifacts is not None:
@@ -740,6 +748,73 @@ def build_server() -> MCPServer:
             return await run_cli(build_argv(["futures", "prop"], [], options))
         finally:
             shutil.rmtree(directory, ignore_errors=True)
+
+    @server.tool()
+    async def crucible_futures_prop_null(
+        config: str,
+        ruleset: str,
+        horizon: int,
+        execution_mode: Literal["automated", "manual"],
+        seeds: int = 20,
+        risks: list[str] | None = None,
+        payout_policy: Literal["max_eligible", "none"] = "max_eligible",
+        cost_assumption: str | None = None,
+        store: str | None = None,
+        home: str | None = None,
+        artifacts: str | None = None,
+        out: str | None = None,
+    ) -> dict[str, object]:
+        """Measure a firm's null reference (C7e, ADR-0114) and write `prop_null_reference.json`
+        (`crucible futures prop-null`): the null probe's pass probability for every risk fraction
+        x seed cell, and `null_bar` = the MAXIMUM over the cells, the best a zero-edge strategy
+        reached at any risk size under this ruleset, window, horizon, execution mode, cost
+        assumption and participant profile. `config` is a futures-run YAML of the probe
+        (`examples/futures/null_probe.yaml`); `risks` defaults to 0.0025, 0.005 and 0.01, and
+        `seeds` to 20 (seeds 1..N). Each cell is a full evaluation run in a scratch directory and
+        discarded; the returned document is the reference. It is a measurement of the ruleset,
+        never a recommendation; pass it to `crucible_futures_prop` as `null_reference`."""
+        options: dict[str, Option] = {
+            "config": absolute(config),
+            "ruleset": absolute(ruleset) or ruleset,
+            "horizon": str(horizon),
+            "execution_mode": execution_mode,
+            "payout_policy": payout_policy,
+            "seeds": str(seeds),
+            "store": absolute(store),
+            "json": True,
+        }
+        if risks is not None:
+            options["risks"] = list(risks)
+        if cost_assumption is not None:
+            options["cost_assumption"] = absolute(cost_assumption) or cost_assumption
+        if out is not None:
+            options["out"] = absolute(out) or out
+        if home is not None:
+            options["home"] = absolute(home)
+        if artifacts is not None:
+            options["artifacts"] = absolute(artifacts)
+        if home is None and artifacts is None:
+            options["artifacts"] = _home_paths()[0]
+        return await run_cli(build_argv(["futures", "prop-null"], [], options))
+
+    @server.tool()
+    async def crucible_prop_report(
+        evaluation_dir: str, out: str | None = None
+    ) -> dict[str, object]:
+        """Render the compact prop robustness report (C7e, ADR-0114) of a sealed prop evaluation
+        (`crucible futures prop-report`): `prop_report.md` in the evaluation directory (or at
+        `out`). It holds no new number: the verdict, the pass probability against the null bar,
+        the labels, the stress table, the cuts, the cash per attempt and the provenance, all read
+        from `summary.json` and `manifest.json`. Deterministic, and the header says it is not a
+        recommendation. Refuses an artifact written before C7e (no `verdict` block)."""
+        options: dict[str, Option] = {"json": True}
+        if out is not None:
+            options["out"] = absolute(out) or out
+        return await run_cli(
+            build_argv(
+                ["futures", "prop-report"], [absolute(evaluation_dir) or evaluation_dir], options
+            )
+        )
 
     # ---------------------------------------------------------------- the holdout vault tools
     #

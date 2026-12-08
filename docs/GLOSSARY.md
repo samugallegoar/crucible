@@ -16,6 +16,18 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   several candidate strategies beats a benchmark once the search over the candidates is paid for
   (`validation/reality_check.py`, ADR-0083): evidence about an edge, unlike a sequence-risk fan.
 - **structure id / parameterization id (DSL)** — `DSX-…` hashes an expression's canonical shape (operators, features, fixed literals, typed parameter placeholders and their binding pattern) and ignores parameter names and values; `DSP-…` adds each parameter's type, value and bounds; `DSC-…` (C4b) adds the compiler and operator versions and the inputs (ADR-0096).
+- **null reference (prop)** — the measured set of a zero-edge probe's pass probabilities for one
+  firm file: the null probe (ADR-0111) is evaluated for every risk fraction x seed cell of a grid
+  under the same ruleset, window, horizon, execution mode, cost assumption and participant profile
+  (`prop_null_reference.json`, C7e, ADR-0114). It is a property of the FIRM and the window, never
+  of a strategy, and it is reused by every strategy evaluated on that file.
+- **null bar** — the MAXIMUM pass probability over a null reference's cells: the best result a
+  coin-flip strategy reached at any risk size. A strategy must beat it; the maximum over ~60 cells
+  is deliberately conservative (no risk matching, no quantile).
+- **prop verdict** — the conservative reading of a prop evaluation (`crucible/prop/verdict.py`,
+  C7e, ADR-0114): `some_evidence | not_conclusive | no_edge_detected` from the product vocabulary,
+  with blockers that cap it at `not_conclusive` and flags that are only reported. Every current
+  ruleset is unverified, so every current verdict is `not_conclusive`.
 - **holdout vault** — the declared, data-layer-locked period of the futures family (C6c,
   ADR-0105): Globex trade dates from 2025-01-01 for `ES, NQ, YM, RTY, NKD`, open-ended. A read whose
   `as_of` reaches its start (`data/vault.py::vault_start_ns`, the scheduled open of the first

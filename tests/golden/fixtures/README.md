@@ -37,3 +37,5 @@ starts (conditional pass probability 2/3, 0 horizon); after it records 0 passes 
 PRP-e206ed2f83dba1c3 -> PRP-e206ed2f83dba1c3 (the id is a hash of the case's ruleset and config, not
 of its outcome). Every other case is byte-identical. Runs of a ruleset combining an EOD target with
 intraday or frequency-less pass conditions before this date were produced by buggy code.
+
+2026-12-06: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for ADR-0114 (C7e), on top of the ADR-0107 pass-condition bugfix merged in PR #45: every `summary.json` now carries the additive `verdict` block (schema version 1 -> 2), which changes its bytes, and the manifest hash moves because `summary.json` is a sealed result file. `attempts_sha256`, `stress_sha256` and `evaluation_id` are unchanged in every case relative to the fixed engine, so the verdict field adds nothing to the attempt sequence, the stress grid or the interval. Regenerated with `uv run pytest tests/golden/test_prop_evaluation_golden.py --regen-golden`.

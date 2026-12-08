@@ -1793,7 +1793,10 @@ def test_the_cli_writes_the_artifact_and_prints_the_summary(
     printed = capsys.readouterr().out
     assert "conditional_pass_probability: 0.4166666666666667" in printed
     assert "pass 5, fail 3, timeout 0, horizon 4, censored 4" in printed
-    assert "Verdict: not assessed" in printed
+    # C7e (ADR-0114): the text rendering now prints the evaluation's verdict, never a futures
+    # "not assessed" footer. Without --null-reference it is not_conclusive / null_not_assessed.
+    assert "verdict:      not_conclusive" in printed
+    assert "null_not_assessed" in printed
 
     code = main(
         [
