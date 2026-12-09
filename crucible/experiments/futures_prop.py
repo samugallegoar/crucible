@@ -2998,6 +2998,8 @@ def _verdict_inputs(
     execution_mode: ExecutionMode,
     horizon_trading_days: int,
     payout_policy: str,
+    effective_start: dt.date,
+    effective_end: dt.date,
     assumption: CostAssumption | None,
     participant_profile: ParticipantProfile | None,
     data_fingerprint: str,
@@ -3069,8 +3071,8 @@ def _verdict_inputs(
         match_keys=NullReferenceKeys(
             ruleset_id=ruleset.ruleset_id,
             ruleset_sha256=ruleset.ruleset_sha256,
-            window_start=config.window.start.isoformat(),
-            window_end=config.window.end.isoformat(),
+            window_start=effective_start.isoformat(),
+            window_end=effective_end.isoformat(),
             horizon_trading_days=horizon_trading_days,
             execution_mode=execution_mode,
             payout_policy=payout_policy,
@@ -3155,8 +3157,9 @@ def run_prop_evaluation(
     block: without a reference it is ``not_conclusive`` with the blocker ``null_not_assessed``, and
     with one the pass probability is compared against the reference's ``null_bar`` at a
     Bonferroni-adjusted confidence. A reference measured for another ruleset, horizon, execution
-    mode, cost assumption, participant profile or data is refused, and so is one whose window does
-    not contain this evaluation's. The verdict is additive: it changes no other key, but it does
+    mode, cost assumption, participant profile or data is refused, and so is one whose window is
+    not EXACTLY this evaluation's effective window (the first attempt start and the last trade date
+    the data holds). The verdict is additive: it changes no other key, but it does
     change ``summary.json`` (and the seal), which is why the schema version is 2.
 
     ``cuts``: an optional :class:`crucible.prop.cuts.PropCuts` (C7d, ADR-0113). When it is given,
@@ -3383,6 +3386,11 @@ def run_prop_evaluation(
     primary_items = [
         item for item in classifications if item.scenario.scenario_id == PRIMARY_SCENARIO_ID
     ]
+    # the window the evaluation actually runs: the first attempt start and the last trade date
+    # present in the data (a requested window may reach past the data, and no attempt can start
+    # before the series does). The null reference records these same two dates.
+    effective_start = plan.start_dates[0]
+    effective_end = plan.trade_dates[-1]
     verdict = PropVerdictDocument.model_validate(
         prop_verdict(
             _verdict_inputs(
@@ -3396,6 +3404,8 @@ def run_prop_evaluation(
                 execution_mode=execution_mode,
                 horizon_trading_days=horizon_trading_days,
                 payout_policy=payout_policy,
+                effective_start=effective_start,
+                effective_end=effective_end,
                 assumption=assumption,
                 participant_profile=participant_profile,
                 data_fingerprint=_data_fingerprint(prepared.refs),
@@ -3696,9 +3706,10 @@ def run_prop_null_reference(
     the bar is the first maximum in that order.
 
     ``null_bar`` is the maximum pass probability over every cell (``None`` cells -- no complete
-    start -- cannot be the bar). The artifact records the ruleset, the window, H, the mode, the
-    cost-assumption hash, the participant profile and the data fingerprint, which
-    ``prop_verdict`` refuses to compare against any other evaluation.
+    start -- cannot be the bar). The artifact records the ruleset, the EFFECTIVE window (the first
+    attempt start and the last trade date the data holds, which may be narrower than the cells'
+    requested window), H, the mode, the cost-assumption hash, the participant profile and the data
+    fingerprint, which ``prop_verdict`` refuses to compare against any other evaluation.
     """
     if not cells:
         msg = (
@@ -3724,6 +3735,8 @@ def run_prop_null_reference(
     ruleset = load_ruleset(Path(ruleset_path))
     records: list[NullReferenceCell] = []
     fingerprint: str | None = None
+    effective_start: str | None = None
+    effective_end: str | None = None
     scratch_root = Path(tempfile.mkdtemp(prefix="crucible-prop-null-"))
     try:
         for cell in cells:
@@ -3766,9 +3779,17 @@ def run_prop_null_reference(
                 fingerprint = _fingerprint_of(
                     (role, cast("str", entry["content_hash"])) for role, entry in datasets.items()
                 )
+            if effective_start is None:
+                # the window the cell's evaluation actually ran, not the one its config asked for
+                starts = cast("Mapping[str, object]", summary["start_dates"])
+                window = cast("Mapping[str, object]", summary["window"])
+                effective_start = cast("str", starts["first"])
+                effective_end = cast("str", window["last_trade_date"])
     finally:
         shutil.rmtree(scratch_root, ignore_errors=True)
     assert fingerprint is not None  # the loop ran at least once
+    assert effective_start is not None  # the loop ran at least once
+    assert effective_end is not None  # the loop ran at least once
     bar, best = null_bar_of(records)
     assumption = None if cost_assumption is None else load_cost_assumption(Path(cost_assumption))
     return NullReference(
@@ -3777,9 +3798,7 @@ def run_prop_null_reference(
         ruleset=NullReferenceRuleset(
             ruleset_id=ruleset.ruleset_id, version=ruleset.version, sha256=ruleset.ruleset_sha256
         ),
-        window=NullReferenceWindow(
-            start=base.window.start.isoformat(), end=base.window.end.isoformat()
-        ),
+        window=NullReferenceWindow(start=effective_start, end=effective_end),
         horizon_trading_days=horizon_trading_days,
         execution_mode=execution_mode,
         payout_policy=payout_policy,

@@ -873,7 +873,10 @@ MAXIMUM pass probability over the 60 cells: the best result a coin flip reached 
 strategy must beat the luckiest zero-edge configuration, which is deliberately conservative. The file
 records every match key (ruleset hash, window, H, mode, payout policy, cost-assumption hash,
 participant-profile hash, data fingerprint), so it can only be compared with an evaluation built
-from the same inputs; the evaluation's window may be a SUBSET of the reference's.
+from the same inputs; the evaluation's effective window (the first attempt start and the last trade
+date the data holds) must be EXACTLY the reference's. Rebuild the reference with
+`crucible futures prop-null` on that same window rather than reusing one measured on a wider one: a
+sub-window's null maximum is not provably below the wider window's maximum.
 
 Then evaluate a strategy with the reference:
 

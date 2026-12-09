@@ -16,11 +16,12 @@ match key of the evaluation it may be compared with (ruleset id and hash, the wi
 the cost assumption, the participant profile and the data fingerprint). ``check_match`` refuses
 any other evaluation, so a verdict is never computed against the wrong firm or window.
 
-Matching the window: the reference may cover a SUPERSET of the evaluation's window (the bar is a
-maximum over more starts, so it cannot be a lower bar by construction of the measurement -- a
-sub-window's own maximum cannot be assumed to be below a full-window maximum, but using the wider
-sample's maximum is the conservative direction this project takes when the simulator cannot know,
-AGENTS.md section 1.4). A disjoint window is refused.
+Matching the window is EXACT: the reference's window and the evaluation's must be the same start
+and end. A wider window is not a more conservative bar, because a sub-window's own maximum pass
+probability cannot be assumed to be below a full-window maximum (measuring more starts whose
+attempts the evaluation does not run can lower the maximum). When the simulator cannot know the
+bound, the conservative rule is the narrower claim -- the same window, AGENTS.md section 1.4.
+``check_match`` refuses any other window with both dates named.
 
 This module is pure: it defines the document, its match check and its (deterministic) file I/O. The
 cells are RUN by ``crucible.experiments.futures_prop.run_prop_null_reference``.
@@ -186,9 +187,10 @@ def _date(text: str, what: str) -> dt.date:
 def check_match(reference: NullReference, keys: NullReferenceKeys) -> None:
     """Refuse a null reference that was not measured for this evaluation (ADR-0114).
 
-    Every key must be identical, except the window: the reference's window must CONTAIN the
-    evaluation's (start <= start and end >= end). A disjoint or merely overlapping window is
-    refused, because the bar was measured on starts the evaluation does not share.
+    Every key must be identical, INCLUDING the window: the reference's start and end must equal
+    the evaluation's exactly. A wider window is refused, because a sub-window's own maximum pass
+    probability cannot be assumed to be below a full-window maximum: the bar over more starts is
+    not a conservative bound for fewer. Both windows are named in the refusal.
     """
     expected = reference.keys()
     labels = {
@@ -215,11 +217,13 @@ def check_match(reference: NullReference, keys: NullReferenceKeys) -> None:
     ref_end = _date(reference.window.end, "window end")
     start = _date(keys.window_start, "window start")
     end = _date(keys.window_end, "window end")
-    if start < ref_start or end > ref_end:
+    if start != ref_start or end != ref_end:
         msg = (
-            f"the null reference covers {ref_start}..{ref_end}, which does not contain this "
-            f"evaluation's window {start}..{end}: the bar was measured on starts this evaluation "
-            "does not share. Rebuild the reference on a window that contains this one"
+            f"the null reference was measured on {ref_start}..{ref_end}, but this evaluation runs "
+            f"on {start}..{end}: a pass probability measured over a different window is not a "
+            "bound for this one (a sub-window's maximum is not guaranteed to be below a wider "
+            "window's). Rebuild the reference with `crucible futures prop-null` on exactly this "
+            "window"
         )
         raise ConfigurationError(msg)
 

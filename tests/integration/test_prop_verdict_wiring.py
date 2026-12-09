@@ -115,6 +115,41 @@ def test_the_evaluation_carries_the_verdict_and_the_reference_marks_it_matched(
     assert written["verdict"] == verdict
 
 
+def test_the_reference_and_the_evaluation_record_the_same_effective_window(
+    tmp_path: Path, store: Path, ruleset_path: Path
+) -> None:
+    """A request wider than the data is recorded by both as the window the data allowed.
+
+    The synthetic store holds only 2024-06-03..2024-06-25; a config asking for 2024-05-01..07-31
+    runs attempts from the first data date to the last. The reference must record that same
+    effective window, or the exact match would refuse the evaluation it was built for.
+    """
+    requested: dict[str, object] = {"window.start": "2024-05-01", "window.end": "2024-07-31"}
+    reference = run_prop_null_reference(
+        [NullProbeCell(risk_fraction="0.005", seed=1, config=config(**requested))],
+        ruleset_path=ruleset_path,
+        horizon_trading_days=_HORIZON,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "artifacts",
+    )
+    path = tmp_path / "reference.json"
+    write_null_reference(path, reference)
+    result = run_prop_evaluation(
+        config(**requested),
+        ruleset_path=ruleset_path,
+        horizon_trading_days=_HORIZON,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "artifacts",
+        null_reference=path,
+    )
+    assert (reference.window.start, reference.window.end) == ("2024-06-03", "2024-06-25")
+    assert result.summary["start_dates"]["first"] == "2024-06-03"
+    assert result.summary["window"]["last_trade_date"] == "2024-06-25"
+    assert result.summary["window"]["start"] == "2024-05-01"  # the request is still recorded
+
+
 def test_an_evaluation_without_a_reference_is_null_not_assessed(
     tmp_path: Path, store: Path, ruleset_path: Path
 ) -> None:

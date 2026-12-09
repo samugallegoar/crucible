@@ -347,8 +347,10 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   stand-in and the source recorded. `run_prop_null_reference(cells, ...)` runs one full evaluation
   per (risk, seed) `NullProbeCell` in a scratch directory, discards the artifacts and returns the
   `NullReference` whose `null_bar` is the maximum cell pass probability; it refuses cells with
-  different windows or roots. The summary's verdict changes `summary.json` and its seal (hence the
-  golden re-pin) but not the evaluation id, `attempts.parquet` or `prop_stress.parquet`.
+  different requested windows or roots and records the EFFECTIVE window (the first attempt start and
+  the last trade date the data holds), which `check_match` requires an evaluation to equal exactly
+  (ADR-0114, amended 2026-12-08). The summary's verdict changes `summary.json` and its seal (hence
+  the golden re-pin) but not the evaluation id, `attempts.parquet` or `prop_stress.parquet`.
 - `futures_signals.py` — the futures signal bridge (ADR-0094, ADR-0098): `futures_targets` turns a
   `StrategySpec`, a `FuturesSignalFunction` or a compiled DSL `CompiledSignal` into the targets and
   the `on_schedule` column of `execution.futures_sim.simulate_futures`. Signal on the

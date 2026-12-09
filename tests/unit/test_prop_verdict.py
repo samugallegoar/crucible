@@ -216,10 +216,43 @@ def test_a_reference_from_another_ruleset_is_refused() -> None:
         prop_verdict(_inputs(), other)
 
 
-def test_a_reference_that_does_not_contain_the_window_is_refused() -> None:
-    reference = _reference(window=NullReferenceWindow(start="2023-01-01", end="2024-01-03"))
-    with pytest.raises(ConfigurationError, match="does not contain"):
+def test_an_identical_window_is_accepted() -> None:
+    reference = _reference(
+        window=NullReferenceWindow(start=_WINDOW[0].isoformat(), end=_WINDOW[1].isoformat())
+    )
+    check_match(reference, _keys())
+
+
+def test_a_wider_reference_is_refused_for_the_working_year() -> None:
+    reference = _reference(window=NullReferenceWindow(start="2024-01-02", end="2024-12-31"))
+    keys = _keys(window_start="2024-01-16", window_end="2024-12-31")
+    with pytest.raises(ConfigurationError, match="exactly this window") as raised:
+        check_match(reference, keys)
+    message = str(raised.value)
+    assert "2024-01-02..2024-12-31" in message
+    assert "2024-01-16..2024-12-31" in message
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param("2023-01-02", "2024-01-03", id="wider-start-same-end"),
+        pytest.param("2022-01-03", "2023-12-31", id="same-start-narrower-end"),
+        pytest.param("2024-01-02", "2024-12-31", id="later-start-and-end"),
+        pytest.param("2022-06-01", "2023-01-03", id="narrower-window"),
+        pytest.param("2022-01-04", "2024-01-03", id="later-start-same-end"),
+    ],
+)
+def test_any_non_identical_window_is_refused(start: str, end: str) -> None:
+    reference = _reference(window=NullReferenceWindow(start=start, end=end))
+    with pytest.raises(ConfigurationError, match="exactly this window") as raised:
         check_match(reference, _keys())
+    message = str(raised.value)
+    assert start in message
+    assert end in message
+    assert _WINDOW[0].isoformat() in message
+    assert _WINDOW[1].isoformat() in message
+    assert "crucible futures prop-null" in message
 
 
 def test_the_bar_is_the_maximum_over_the_cells_and_ties_keep_the_first() -> None:
