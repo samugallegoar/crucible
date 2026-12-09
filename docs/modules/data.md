@@ -57,10 +57,12 @@ Datasets, point-in-time access, calendars and quality. Detail sections follow.
   windows, unscheduled events and the cited sources with SHA-256s, versioned
   (`cme-equity-sessions-1`) and hashed (`table_summary`). The logic: `SessionCalendar` (scheduled
   segments per trade date, `verified` flag, validation that refuses contradictions),
-  `assign_bars` / `trade_date_of` (bars by their end into sessions), `session_rule_masks`
-  (`flat_by_close`, `exit_at`, `entry_window` on the trade-date clock; `on_schedule`,
-  `missing_final`, `unverified`) and `schedule_report` (observed bars vs the schedule; validates,
-  never defines). Coverage ES/NQ/YM 2010-06-07, RTY 2017-07-10, NKD 2012-11-19, to 2027-12-31.
+  `assign_bars` / `trade_date_of` (bars by their end into sessions), `trade_date_instant` (the
+  trade-date clock of entries) and `session_instant` (the first occurrence of a clock at or after
+  the session's open, resolved on its segments), `session_rule_masks` (`flat_by_close`, `exit_at`
+  resolved against the session's segments — ADR-0115 — and `entry_window` on the trade-date clock;
+  `on_schedule`, `missing_final`, `unverified`) and `schedule_report` (observed bars vs the
+  schedule; validates, never defines). Coverage ES/NQ/YM 2010-06-07, RTY 2017-07-10, NKD 2012-11-19, to 2027-12-31.
 - `providers/` — price providers behind one interface (`PriceProvider`, ADR-0063): the `tiingo` and `yfinance`
   adapters, and `fetch.py` behind `crucible data fetch`, the shared normalizer, settings (API keys),
   HTTP retry and the raw-response cache. See "Data providers" below.

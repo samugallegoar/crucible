@@ -99,12 +99,15 @@ class FuturesSessionPolicy:
 
     ``flat_by_close``: be flat by the session's close -- the exit is decided at the close of the
     session's penultimate scheduled bar and fills at the next bar's open, so it is flat from that
-    close on. ``exit_at`` (``HH:MM`` Chicago, on the trade-date clock) forces a flat from the first
-    bar ending at or after it and blocks entries after it. ``entry_window`` (``(start, end)``,
-    ``HH:MM``, inclusive, trade-date clock) restricts new positions to bars ending inside it; exits
-    and reductions are always allowed. ``allow_unverified_sessions`` admits trade dates whose
-    schedule an unsourced window touches (the times are the regime's, unconfirmed): strict by
-    default, because a wrong close would move a flat-by-close exit.
+    close on. ``exit_at`` (``HH:MM`` Chicago) forces a flat from the first bar ending at or after
+    the clock's first occurrence at or after the session's open and blocks entries after it; when
+    that instant falls in a halt or after a segment's close, the exit is decided at the penultimate
+    bar of the last segment that closes at or before it, so a position never crosses the close or
+    halt (ADR-0115). ``entry_window`` (``(start, end)``, ``HH:MM``, inclusive, trade-date clock)
+    restricts new positions to bars ending inside it; exits and reductions are always allowed.
+    ``allow_unverified_sessions`` admits trade dates whose schedule an unsourced window touches
+    (the times are the regime's, unconfirmed): strict by default, because a wrong close would move
+    a flat-by-close exit.
     """
 
     flat_by_close: bool = False

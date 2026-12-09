@@ -478,6 +478,24 @@ def trade_date_instant(calendar: SessionCalendar, session: TradeDateSession, clo
     return chicago_wall_to_utc_ns([_combine(day, wall)])[0]
 
 
+def session_instant(session: TradeDateSession, clock: str) -> int:
+    """UTC ns of the first occurrence of Chicago wall clock ``clock`` at or after the session
+    opens, resolved against the session's actual schedule (ADR-0115).
+
+    ``trade_date_instant`` maps the clock to a calendar day from the regime's evening open; on a
+    session that opens a day early (a Monday holiday's Sunday 17:00 open) that mapping lands one
+    day late, so a timed exit would hold a position across the holiday's halt. This resolver takes
+    the first calendar day on which the clock is at or after the session's open: ``11:55`` on the
+    Presidents Day session is Monday 11:55, not Tuesday 11:55. The schedule is published in
+    advance, so this reads no bar (ADR-0091)."""
+    wall = _clock(clock, "session clock")
+    opened = utc_ns_to_chicago_wall([session.open_ns])[0]
+    day = opened.date()
+    if _combine(day, wall) < opened:
+        day += dt.timedelta(days=1)
+    return chicago_wall_to_utc_ns([_combine(day, wall)])[0]
+
+
 @dataclass(frozen=True, slots=True)
 class SessionRuleMasks:
     """Per-bar session facts for the futures path. ``on_schedule``: the bar lies inside a
@@ -515,9 +533,12 @@ def session_rule_masks(
       the data, the last observed bar before it decides instead (earlier, never later). When the
       final scheduled bar is missing the exit cannot fill inside the session: the trade date is
       listed in ``missing_final`` and a strict run refuses rather than fill at another bar.
-    - ``exit_at``: flat from the first bar ending at or after the trade-date instant
-      (``trade_date_instant``) and no entry after it; on a session that closes before that instant
-      (an early close) the flat-by-close rule applies instead.
+    - ``exit_at``: flat from the first bar ending at or after the clock's first occurrence at or
+      after the session's open (``session_instant``: the session's SEGMENTS, not the trade date's
+      calendar day alone, ADR-0115) and no entry after it. When that instant falls in a halt, or
+      after a segment's close, the exit is decided at the penultimate bar of the last segment that
+      closes at or before it, so it fills inside that segment and the position never crosses the
+      close or halt. Every segment that closes before the instant is handled the same way.
     - ``entry_window``: entries only on bars ending inside ``[start, end]`` on the trade-date
       clock (``("18:00", "10:00")`` spans midnight naturally).
     Off-schedule bars are closed to entries and never force a position flat (``on_schedule``).
@@ -540,33 +561,47 @@ def session_rule_masks(
         force_flat[hit] = True
         entry_ok[hit] = False
 
+    def flat_by_segment_close(
+        rows: NDArray[np.int64], session: TradeDateSession, start: int, end: int
+    ) -> bool:
+        """Force flat by the close of the segment ``[start, end)``: the decision is taken at its
+        penultimate scheduled bar and fills at the final bar's open, inside the segment. Returns
+        whether the final scheduled bar is missing from the data."""
+        scheduled = list(range(start + step, end + 1, step))
+        if len(scheduled) < 2:
+            msg = (
+                f"{calendar.root} trade date {session.trade_date} has fewer than two scheduled "
+                "bars in a segment; a flat-by-close exit has no bar to decide on"
+            )
+            raise ConfigurationError(msg)
+        penultimate, final = scheduled[-2], scheduled[-1]
+        observed = ends[rows]
+        if not np.any(observed == penultimate):
+            earlier = rows[observed < penultimate]
+            if earlier.size:
+                force_flat[earlier[-1]] = True
+                entry_ok[earlier[-1]] = False
+        flat_from(rows, penultimate)
+        return not np.any(observed == final)
+
     for k, rows in by_session.items():
         session = placed.sessions[k]
-        scheduled = session.bar_ends(bar_seconds)
-        close_rule = flat_by_close
+        missing = False
+        if flat_by_close:
+            missing |= flat_by_segment_close(rows, session, *session.segments[-1])
         if exit_at is not None:
-            instant = trade_date_instant(calendar, session, exit_at)
-            if instant > session.close_ns - step:
-                close_rule = True
-            else:
-                flat_from(rows, instant)
-        if close_rule:
-            if len(scheduled) < 2:
-                msg = (
-                    f"{calendar.root} trade date {session.trade_date} has fewer than two scheduled "
-                    "bars; a flat-by-close exit has no bar to decide on"
-                )
-                raise ConfigurationError(msg)
-            penultimate, final = scheduled[-2], scheduled[-1]
-            observed = ends[rows]
-            if not np.any(observed == penultimate):
-                earlier = rows[observed < penultimate]
-                if earlier.size:
-                    force_flat[earlier[-1]] = True
-                    entry_ok[earlier[-1]] = False
-            flat_from(rows, penultimate)
-            if not np.any(observed == final):
-                missing_final.append(session.trade_date)
+            instant = session_instant(session, exit_at)
+            for index, (start, end) in enumerate(session.segments):
+                scheduled = list(range(start + step, end + 1, step))
+                if len(scheduled) >= 2 and instant < scheduled[-2]:
+                    if start <= instant:
+                        flat_from(rows, instant)
+                    continue
+                if start <= instant:
+                    closes_final = index == len(session.segments) - 1
+                    missing |= flat_by_segment_close(rows, session, start, end) and closes_final
+        if missing:
+            missing_final.append(session.trade_date)
         if entry_window is not None:
             start = trade_date_instant(calendar, session, entry_window[0])
             stop = trade_date_instant(calendar, session, entry_window[1])
@@ -714,6 +749,7 @@ __all__ = [
     "assign_bars",
     "coverage_span",
     "schedule_report",
+    "session_instant",
     "session_rule_masks",
     "session_trade_dates",
     "table_document",
