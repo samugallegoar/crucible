@@ -8,6 +8,28 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: a null reference's window must match the evaluation's exactly
+- **`crucible/prop/null_reference.py::check_match`** accepted a reference measured on a SUPERSET of
+  the evaluation's window. A wider window's maximum pass probability is not an upper bound for a
+  sub-window's (the module docstring already recorded that a sub-window's maximum cannot be assumed
+  below a full-window one), so the "conservative" bar could be lower than the one that would have
+  been measured on the evaluation's own starts. It now requires `start == start` and `end == end`,
+  and the refusal names both windows and says to rebuild with `crucible futures prop-null` on
+  exactly this window (ADR-0114, amended 2026-12-08). A verdict computed against a wider reference
+  is not a conservative comparison; rebuild the reference on the evaluated window.
+- **Tests:** `tests/unit/test_prop_verdict.py` (the working-year case, every non-identical window,
+  the identical window).
+
+### Fixed: a null reference records the evaluation's effective window
+- **The recorded window is the EFFECTIVE one** in both artifacts: the first attempt start and the
+  last trade date the data holds, after any data-driven narrowing of the requested window.
+  `run_prop_evaluation`'s match keys and `run_prop_null_reference`'s document now use it, so a
+  reference built on a request and an evaluation built on the same request agree even when the data
+  starts later or ends earlier than the request. `summary.json` is unchanged and no golden fixture
+  moves; existing reference files that hold a requested window must be rebuilt.
+- **Tests:** `tests/integration/test_prop_verdict_wiring.py` (a request wider than the data gives a
+  reference and an evaluation the same effective window).
+
 ### Fixed: a timed exit crossed an early close or a holiday halt
 - **`crucible/data/cme_sessions.py::session_rule_masks`** resolved `session.exit_at` on the
   trade-date clock (`trade_date_instant`), which maps an `HH:MM` clock from the regime's 17:00

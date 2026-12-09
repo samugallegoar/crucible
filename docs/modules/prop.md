@@ -122,9 +122,10 @@
   schema version, ruleset id/version/hash, window, H, execution mode, payout policy, cost-assumption
   hash, participant-profile hash, data fingerprint, the risk grid, the seeds, every cell's pass
   probability, `null_bar` and the cell that reached it), `NullReferenceKeys`/`check_match` (refuses
-  another firm, horizon, mode, cost, profile or data; the window must contain the evaluation's),
-  `null_bar_of` (the maximum, ties to the first cell), `bracket_ticks`/`usd_amount` (the risk-cell
-  conversion, shared with the null probe's config builder), and the deterministic JSON I/O.
+  another firm, horizon, mode, cost, profile or data; the window must equal the evaluation's
+  effective window exactly), `null_bar_of` (the maximum, ties to the first cell),
+  `bracket_ticks`/`usd_amount` (the risk-cell conversion, shared with the null probe's config
+  builder), and the deterministic JSON I/O.
 - **`verdict.py`** (C7e, ADR-0114): `prop_verdict(inputs, reference) -> PropVerdict`, a pure
   function. It imports `core.types` (`Flag`, `VERDICT_LEVELS`), `core.stats.percentile_interval`,
   `core.invariants.VerdictMonotonicity` (I17) and `prop.null_reference`; it never imports `product`
@@ -528,8 +529,11 @@ coin flip reached at any risk size. It is deliberately conservative: no risk mat
 The artifact (`prop_null_reference.json`) records every match key -- ruleset id and content hash,
 window, H, execution mode, payout policy, cost-assumption hash, participant-profile hash and a data
 fingerprint (SHA-256 over the evaluation's sorted `role: content_hash` pairs) -- and
-`check_match` refuses any other evaluation. The window may be a superset of the evaluated one; a
-disjoint window is refused. The reference costs about 60 evaluations (~70 s each on one machine)
+`check_match` refuses any other evaluation. The window must match the evaluation's effective window
+EXACTLY -- the first attempt start and the last trade date the data holds, not the requested window
+when the data is narrower. A wider or narrower window is refused: a sub-window's own null maximum
+is not provably below a full-window maximum, so the wider bar is not a conservative bound (ADR-0114,
+amended 2026-12-08). The reference costs about 60 evaluations (~70 s each on one machine)
 per firm file and window, and is reused by every strategy on it.
 
 `crucible.prop.verdict.prop_verdict(inputs, reference)` is the pure judgement:

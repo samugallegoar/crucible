@@ -138,3 +138,26 @@ and a wording that never says a strategy works. It must be REUSED, not re-invent
 - Revisit when the owner confirms a ruleset (a `some_evidence` becomes reachable), when C6's
   effective-trial estimate is available for a prop family, and if the window superset rule turns
   out to matter in practice.
+
+## Amendment (2026-12-08): the window must match exactly
+
+Decision 4's SUPERSET rule is withdrawn, and the "Make the window an exact match" alternative is
+now the decision. Decision 4 itself recorded the reason: "a sub-window's own maximum is not
+guaranteed below a full-window maximum". A maximum over extra starts is therefore not an upper
+bound for a subset of them, so accepting a wider reference does not buy a more conservative bar. The
+prime directive is to assume the worse outcome when the simulator cannot know (AGENTS.md section
+1.4); the wider window is the convenient assumption, not the conservative one.
+
+`check_match` now requires `start == start` and `end == end`. The `ConfigurationError` names both
+windows and says how to fix it: rebuild the reference with `crucible futures prop-null` on exactly
+this window. The window either side records is the EFFECTIVE one: the first attempt start and the
+last trade date the data holds, after any data-driven narrowing of the requested window (the series
+may begin after the request or end before it, and a date without an on-schedule first bar cannot
+start an attempt). `run_prop_evaluation` and `run_prop_null_reference` therefore record the same two
+dates for the same request, and a reference is accepted only by the evaluation it was measured on.
+
+The price is one reference per exact window instead of one per firm file reused across sub-windows;
+the ~60 evaluations are the cost of a bar that is actually conservative. The reference file's
+`schema_version` does not change because the keys and meaning are unchanged, but a file built
+before this amendment may hold a requested window; rebuild it rather than reuse it. `summary.json`
+is unchanged (the match keys are not part of it) and no golden fixture moves.

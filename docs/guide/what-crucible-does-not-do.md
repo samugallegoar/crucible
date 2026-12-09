@@ -80,9 +80,9 @@ risks remain, and they are documented, not solved:
 - A prop evaluation does carry a verdict (C7e, ADR-0114), and it is conservative: every current
   ruleset is unverified, so no evaluation can reach `some_evidence`; without a measured null
   reference the level is `not_conclusive` with `null_not_assessed`; the null bar is a point maximum
-  over a risk-by-seed grid and is not an interval; and a reference measured on a superset window is
-  accepted for a sub-window even though a sub-window's own null maximum is not provably lower. The
-  verdict says what the evidence supports, never that a strategy will get through.
+  over a risk-by-seed grid and is not an interval; and the window is matched exactly, because a
+  wider window's maximum is not provably above a sub-window's. The verdict says what the evidence
+  supports, never that a strategy will get through.
 - No fundamentals, news, filings or alternative data.
 - Survivorship: a ticker you ask for today exists today. A test of a rule on today's index
   constituents over the past is flattered by the companies that were dropped; Crucible does not

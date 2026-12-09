@@ -18,7 +18,8 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
 - **structure id / parameterization id (DSL)** — `DSX-…` hashes an expression's canonical shape (operators, features, fixed literals, typed parameter placeholders and their binding pattern) and ignores parameter names and values; `DSP-…` adds each parameter's type, value and bounds; `DSC-…` (C4b) adds the compiler and operator versions and the inputs (ADR-0096).
 - **null reference (prop)** — the measured set of a zero-edge probe's pass probabilities for one
   firm file: the null probe (ADR-0111) is evaluated for every risk fraction x seed cell of a grid
-  under the same ruleset, window, horizon, execution mode, cost assumption and participant profile
+  under the same ruleset and EXACTLY the same effective window (the first attempt start and the last
+  trade date the data holds), horizon, execution mode, cost assumption and participant profile
   (`prop_null_reference.json`, C7e, ADR-0114). It is a property of the FIRM and the window, never
   of a strategy, and it is reused by every strategy evaluated on that file.
 - **null bar** — the MAXIMUM pass probability over a null reference's cells: the best result a

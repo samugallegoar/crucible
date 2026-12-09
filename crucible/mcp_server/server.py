@@ -701,9 +701,9 @@ def build_server() -> MCPServer:
         `crucible_futures_prop_null`: the summary's `verdict` then compares the pass probability
         with the measured null bar at a Bonferroni-adjusted confidence. A reference measured for
         another ruleset, horizon, mode, cost assumption, participant profile or data is refused,
-        and so is one whose window does not contain this run's. The verdict is always present:
-        without a reference it is `not_conclusive` with `null_not_assessed`. Not a submission: no
-        trial is recorded; the verdict never says a strategy works."""
+        and so is one whose window is not exactly this run's effective window. The verdict is always
+        present: without a reference it is `not_conclusive` with `null_not_assessed`. Not a
+        submission: no trial is recorded; the verdict never says a strategy works."""
         options: dict[str, Option] = {
             "config": absolute(config),
             "ruleset": absolute(ruleset) or ruleset,
