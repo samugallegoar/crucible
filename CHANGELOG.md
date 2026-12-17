@@ -8,6 +8,36 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Faster prop evaluations with byte-identical results (ADR-0116)
+- **Shared per-run preparation and a bar-skipping fast path.** `crucible/prop/attempt.py` prepares
+  the run's tick-converted bars, schedule placement/close, validated targets, contract switches
+  and whole-series spread/slippage tables once per process (`_AttemptInputs`, reused by
+  `_CellRunner` in each worker); each phase slices those arrays instead of re-running `_window`
+  and re-converting the Polars frames. `simulate_attempt` uses
+  `crucible.execution.futures_sim._simulate_futures_fast`, which stops once the overlay closes,
+  allocates no per-bar output arrays/frames for the prop path, skips flat no-op bars through
+  `PropAccountOverlay.nothing_can_happen` and jumps between candidate bars (decision changes,
+  rule-day changes, session closes, segment boundaries, rolls and forced-flat clocks). No result,
+  config field, default, artifact schema or golden fixture changed. A private
+  `crucible.prop.attempt._reference_path()` switch forces the original path and is carried into
+  spawn pool workers through the initializer's arguments, so reference runs with `max_workers >= 2`
+  also run the reference path.
+- **Pool fixed cost cut.** The spawn pool now sends only the columns the prop attempt reads
+  (bars/targets/rolls/raw) and writes the pickled pool inputs once to a private temp file that
+  each worker initializer reads (cleaned in `finally`), instead of serialising ~73 MB per worker
+  through `initargs`. `_cost_tables` looks up each unique Chicago minute once.
+- **Profile and timing (ES 2024, H = 20, Topstep 50K, risk 0.005, seed 1, `upper_bound_v1`,
+  manual).** One null-probe evaluation: 189.09 s -> 29.00 s in-process (6.5x) and 78.15 s ->
+  17.78 s at 4 workers (4.4x). One `es_sma_cross` evaluation (2024-01-16..12-31): 104.02 s ->
+  13.86 s in-process (7.5x) and 44.51 s -> 12.49 s at 4 workers (3.6x).
+- **Identity proof.** 28 baseline evaluations (four rulesets x three risks x two seeds, both
+  `es_sma_cross` rulesets, a `--cuts` evaluation and a C7e verdict/`prop-report` evaluation; 116
+  files) hash byte-identically after the change; `max_workers=1` and `4` agree; the golden prop
+  evaluation test is unchanged and green; `tests/property/test_prop_fast_path_identity.py` compares
+  fast and reference `AttemptResult`s over random synthetic bars/targets/rulesets;
+  `tests/unit/test_prop_skip_bar.py` pins the predicate's rule-day, early-close/halt, working-order,
+  locked-target and timed-exit cases.
+
 ### Fixed: a null reference's window must match the evaluation's exactly
 - **`crucible/prop/null_reference.py::check_match`** accepted a reference measured on a SUPERSET of
   the evaluation's window. A wider window's maximum pass probability is not an upper bound for a

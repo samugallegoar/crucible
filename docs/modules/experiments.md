@@ -338,6 +338,13 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   every worker count (`None` auto-sizes once there are >= 64 attempts; `1` is in-process;
   `N >= 2` always spawns `N`). The same pool replays non-parameter stress cells; a parameter cell
   re-prepares the signal and stays sequential.
+  **Fast path (ADR-0116):** each worker builds the shared read-only attempt inputs once (tick
+  arrays, schedule placement, validated targets, cost tables) and reuses them for every attempt
+  and phase; `simulate_attempt` runs the shared-context fast path with the bar-skipping no-op
+  predicate and stops as soon as an attempt closes. The pool payload carries only the bar/target/
+  roll/raw columns the attempt reads, written once to a private temp file and read by each
+  worker's initializer (instead of 73 MB per worker through initargs); the file is removed in a
+  `finally`. No config field, default or artifact schema changed.
   **C7e verdict and null reference (ADR-0114):** `run_prop_evaluation(..., null_reference=PATH)`
   attaches `summary["verdict"]` (the pure `crucible.prop.verdict.prop_verdict`), always present:
   without a reference it is `not_conclusive` with `null_not_assessed`, and the schema version is 2.

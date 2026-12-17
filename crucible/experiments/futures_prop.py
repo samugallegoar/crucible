@@ -63,6 +63,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import pickle
 import shutil
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -117,7 +118,15 @@ from crucible.experiments.futures_stats import (
     circular_block_bootstrap,
     percentile_interval,
 )
-from crucible.prop.attempt import AttemptResult, practical_eligibility, simulate_attempt
+from crucible.prop.attempt import (
+    AttemptResult,
+    _AttemptInputs,
+    _build_attempt_inputs,
+    _fast_path_enabled,
+    _set_fast_path,
+    practical_eligibility,
+    simulate_attempt,
+)
 from crucible.prop.costs import (
     UPPER_BOUND_COMPARABILITY_NOTE,
     UPPER_BOUND_COST_LABEL,
@@ -186,6 +195,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from crucible.data.cme_sessions import SessionCalendar
+    from crucible.data.futures_specs import FuturesContractSpec
     from crucible.experiments.futures_signals import DatasetRef
     from crucible.prop.rules_schema import ExecutionMode
 
@@ -2054,7 +2064,10 @@ class _CellRunner:
 
     scenario: RulesetScenario
     plan: _EvaluationPlan
-    prepared_now: _Prepared
+    spec: FuturesContractSpec
+    targets: pl.DataFrame
+    rolls: pl.DataFrame
+    raw: pl.DataFrame | None
     bars_now: pl.DataFrame
     calendar: SessionCalendar
     costs: CostSchedule
@@ -2066,20 +2079,21 @@ class _CellRunner:
     fee_source: ComponentFeeSource | None
     cost_assumption: CostAssumption | None
     profile: ParticipantProfile | None
+    context: _AttemptInputs | None = None
 
     def attempt(self, start: dt.date, cell: StressCell | None) -> AttemptResult:
         """One attempt from ``start``, under ``cell``'s assumptions or the baseline's."""
         return simulate_attempt(
             bars=self.bars_now,
-            targets=self.prepared_now.targets,
-            rolls=self.prepared_now.rolls,
-            spec=self.prepared_now.spec,
+            targets=self.targets,
+            rolls=self.rolls,
+            spec=self.spec,
             costs=self.costs,
             ruleset=self.scenario.ruleset,
             start_trade_date=start,
             max_horizon_days=self.plan.calendar_days[start],
             calendar=self.calendar,
-            raw=self.prepared_now.raw,
+            raw=self.raw,
             policy=self.policy,
             payout_policy=self.payout_policy,
             execution_mode=self.execution_mode,
@@ -2093,6 +2107,7 @@ class _CellRunner:
             fixed_fee_multiplier=Decimal(1) if cell is None else cell.fixed_fee_multiplier,
             adverse_slippage_ticks=0 if cell is None else cell.slippage_ticks,
             execution_delay_bars=0 if cell is None else cell.execution_delay_bars,
+            _context=self.context,
         )
 
     def __call__(self, cell: StressCell) -> tuple[CellObservation, ...]:
@@ -2122,16 +2137,49 @@ _PARALLEL_MIN_ATTEMPTS = 64
 """Fewer attempts than this run in-process: a spawn pool costs more than it saves (ADR-0112)."""
 
 
+_PROP_BAR_COLUMNS = ("event_time", "open", "high", "low", "close", "contract")
+_PROP_TARGET_COLUMNS = ("event_time", "target")
+_PROP_ROLL_COLUMNS = (
+    "event_time",
+    "from_contract",
+    "to_contract",
+    "reason",
+    "reference_time",
+    "from_price",
+    "to_price",
+)
+_PROP_RAW_COLUMNS = ("symbol", "event_time", "open", "high", "low", "close")
+"""The columns the prop attempt path reads (ADR-0116): the pool carries nothing else."""
+
+
+def _runner_frames(
+    prepared: _Prepared,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The slim bars/targets/rolls/raw frames the attempt path needs, in prepared order."""
+    bars = prepared.bars.execution.select(
+        [pl.col(column) for column in _PROP_BAR_COLUMNS]
+    ).with_columns(prepared.bars.on_schedule)
+    targets = prepared.targets.select([pl.col(column) for column in _PROP_TARGET_COLUMNS])
+    rolls = prepared.rolls.select([pl.col(column) for column in _PROP_ROLL_COLUMNS])
+    raw = prepared.raw.select([pl.col(column) for column in _PROP_RAW_COLUMNS])
+    return bars, targets, rolls, raw
+
+
 @dataclass(frozen=True, slots=True)
 class _AttemptPoolInputs:
-    """Everything a worker process needs to simulate attempts, pickled once per worker.
+    """Everything a worker process needs to simulate attempts, written once per pool.
 
     ``fee_source`` is the one per-attempt input that is not picklable (a ``StoreComponentFees``
     wraps the store's DuckDB connection), so a worker re-derives it from ``store_root`` when
     ``needs_fees`` is set; every other input is a pure function of the run and pickles.
     """
 
-    prepared: _Prepared
+    bars: pl.DataFrame
+    targets: pl.DataFrame
+    rolls: pl.DataFrame
+    raw: pl.DataFrame
+    calendar: SessionCalendar
+    spec: FuturesContractSpec
     scenarios: tuple[RulesetScenario, ...]
     plan: _EvaluationPlan
     costs: CostSchedule
@@ -2159,13 +2207,30 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
         fee_source = store_component_fees(
             ParquetDataStore(inputs.store_root), dataset=inputs.exchange_fees_dataset
         )
+    context = (
+        _build_attempt_inputs(
+            bars=inputs.bars,
+            targets=inputs.targets,
+            rolls=inputs.rolls,
+            raw=inputs.raw,
+            calendar=inputs.calendar,
+            spec=inputs.spec,
+            costs=inputs.costs,
+            policy=inputs.policy,
+        )
+        if _fast_path_enabled()
+        else None
+    )
     _ATTEMPT_WORKER_RUNNERS = tuple(
         _CellRunner(
             scenario=scenario,
             plan=inputs.plan,
-            prepared_now=inputs.prepared,
-            bars_now=inputs.prepared.bars.execution.with_columns(inputs.prepared.bars.on_schedule),
-            calendar=inputs.prepared.calendar,
+            spec=inputs.spec,
+            targets=inputs.targets,
+            rolls=inputs.rolls,
+            raw=inputs.raw,
+            bars_now=inputs.bars,
+            calendar=inputs.calendar,
             costs=inputs.costs,
             policy=inputs.policy,
             payout_policy=inputs.payout_policy,
@@ -2175,9 +2240,24 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
             fee_source=fee_source,
             cost_assumption=inputs.cost_assumption,
             profile=inputs.profile,
+            context=context,
         )
         for scenario in inputs.scenarios
     )
+
+
+def _init_attempt_worker_from_file(path: str, fast_path: bool) -> None:
+    """Worker initializer for the pool: read the one pickled input file (ADR-0116).
+
+    Passing a 50+ MB payload through spawn's initargs serialises it once per worker over the
+    process pipe; writing it once to a private temp file and reading it in each worker cuts that
+    fixed cost without changing a byte of any result. ``fast_path`` carries the parent's internal
+    reference-path switch into the worker so ``_reference_path()`` works with a spawn pool too.
+    """
+    _set_fast_path(fast_path)
+    with open(path, "rb") as handle:
+        inputs = pickle.load(handle)
+    _init_attempt_worker(inputs)
 
 
 def _attempt_worker(task: tuple[int, dt.date, StressCell | None]) -> AttemptResult:
@@ -2216,13 +2296,20 @@ def _simulate_attempts(
     if workers is None:
         return [runners[i].attempt(start, cell) for i, start, cell in tasks]
     assert inputs is not None
-    with ProcessPoolExecutor(
-        max_workers=workers,
-        initializer=_init_attempt_worker,
-        initargs=(inputs,),
-        mp_context=multiprocessing.get_context("spawn"),
-    ) as pool:
-        return list(pool.map(_attempt_worker, list(tasks)))
+    scratch = Path(tempfile.mkdtemp(prefix="crucible-prop-pool-"))
+    try:
+        payload = scratch / "inputs.pkl"
+        with payload.open("wb") as handle:
+            pickle.dump(inputs, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            initializer=_init_attempt_worker_from_file,
+            initargs=(str(payload), _fast_path_enabled()),
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as pool:
+            return list(pool.map(_attempt_worker, list(tasks)))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def _cell_observations(
@@ -3253,13 +3340,42 @@ def run_prop_evaluation(
     cost_schedule = config.cost_schedule()
     execution_policy_now = config.execution_policy()
 
+    contexts: dict[int, _AttemptInputs] = {}
+    frames_cache: dict[int, tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]] = {}
+
+    def runner_frames(
+        prepared_now: _Prepared,
+    ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+        cached = frames_cache.get(id(prepared_now))
+        if cached is None:
+            cached = _runner_frames(prepared_now)
+            frames_cache[id(prepared_now)] = cached
+        return cached
+
     def make_runner(scenario: RulesetScenario, prepared_now: _Prepared) -> _CellRunner:
         """The attempt-sequence runner for one scenario over one prepared run."""
+        bars_now, targets_now, rolls_now, raw_now = runner_frames(prepared_now)
+        context = contexts.get(id(prepared_now))
+        if context is None:
+            context = _build_attempt_inputs(
+                bars=bars_now,
+                targets=targets_now,
+                rolls=rolls_now,
+                raw=raw_now,
+                calendar=prepared_now.calendar,
+                spec=prepared_now.spec,
+                costs=cost_schedule,
+                policy=execution_policy_now,
+            )
+            contexts[id(prepared_now)] = context
         return _CellRunner(
             scenario=scenario,
             plan=plan,
-            prepared_now=prepared_now,
-            bars_now=prepared_now.bars.execution.with_columns(prepared_now.bars.on_schedule),
+            spec=prepared_now.spec,
+            targets=targets_now,
+            rolls=rolls_now,
+            raw=raw_now,
+            bars_now=bars_now,
             calendar=calendar,
             costs=cost_schedule,
             policy=execution_policy_now,
@@ -3270,12 +3386,19 @@ def run_prop_evaluation(
             fee_source=fee_source,
             cost_assumption=assumption,
             profile=participant_profile,
+            context=context,
         )
 
     classifications: list[_Classified] = []
     runners = [make_runner(scenario, prepared) for scenario in chosen]
+    bars_now, targets_now, rolls_now, raw_now = runner_frames(prepared)
     pool_inputs = _AttemptPoolInputs(
-        prepared=prepared,
+        bars=bars_now,
+        targets=targets_now,
+        rolls=rolls_now,
+        raw=raw_now,
+        calendar=prepared.calendar,
+        spec=prepared.spec,
         scenarios=tuple(chosen),
         plan=plan,
         costs=cost_schedule,

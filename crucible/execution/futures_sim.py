@@ -33,7 +33,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import numpy as np
 import polars as pl
@@ -481,28 +481,21 @@ def _on_schedule(bars: pl.DataFrame) -> NDArray[np.bool_]:
     return column.to_numpy().astype(np.bool_)
 
 
-def _prepare(
-    bars: pl.DataFrame,
+def _populate_rolls(
+    frame: _Frame,
     rolls: pl.DataFrame,
     raw: pl.DataFrame | None,
     tick: float,
     policy: ExecutionPolicy,
-) -> _Frame:
-    """The execution frame: integer-tick OHLC of the contract actually held at each bar, whether
-    that contract could execute in the bar (it traded and the bar is on schedule), the held
-    contract, and every roll with its execution."""
+    *,
+    switches: Sequence[int] | None = None,
+) -> None:
+    """Attach the rolls of ``frame``: every contract switch in its series, looked up in the rolls
+    table, priced causally (or at reference prices when allowed) against the raw bars."""
     bar_ns = policy.bar_seconds * NS_PER_S
-    frame = _Frame(
-        times=bars["event_time"].to_numpy().astype(np.int64),
-        open=_ticks(bars["open"].to_numpy().astype(np.float64), tick, "bars.open"),
-        high=_ticks(bars["high"].to_numpy().astype(np.float64), tick, "bars.high"),
-        low=_ticks(bars["low"].to_numpy().astype(np.float64), tick, "bars.low"),
-        close=_ticks(bars["close"].to_numpy().astype(np.float64), tick, "bars.close"),
-        trades=_on_schedule(bars),
-        held=bars["contract"].to_list(),
-    )
-    series = list(frame.held)
-    switches = [i for i in range(1, len(series)) if series[i] != series[i - 1]]
+    series = frame.held
+    if switches is None:
+        switches = [i for i in range(1, len(series)) if series[i] != series[i - 1]]
     table = {(r["from_contract"], r["to_contract"]): r for r in rolls.iter_rows(named=True)}
     needed = sorted({c for i in switches for c in (series[i - 1], series[i])})
     raw_needed = (
@@ -565,6 +558,68 @@ def _prepare(
             roll.executed_time = roll.reference_time
             roll.old_ticks, roll.new_ticks = roll.from_ticks, roll.to_ticks
         frame.rolls.append(roll)
+
+
+def _prepare(
+    bars: pl.DataFrame,
+    rolls: pl.DataFrame,
+    raw: pl.DataFrame | None,
+    tick: float,
+    policy: ExecutionPolicy,
+) -> _Frame:
+    """The execution frame: integer-tick OHLC of the contract actually held at each bar, whether
+    that contract could execute in the bar (it traded and the bar is on schedule), the held
+    contract, and every roll with its execution."""
+    frame = _Frame(
+        times=bars["event_time"].to_numpy().astype(np.int64),
+        open=_ticks(bars["open"].to_numpy().astype(np.float64), tick, "bars.open"),
+        high=_ticks(bars["high"].to_numpy().astype(np.float64), tick, "bars.high"),
+        low=_ticks(bars["low"].to_numpy().astype(np.float64), tick, "bars.low"),
+        close=_ticks(bars["close"].to_numpy().astype(np.float64), tick, "bars.close"),
+        trades=_on_schedule(bars),
+        held=bars["contract"].to_list(),
+    )
+    _populate_rolls(frame, rolls, raw, tick, policy)
+    return frame
+
+
+def _frame_from_slices(
+    *,
+    times: NDArray[np.int64],
+    open_ticks: NDArray[np.int64],
+    high_ticks: NDArray[np.int64],
+    low_ticks: NDArray[np.int64],
+    close_ticks: NDArray[np.int64],
+    trades: NDArray[np.bool_],
+    held: list[str],
+    rolls: pl.DataFrame,
+    raw: pl.DataFrame | None,
+    tick: float,
+    policy: ExecutionPolicy,
+    switches: Sequence[int],
+) -> _Frame:
+    """One phase's execution frame from the already-tick-converted shared arrays (ADR-0116).
+
+    When the slice holds a roll, the price/schedule arrays are copied first because
+    ``_hold_old_contract`` rewrites the bars before the roll execution; without a roll the arrays
+    are read-only views of the shared run.
+    """
+    if switches:
+        open_ticks = np.array(open_ticks, copy=True)
+        high_ticks = np.array(high_ticks, copy=True)
+        low_ticks = np.array(low_ticks, copy=True)
+        close_ticks = np.array(close_ticks, copy=True)
+        trades = np.array(trades, copy=True)
+    frame = _Frame(
+        times=times,
+        open=open_ticks,
+        high=high_ticks,
+        low=low_ticks,
+        close=close_ticks,
+        trades=trades,
+        held=held,
+    )
+    _populate_rolls(frame, rolls, raw, tick, policy, switches=switches)
     return frame
 
 
@@ -718,17 +773,21 @@ def _cost_tables(
     cache: dict[int, tuple[int, int]] = {}
 
     def per_bar(minutes: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-        spread = np.empty(len(minutes), dtype=np.int64)
-        slip = np.empty(len(minutes), dtype=np.int64)
-        for i, minute in enumerate(minutes.tolist()):
+        if minutes.size == 0:
+            empty = np.empty(0, dtype=np.int64)
+            return empty, empty.copy()
+        unique, inverse = np.unique(minutes, return_inverse=True)
+        spread = np.empty(len(unique), dtype=np.int64)
+        slip = np.empty(len(unique), dtype=np.int64)
+        for j, minute in enumerate(unique.tolist()):
             if minute not in cache:
                 s, p = costs.ticks_at(minute)
                 cache[minute] = (
                     _micro(s / 2 * tick_value, "half spread per contract"),
                     _micro(p * tick_value, "slippage per contract"),
                 )
-            spread[i], slip[i] = cache[minute]
-        return spread, slip
+            spread[j], slip[j] = cache[minute]
+        return spread[inverse], slip[inverse]
 
     spread_open, slip_open = per_bar(_chicago_minutes(times - bar_ns))
     spread_close, slip_close = per_bar(_chicago_minutes(times))
@@ -769,10 +828,12 @@ class _Run:
         initial_blocked_target: int | None = None,
         extra_slippage_ticks: int = 0,
         signal_delay_bars: int = 0,
+        lightweight: bool = False,
     ) -> None:
         n = len(frame.times)
         self.frame, self.table, self.policy = frame, table, policy
         self.tick_micro, self.bar_ns = tick_micro, bar_ns
+        self.lightweight = lightweight
         self.state = _State(book=_Book(), blocked=initial_blocked_target)
         self.capital = capital
         self.balance = capital
@@ -806,12 +867,21 @@ class _Run:
                 f"worse than its trigger, got {liquidation_extra_slippage_ticks}"
             )
             raise ConfigurationError(msg)
-        self.position = np.zeros(n, dtype=np.int64)
-        self.realized = np.zeros(n, dtype=np.int64)
-        self.unrealized = np.zeros(n, dtype=np.int64)
-        self.fees = np.zeros(n, dtype=np.int64)
-        self.spread = np.zeros(n, dtype=np.int64)
-        self.slippage = np.zeros(n, dtype=np.int64)
+        if lightweight:
+            empty = np.zeros(0, dtype=np.int64)
+            self.position = empty
+            self.realized = empty
+            self.unrealized = empty
+            self.fees = empty
+            self.spread = empty
+            self.slippage = empty
+        else:
+            self.position = np.zeros(n, dtype=np.int64)
+            self.realized = np.zeros(n, dtype=np.int64)
+            self.unrealized = np.zeros(n, dtype=np.int64)
+            self.fees = np.zeros(n, dtype=np.int64)
+            self.spread = np.zeros(n, dtype=np.int64)
+            self.slippage = np.zeros(n, dtype=np.int64)
         self.fills: list[_Fill] = []
 
     def levels(self, price: int, side: int) -> tuple[int | None, int | None]:
@@ -932,10 +1002,11 @@ class _Run:
             spread = slip = 0
         else:
             slip += extra_slippage_ticks * self.tick_micro
-        self.realized[i] += gained
-        self.fees[i] += fees
-        self.spread[i] += spread
-        self.slippage[i] += slip
+        if not self.lightweight:
+            self.realized[i] += gained
+            self.fees[i] += fees
+            self.spread[i] += spread
+            self.slippage[i] += slip
         self.balance += gained - (fees + spread + slip)
         close_time = int(self.frame.times[i])
         stamp = (
@@ -1078,8 +1149,11 @@ class _Run:
             st.pending = None
         self.brackets(i)
         self.decide(i, decided)
-        self.position[i] = st.book.position
-        self.unrealized[i] = st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+        if not self.lightweight:
+            self.position[i] = st.book.position
+            self.unrealized[i] = (
+                st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+            )
 
     # ------------------------------------------------------------------ account overlay
 
@@ -1136,8 +1210,11 @@ class _Run:
         open) liquidates AT THIS CLOSE, with the close cost tables: the account may not carry the
         position into the next bar (ADR-0106, F3)."""
         st = self.state
-        self.position[i] = st.book.position
-        self.unrealized[i] = st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+        if not self.lightweight:
+            self.position[i] = st.book.position
+            self.unrealized[i] = (
+                st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+            )
         if self.account is None:
             return
         action = self.account.end_bar(i, self.marks(i))
@@ -1145,8 +1222,11 @@ class _Run:
             return
         kind = "phase_flatten" if action.kind == "phase_flatten" else "liquidation"
         self.apply_action(i, action, kind, at_close=True)
-        self.position[i] = st.book.position
-        self.unrealized[i] = st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+        if not self.lightweight:
+            self.position[i] = st.book.position
+            self.unrealized[i] = (
+                st.book.unrealized_ticks(int(self.frame.close[i])) * self.tick_micro
+            )
 
     def account_bar(self, i: int, decided: int, roll: _Roll | None) -> None:
         """One bar with an account overlay, in ADR-0106 section 3's order: rule-day transition
@@ -1449,6 +1529,139 @@ def simulate_futures(
         strict_execution=strict,
         extra_slippage_clipped=run.extra_slippage_clipped,
     )
+
+
+class _SkippableOverlay(Protocol):
+    """The optional no-op predicate a prop account overlay provides (ADR-0116)."""
+
+    def nothing_can_happen(
+        self,
+        i: int,
+        open_time_ns: int,
+        close_time_ns: int,
+        *,
+        rule_day: int,
+        segment_boundary: bool,
+        position: int,
+        has_pending_order: bool,
+        blocked: int | None,
+        decided: int,
+        has_roll: bool,
+    ) -> bool: ...
+
+
+def _simulate_futures_fast(
+    *,
+    frame: _Frame,
+    decided: NDArray[np.int64],
+    table: _Costs,
+    policy: ExecutionPolicy,
+    spec: FuturesContractSpec,
+    initial_capital: Decimal,
+    account: AccountOverlay,
+    liquidation_extra_slippage_ticks: int = 0,
+    initial_blocked_target: int | None = None,
+    extra_slippage_ticks: int = 0,
+    signal_delay_bars: int = 0,
+    rule_days: NDArray[np.int64] | None = None,
+    segment_boundary: NDArray[np.bool_] | None = None,
+    skip_candidates: NDArray[np.bool_] | None = None,
+) -> tuple[tuple[str, ...], int]:
+    """The prop-evaluation execution loop (ADR-0116): no bar output frame and no per-bar money
+    arrays (the prop attempt reads only the fills' kinds and the clipped-slippage count), the
+    ``nothing_can_happen`` predicate skips no-op flat bars, and the loop stops as soon as the
+    overlay closes (nothing after a terminal event can change the attempt's result).
+
+    The overlay hooks, the account-bar order and every arithmetic operation are the ones of
+    :func:`simulate_futures`; any overlay without ``nothing_can_happen`` simply never skips.
+    """
+    bar_ns = policy.bar_seconds * NS_PER_S
+    run = _Run(
+        frame,
+        table,
+        policy,
+        _micro(spec.tick_value, "tick value"),
+        bar_ns,
+        capital=_micro(initial_capital, "initial_capital"),
+        account=account,
+        liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
+        initial_blocked_target=initial_blocked_target,
+        extra_slippage_ticks=extra_slippage_ticks,
+        signal_delay_bars=signal_delay_bars,
+        lightweight=True,
+    )
+    rolls_at = {r.index: r for r in frame.rolls}
+    skip_test = (
+        cast("_SkippableOverlay", account)
+        if getattr(account, "nothing_can_happen", None) is not None
+        else None
+    )
+    state = run.state
+    n = len(frame.times)
+    i = 0
+    while i < n:
+        decided_i = int(decided[i])
+        roll = rolls_at.get(i)
+        can_jump = (
+            skip_test is not None
+            and skip_candidates is not None
+            and not skip_candidates[i]
+            and roll is None
+            and not state.book.lots
+            and state.pending is None
+        )
+        if can_jump:
+            assert rule_days is not None
+            assert skip_test is not None
+            assert skip_candidates is not None
+            if skip_test.nothing_can_happen(
+                i,
+                int(frame.times[i]) - bar_ns,
+                int(frame.times[i]),
+                rule_day=int(rule_days[i]),
+                segment_boundary=(
+                    bool(segment_boundary[i]) if segment_boundary is not None else False
+                ),
+                position=0,
+                has_pending_order=False,
+                blocked=state.blocked,
+                decided=decided_i,
+                has_roll=False,
+            ):
+                rest = np.flatnonzero(skip_candidates[i + 1 :])
+                i = n if rest.size == 0 else i + 1 + int(rest[0])
+                continue
+        elif (
+            skip_test is not None
+            and skip_candidates is None
+            and rule_days is not None
+            and roll is None
+            and not state.book.lots
+            and state.pending is None
+            and skip_test.nothing_can_happen(
+                i,
+                int(frame.times[i]) - bar_ns,
+                int(frame.times[i]),
+                rule_day=int(rule_days[i]),
+                segment_boundary=(
+                    bool(segment_boundary[i]) if segment_boundary is not None else False
+                ),
+                position=0,
+                has_pending_order=False,
+                blocked=state.blocked,
+                decided=decided_i,
+                has_roll=False,
+            )
+        ):
+            i += 1
+            continue
+        run.account_bar(i, decided_i, roll)
+        if account.closed:
+            break
+        i += 1
+    if not account.closed and n:
+        account.finish(run.marks(n - 1))
+    return tuple(fill.kind for fill in run.fills), run.extra_slippage_clipped
 
 
 # ---------------------------------------------------------------------------------------------
