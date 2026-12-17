@@ -83,7 +83,10 @@
 - **`overlay.py`**: `PropAccountOverlay`, the `AccountOverlay` the futures simulator calls inside
   each bar, and its `snapshot()`/`restore()` (ADR-0041). It holds the phase's rules, the rule-day
   clock, the day statistics, the lock, withdrawals, forfeits, the news windows and the
-  `Lifecycle`.
+  `Lifecycle`. `nothing_can_happen(...)` is the ADR-0116 predicate the prop fast path consults
+  before skipping a flat bar: it is false on a closed account, a rule-day change, a segment
+  boundary, the session's closing bar, a working order/pending target, a target that creates or
+  clears a lock, a roll or a forced-flat clock firing. `failure_rules` is cached at construction.
 - **`lifecycle.py`**: the explicit account state machine (below).
 - **`news.py`**: `NewsEvent {event_id, event_type, scheduled_ns, time_known}`, `coverage_covers`,
   `events_in_window` and `unknown_time_gaps`. `time_known` is required: when the source gives the
@@ -171,6 +174,13 @@
   `payout_policy`, overlay events, rule coverage, evaluation status, `mechanical_outcome`,
   `estimate_status` + reasons, `practical_eligibility`, `scenario_id`, the applied commissions,
   `cash_estimate_status` + reasons, warnings, ruleset identity and the counterfactual label.
+  **Fast path (ADR-0116):** `_AttemptInputs` precomputes the tick-converted bars, schedule
+  placement/close, validated targets, contract switches and whole-series spread/slippage tables
+  once (per worker through `_CellRunner`, or once per direct call); phases slice those arrays
+  into `_simulate_futures_fast`, which skips no-op flat bars via `nothing_can_happen` and stops
+  when the overlay closes. `_reference_path()` is the private switch that forces the original
+  `_window`/`_slice`/`simulate_futures` path; it is not a config field. Results are byte-identical
+  (golden, property test and the ADR-0116 identity set).
 - **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `evaluation_status`
   (`complete`, `conditional_on_modeled_rules`, `blocked`), `material_unmodeled`,
   `coverage_warnings` and `counterfactual_application`.

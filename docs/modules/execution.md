@@ -71,6 +71,12 @@ equity in USD (`Decimal(38, 6)`), plus a fills table and a rolls table. No compo
 - `execution_policy()` records every assumption, with the spec table's version and SHA-256.
 - Tests: `tests/unit/test_futures_sim.py` (hand-computed ledgers); on the real data,
   `tests/bench/test_futures_sim_real_data.py` (opt-in).
+- **Prop-evaluation fast path** (ADR-0116). `_simulate_futures_fast` reuses `_Run` in a
+  `lightweight` mode (no per-bar money arrays or output frames), stops once the overlay closes,
+  and accepts a per-phase candidate mask with an optional overlay `nothing_can_happen` predicate
+  to jump over flat no-op bars. `_populate_rolls`/`_frame_from_slices` share the roll logic with
+  `_prepare`; `_cost_tables` looks up each unique Chicago minute once instead of looping per bar.
+  Public `simulate_futures` and every output unchanged.
 - **Account overlay hook** (ADR-0106, `crucible/prop/`). `simulate_futures(..., account=...)`
   takes an optional `AccountOverlay` and calls it at fixed points of each bar: `begin_bar` (the
   rule-day transition and the gap test at the open), `forced_flat`, `admit` (a resized target at

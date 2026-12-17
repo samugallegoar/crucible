@@ -32,7 +32,8 @@ ceilings, so the attempt's ``cost_bound`` is ``upper`` and the cash statistic is
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -41,10 +42,19 @@ import numpy as np
 import polars as pl
 
 from crucible.core.errors import ConfigurationError, DataQualityError
+from crucible.core.types import NS_PER_S
 from crucible.data.cme_sessions import assign_bars, trade_date_of
 from crucible.execution.futures_sim import (
     CostSchedule,
     ExecutionPolicy,
+    _cost_tables,
+    _Costs,
+    _frame_from_slices,
+    _micro,
+    _on_schedule,
+    _simulate_futures_fast,
+    _ticks,
+    _validate,
     simulate_futures,
 )
 from crucible.execution.interfaces import OverlayEvent
@@ -83,11 +93,287 @@ from crucible.prop.rules_schema import ComplianceRule, ExecutionMode
 from crucible.prop.ruleset import PropRuleset
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from crucible.data.cme_sessions import SessionCalendar, TradeDateSession
     from crucible.data.exchange_fees import ParticipantProfile
     from crucible.data.futures_specs import FuturesContractSpec
+    from crucible.execution.futures_sim import _Frame
 
 SEMANTICS = "high_before_low_conservative"
+_FAST_PATH = True
+"""The internal fast-path switch (ADR-0116): ``False`` runs the reference path bar by bar."""
+
+
+@contextmanager
+def _reference_path() -> Iterator[None]:
+    """Disable the fast path for the duration of the context (tests and debugging only)."""
+    global _FAST_PATH
+    previous = _FAST_PATH
+    _FAST_PATH = False
+    try:
+        yield
+    finally:
+        _FAST_PATH = previous
+
+
+@dataclass(slots=True)
+class _AttemptInputs:
+    """The read-only per-run inputs the fast attempt path reuses across attempts and phases.
+
+    Prepared once per worker process (``_CellRunner``) or once per direct ``simulate_attempt``
+    call: the tick-converted bars, their schedule placement and close, the validated targets, the
+    contract switches and the spread/slippage tables of the run's cost schedule. Nothing here is
+    mutated by an attempt: a phase with a roll copies the price arrays it rewrites.
+    """
+
+    calendar: SessionCalendar
+    spec: FuturesContractSpec
+    raw: pl.DataFrame | None
+    rolls: pl.DataFrame
+    policy: ExecutionPolicy
+    bar_ns: int
+    times: NDArray[np.int64]
+    open_ticks: NDArray[np.int64]
+    high_ticks: NDArray[np.int64]
+    low_ticks: NDArray[np.int64]
+    close_ticks: NDArray[np.int64]
+    trades: NDArray[np.bool_]
+    held: list[str]
+    close_ns: NDArray[np.int64]
+    dates: list[dt.date | None]
+    segment_boundary: NDArray[np.bool_]
+    targets: NDArray[np.int64]
+    switches: tuple[int, ...]
+    spread_open: NDArray[np.int64]
+    slip_open: NDArray[np.int64]
+    spread_close: NDArray[np.int64]
+    slip_close: NDArray[np.int64]
+    eligible_idx: NDArray[np.int64]
+    eligible_days: NDArray[np.int64]
+    session_by_ordinal: dict[int, TradeDateSession]
+    monotonic: bool
+    rule_day_arrays: dict[tuple[int, int, int, int, str], NDArray[np.int64]]
+
+    def window(
+        self, start_trade_date: dt.date, horizon: int
+    ) -> tuple[int, int, tuple[TradeDateSession, ...]] | None:
+        """``(first, last, touched sessions)`` for one attempt's window in the shared series."""
+        limit = start_trade_date + dt.timedelta(days=horizon)
+        if self.monotonic:
+            low = int(
+                np.searchsorted(self.eligible_days, start_trade_date.toordinal(), side="left")
+            )
+            high = int(np.searchsorted(self.eligible_days, limit.toordinal(), side="right")) - 1
+            if low > high:
+                return None
+            first = int(self.eligible_idx[low])
+            last = int(self.eligible_idx[high])
+            days_in = np.unique(self.eligible_days[low : high + 1])
+            touched = tuple(self.session_by_ordinal[int(day)] for day in days_in)
+            return first, last, touched
+        eligible = [
+            i
+            for i, day in enumerate(self.dates)
+            if day is not None and start_trade_date <= day <= limit
+        ]
+        if not eligible:
+            return None
+        touched_list: list[TradeDateSession] = []
+        for index in eligible:
+            day = self.dates[index]
+            assert day is not None
+            session = self.session_by_ordinal[day.toordinal()]
+            if not touched_list or touched_list[-1] is not session:
+                touched_list.append(session)
+        return eligible[0], eligible[-1], tuple(touched_list)
+
+    def rule_days(self, reset_time: dt.time, reset_tz: str) -> NDArray[np.int64]:
+        """The rule-day integer of every bar's OPEN instant for one reset clock."""
+        key = (
+            reset_time.hour,
+            reset_time.minute,
+            reset_time.second,
+            reset_time.microsecond,
+            reset_tz,
+        )
+        cached = self.rule_day_arrays.get(key)
+        if cached is None:
+            cached = np.fromiter(
+                (
+                    rl.local_day(int(stamp) - self.bar_ns, reset_time, reset_tz)
+                    for stamp in self.times
+                ),
+                dtype=np.int64,
+                count=len(self.times),
+            )
+            self.rule_day_arrays[key] = cached
+        return cached
+
+
+def _build_attempt_inputs(
+    *,
+    bars: pl.DataFrame,
+    targets: pl.DataFrame,
+    rolls: pl.DataFrame,
+    raw: pl.DataFrame | None,
+    calendar: SessionCalendar,
+    spec: FuturesContractSpec,
+    costs: CostSchedule,
+    policy: ExecutionPolicy,
+) -> _AttemptInputs:
+    """Validate and precompute the shared arrays of one attempt series (ADR-0116)."""
+    decided = _validate(bars, targets)
+    times = bars["event_time"].to_numpy().astype(np.int64)
+    tick = float(spec.tick_size)
+    open_ticks = _ticks(bars["open"].to_numpy().astype(np.float64), tick, "bars.open")
+    high_ticks = _ticks(bars["high"].to_numpy().astype(np.float64), tick, "bars.high")
+    low_ticks = _ticks(bars["low"].to_numpy().astype(np.float64), tick, "bars.low")
+    close_ticks = _ticks(bars["close"].to_numpy().astype(np.float64), tick, "bars.close")
+    trades = _on_schedule(bars)
+    placed = assign_bars(calendar, times)
+    session_index = placed.session_index
+    session_closes = np.asarray([s.close_ns for s in placed.sessions], dtype=np.int64)
+    close_ns = np.zeros(len(times), dtype=np.int64)
+    valid = session_index >= 0
+    if bool(valid.any()):
+        close_ns[valid] = session_closes[session_index[valid]]
+    dates = [placed.sessions[k].trade_date if k >= 0 else None for k in session_index.tolist()]
+    segment_starts: list[int] = []
+    segment_stops: list[int] = []
+    for session in placed.sessions:
+        for low_ns, high_ns in session.segments:
+            segment_starts.append(low_ns)
+            segment_stops.append(high_ns)
+    if segment_starts:
+        starts_arr = np.asarray(segment_starts, dtype=np.int64)
+        stops_arr = np.asarray(segment_stops, dtype=np.int64)
+        step = 60 * NS_PER_S
+        pos = np.searchsorted(starts_arr, times - step, side="right") - 1
+        valid_seg = pos >= 0
+        safe = np.where(valid_seg, pos, 0)
+        inside = valid_seg & (times - step >= starts_arr[safe]) & (times <= stops_arr[safe])
+        segment_end = np.where(inside, stops_arr[safe], 0)
+        segment_boundary = inside & (times == segment_end)
+    else:
+        segment_boundary = np.zeros(len(times), dtype=np.bool_)
+    ordinals = np.asarray(
+        [day.toordinal() if day is not None else -1 for day in dates], dtype=np.int64
+    )
+    eligible_idx = np.flatnonzero(ordinals >= 0).astype(np.int64)
+    eligible_days = ordinals[eligible_idx]
+    monotonic = bool(eligible_days.size < 2 or bool(np.all(np.diff(eligible_days) >= 0)))
+    session_by_ordinal = {session.trade_date.toordinal(): session for session in placed.sessions}
+    held = bars["contract"].to_list()
+    switches = tuple(i for i in range(1, len(held)) if held[i] != held[i - 1])
+    bar_ns = policy.bar_seconds * NS_PER_S
+    cost_table = _cost_tables(costs, spec.tick_value, times, bar_ns)
+    return _AttemptInputs(
+        calendar=calendar,
+        spec=spec,
+        raw=raw,
+        rolls=rolls,
+        policy=policy,
+        bar_ns=bar_ns,
+        times=times,
+        open_ticks=open_ticks,
+        high_ticks=high_ticks,
+        low_ticks=low_ticks,
+        close_ticks=close_ticks,
+        trades=trades,
+        held=held,
+        close_ns=close_ns,
+        dates=dates,
+        segment_boundary=segment_boundary,
+        targets=decided,
+        switches=switches,
+        spread_open=cost_table.spread,
+        slip_open=cost_table.slippage,
+        spread_close=cost_table.spread_close,
+        slip_close=cost_table.slippage_close,
+        eligible_idx=eligible_idx,
+        eligible_days=eligible_days,
+        session_by_ordinal=session_by_ordinal,
+        monotonic=monotonic,
+        rule_day_arrays={},
+    )
+
+
+def _slice_frame(inputs: _AttemptInputs, first: int, last: int, policy: ExecutionPolicy) -> _Frame:
+    """The phase slice's execution frame from the shared arrays (ADR-0116)."""
+    start_time = int(inputs.times[first])
+    window_rolls = (
+        inputs.rolls.filter(pl.col("event_time") >= start_time)
+        if inputs.rolls.height
+        else inputs.rolls
+    )
+    switches = [k - first for k in inputs.switches if k > first and k <= last]
+    return _frame_from_slices(
+        times=inputs.times[first : last + 1],
+        open_ticks=inputs.open_ticks[first : last + 1],
+        high_ticks=inputs.high_ticks[first : last + 1],
+        low_ticks=inputs.low_ticks[first : last + 1],
+        close_ticks=inputs.close_ticks[first : last + 1],
+        trades=inputs.trades[first : last + 1],
+        held=inputs.held[first : last + 1],
+        rolls=window_rolls,
+        raw=inputs.raw,
+        tick=float(inputs.spec.tick_size),
+        policy=policy,
+        switches=switches,
+    )
+
+
+def _candidate_bars(
+    inputs: _AttemptInputs,
+    first: int,
+    last: int,
+    decided: NDArray[np.int64],
+    overlay: PropAccountOverlay,
+    rule_days: NDArray[np.int64],
+) -> NDArray[np.bool_]:
+    """Bars of a phase slice at which the overlay or the simulator state can change (ADR-0116).
+
+    Everything the skip predicate reads is constant between these bars: the strategy decision
+    (``decided``), the rule-day, the session's close, a segment end, a roll and a forced-flat
+    clock (an absolute ``flat_by`` time or its distance before the session close). A phase's
+    first bar is always included so ``begin_bar`` starts and opens the rule-day.
+    """
+    n = last - first + 1
+    times = inputs.times[first : last + 1]
+    close_ns = inputs.close_ns[first : last + 1]
+    candidates = np.zeros(n, dtype=np.bool_)
+    candidates[0] = True
+    candidates[1:] |= decided[1:] != decided[:-1]
+    candidates[1:] |= rule_days[1:] != rule_days[:-1]
+    candidates |= inputs.segment_boundary[first : last + 1]
+    candidates |= (close_ns != 0) & (times >= close_ns)
+    for switch in inputs.switches:
+        if first < switch <= last:
+            candidates[switch - first] = True
+    for evaluator in overlay.flat_rules:
+        rule = evaluator.rule
+        if rule.minutes_before_session_end is not None:
+            offset = rule.minutes_before_session_end * 60 * NS_PER_S
+            candidates |= (close_ns != 0) & (times >= close_ns - offset)
+            continue
+        assert rule.time is not None
+        assert rule.tz is not None
+        first_day = rl.local_day(int(times[0]) - inputs.bar_ns, dt.time(0, 0), rule.tz)
+        last_day = rl.local_day(int(times[-1]) - inputs.bar_ns, dt.time(0, 0), rule.tz)
+        day = dt.date(first_day // 10_000, (first_day // 100) % 100, first_day % 100)
+        end = dt.date(last_day // 10_000, (last_day // 100) % 100, last_day % 100)
+        while day <= end:
+            instant = rl.day_instant_ns(
+                day.year * 10_000 + day.month * 100 + day.day, rule.time, rule.tz
+            )
+            index = int(np.searchsorted(times, instant, side="left"))
+            if 0 <= index < n:
+                candidates[index] = True
+            day += dt.timedelta(days=1)
+    return candidates
+
+
 _MICRO = Decimal("0.000001")
 """The micro-dollar every money amount is kept at (``execution/futures_sim._MICRO``)."""
 PAYOUT_CAP_UNKNOWN = "payout cap unknown"
@@ -729,6 +1015,7 @@ def simulate_attempt(
     fixed_fee_multiplier: Decimal = Decimal(1),
     adverse_slippage_ticks: int = 0,
     execution_delay_bars: int = 0,
+    _context: _AttemptInputs | None = None,
 ) -> AttemptResult:
     """Run ``ruleset``'s phases from ``start_trade_date`` over ``max_horizon_days`` calendar days.
 
@@ -802,16 +1089,45 @@ def simulate_attempt(
     # the overlay, while every identity the result cites (``ruleset_sha256``, verification) is read
     # from the ruleset the file defines
     promoted_ruleset, promotions = resolve_promotions(ruleset, profile)
-    close_ns, dates, eligible, touched_sessions = _window(
-        calendar, bars, start_trade_date, max_horizon_days
-    )
-    if not eligible:
-        msg = (
-            f"no bar of the series falls in the attempt window "
-            f"[{start_trade_date}, {start_trade_date + dt.timedelta(days=max_horizon_days)}]"
+    fast = _FAST_PATH
+    inputs: _AttemptInputs | None = None
+    touched_sessions: Sequence[TradeDateSession]
+    if fast:
+        inputs = (
+            _context
+            if _context is not None
+            else _build_attempt_inputs(
+                bars=bars,
+                targets=targets,
+                rolls=rolls,
+                raw=raw,
+                calendar=calendar,
+                spec=spec,
+                costs=costs,
+                policy=policy,
+            )
         )
-        raise DataQualityError(msg)
-    window_first, window_last = eligible[0], eligible[-1]
+        found = inputs.window(start_trade_date, max_horizon_days)
+        if found is None:
+            msg = (
+                f"no bar of the series falls in the attempt window "
+                f"[{start_trade_date}, {start_trade_date + dt.timedelta(days=max_horizon_days)}]"
+            )
+            raise DataQualityError(msg)
+        window_first, window_last, touched_sessions = found
+        close_ns = inputs.close_ns
+        dates = inputs.dates
+    else:
+        close_ns, dates, eligible, touched_sessions = _window(
+            calendar, bars, start_trade_date, max_horizon_days
+        )
+        if not eligible:
+            msg = (
+                f"no bar of the series falls in the attempt window "
+                f"[{start_trade_date}, {start_trade_date + dt.timedelta(days=max_horizon_days)}]"
+            )
+            raise DataQualityError(msg)
+        window_first, window_last = eligible[0], eligible[-1]
     tick_micro = rl.micro(spec.tick_value, "tick_value")
     news_rules = ruleset.news_rules()
     news_events = tuple(news_events or ())
@@ -819,7 +1135,11 @@ def simulate_attempt(
     news_coverage_gaps: tuple[str, ...] = ()
     news_unmodeled: dict[str, str] = {}
     if news_rules:
-        start_ns = int(bars["event_time"][window_first])
+        start_ns = (
+            int(inputs.times[window_first])
+            if inputs is not None
+            else int(bars["event_time"][window_first])
+        )
         end_date = dates[window_last] or start_trade_date
         end_ns = (
             int(
@@ -890,7 +1210,7 @@ def simulate_attempt(
         if first > last:
             outcome = "censored"
             break
-        window, window_targets, window_rolls = _slice(bars, targets, rolls, first, last)
+        window_targets: pl.DataFrame | None = None
         sliced_close = close_ns[first : last + 1]
         overlay = PropAccountOverlay(
             ruleset=ruleset,
@@ -903,22 +1223,57 @@ def simulate_attempt(
             news_events=news_events,
             news_covered=news_covered is not False,
         )
-        phase_result = simulate_futures(
-            bars=window,
-            targets=window_targets,
-            rolls=window_rolls,
-            spec=spec,
-            costs=commission_schedule,
-            initial_capital=phase.starting_balance_usd,
-            policy=policy,
-            raw=raw,
-            account=overlay,
-            liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
-            initial_blocked_target=blocked_target,
-            extra_slippage_ticks=adverse_slippage_ticks,
-            signal_delay_bars=execution_delay_bars,
-        )
-        slippage_clipped += phase_result.extra_slippage_clipped
+        phase_fill_kinds: Sequence[str]
+        if fast:
+            assert inputs is not None
+            frame = _slice_frame(inputs, first, last, policy)
+            decided_slice = inputs.targets[first : last + 1]
+            table = _Costs(
+                fees=_micro(commission_schedule.fees_per_side, "fees per side"),
+                spread=inputs.spread_open[first : last + 1],
+                slippage=inputs.slip_open[first : last + 1],
+                spread_close=inputs.spread_close[first : last + 1],
+                slippage_close=inputs.slip_close[first : last + 1],
+            )
+            rule_days = inputs.rule_days(overlay.reset_time, overlay.reset_tz)[first : last + 1]
+            phase_fill_kinds, phase_clipped = _simulate_futures_fast(
+                frame=frame,
+                decided=decided_slice,
+                table=table,
+                policy=policy,
+                spec=spec,
+                initial_capital=phase.starting_balance_usd,
+                account=overlay,
+                liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
+                initial_blocked_target=blocked_target,
+                extra_slippage_ticks=adverse_slippage_ticks,
+                signal_delay_bars=execution_delay_bars,
+                rule_days=rule_days,
+                segment_boundary=inputs.segment_boundary[first : last + 1],
+                skip_candidates=_candidate_bars(
+                    inputs, first, last, decided_slice, overlay, rule_days
+                ),
+            )
+            slippage_clipped += phase_clipped
+        else:
+            window, window_targets, window_rolls = _slice(bars, targets, rolls, first, last)
+            phase_result = simulate_futures(
+                bars=window,
+                targets=window_targets,
+                rolls=window_rolls,
+                spec=spec,
+                costs=commission_schedule,
+                initial_capital=phase.starting_balance_usd,
+                policy=policy,
+                raw=raw,
+                account=overlay,
+                liquidation_extra_slippage_ticks=liquidation_extra_slippage_ticks,
+                initial_blocked_target=blocked_target,
+                extra_slippage_ticks=adverse_slippage_ticks,
+                signal_delay_bars=execution_delay_bars,
+            )
+            slippage_clipped += phase_result.extra_slippage_clipped
+            phase_fill_kinds = phase_result.fills["kind"].to_list()
         events.extend(overlay.events)
         terminal = _terminal_bar(overlay, first, last)
         terminal_bar = terminal
@@ -965,11 +1320,16 @@ def simulate_attempt(
         # the passing phase flattened at its close: the next account starts flat and re-enters
         # only after the strategy's decided target changes (signal reset, ADR-0090)
         passed_absolute = first + passed_bar
-        if "phase_flatten" in set(phase_result.fills["kind"].to_list()):
-            # ``window_targets`` covers exactly this phase's bars, so the pass offset into the
-            # overlay's slice is the index of the target that was in force at the pass
-            decided = window_targets["target"].to_list()
-            blocked_target = int(decided[passed_bar])
+        if "phase_flatten" in set(phase_fill_kinds):
+            # the phase's bars start at ``first``, so the pass offset into the overlay's slice is
+            # the index of the target that was in force at the pass
+            if fast:
+                assert inputs is not None
+                blocked_target = int(inputs.targets[first + passed_bar])
+            else:
+                assert window_targets is not None
+                decided = window_targets["target"].to_list()
+                blocked_target = int(decided[passed_bar])
         else:
             blocked_target = None
         first = passed_absolute + 1

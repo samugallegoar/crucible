@@ -225,6 +225,11 @@ class PropAccountOverlay:
             for evaluator in self.pass_conditions
             if rl.pass_frequency(evaluator.rule) == "intraday"
         ]
+        self._failure_rules: list[rl.Evaluator] = [
+            evaluator
+            for evaluator in self.rules
+            if isinstance(evaluator, (rl.StaticDrawdown, rl.TrailingDrawdown, rl.DailyLoss))
+        ]
 
     # ------------------------------------------------------------------ identity and state
 
@@ -240,11 +245,7 @@ class PropAccountOverlay:
 
     @property
     def failure_rules(self) -> list[rl.Evaluator]:
-        return [
-            ev
-            for ev in self.rules
-            if isinstance(ev, (rl.StaticDrawdown, rl.TrailingDrawdown, rl.DailyLoss))
-        ]
+        return self._failure_rules
 
     def _record(self, kind: str, rule_id: str, marks: AccountMarks, **kw: object) -> None:
         self.events.append(
@@ -260,6 +261,56 @@ class PropAccountOverlay:
         )
 
     # ------------------------------------------------------------------------ simulator hooks
+
+    def nothing_can_happen(
+        self,
+        i: int,
+        open_time_ns: int,
+        close_time_ns: int,
+        *,
+        rule_day: int,
+        segment_boundary: bool,
+        position: int,
+        has_pending_order: bool,
+        blocked: int | None,
+        decided: int,
+        has_roll: bool,
+    ) -> bool:
+        """Whether bar ``i`` is a complete no-op for this overlay and the simulator (ADR-0116).
+
+        A bar may be skipped only when the account is open, flat with no order working and no
+        pending target, the bar is not the end of a session segment or rule-day (so an
+        ``evaluated: eod`` rule, a pass, a payout, an activity or time-limit check still runs at
+        the exact bar it saw), no forced-flat clock fires on it, and the strategy still decides
+        flat. While flat and unchanged every intraday rule reads the same balance and closed
+        days it read at the last processed bar: ``min_buffer``, the day statistics and the pass
+        conditions are all functions of state that only a fill, a rule-day transition or a bar
+        with a timed rule can change.
+        """
+        if self.closed or has_roll or segment_boundary:
+            return False
+        if not self._started or rule_day != self.day:
+            return False
+        if position != 0 or has_pending_order:
+            return False
+        if blocked is None:
+            if decided != 0:
+                return False
+        elif decided != blocked:
+            return False
+        close = 0 if i < 0 or i >= len(self.session_close_ns) else int(self.session_close_ns[i])
+        if close != 0 and close_time_ns >= close:
+            return False
+        for evaluator in self.flat_rules:
+            window = evaluator.flat_and_reopen(open_time_ns, close_time_ns, close)
+            if window is None:
+                continue
+            flat, _reopen = window
+            tz = evaluator.rule.tz
+            day = rl.local_day(open_time_ns, dt.time(0, 0), tz) if tz is not None else self.day
+            if not (close_time_ns < flat or self.flat_done.get(evaluator.rule_id) == day):
+                return False
+        return True
 
     def begin_bar(self, i: int, marks: AccountMarks) -> OverlayAction | None:
         """Steps 1-2: the rule-day's resets, then the gap test at the open. An EOD-evaluated
