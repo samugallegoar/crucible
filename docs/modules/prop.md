@@ -179,8 +179,9 @@
   once (per worker through `_CellRunner`, or once per direct call); phases slice those arrays
   into `_simulate_futures_fast`, which skips no-op flat bars via `nothing_can_happen` and stops
   when the overlay closes. `_reference_path()` is the private switch that forces the original
-  `_window`/`_slice`/`simulate_futures` path; it is not a config field. Results are byte-identical
-  (golden, property test and the ADR-0116 identity set).
+  `_window`/`_slice`/`simulate_futures` path; it is not a config field, and the flag is passed into
+  spawn pool workers through the initializer so `max_workers >= 2` honours it too. Results are
+  byte-identical (golden, property test and the ADR-0116 identity set).
 - **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `evaluation_status`
   (`complete`, `conditional_on_modeled_rules`, `blocked`), `material_unmodeled`,
   `coverage_warnings` and `counterfactual_application`.

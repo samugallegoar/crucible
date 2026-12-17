@@ -360,3 +360,33 @@ def test_the_attempt_pool_is_byte_identical_to_the_sequential_run(
         max_workers=2,
     )
     assert parallel == sequential
+
+
+def test_the_reference_path_reaches_the_pool_workers(store: Path, tmp_path: Path) -> None:
+    """``_reference_path()`` disables the fast path in workers too (ADR-0116): the pooled
+    reference run must produce the same bytes as the pooled fast run, and the flag itself is
+    checked in ``tests/unit/test_prop_fast_path_switch.py``."""
+    from crucible.prop.attempt import _reference_path
+
+    cfg = config(**{"strategy.entrypoint": "tests.integration.test_futures_prop:ALWAYS_LONG"})
+    ruleset_object = ruleset((DRAWDOWN,), (TARGET,))
+    fast = _run(
+        tmp_path / "fast",
+        store,
+        ruleset_object,
+        run_config=cfg,
+        horizon=5,
+        execution_mode="manual",
+        max_workers=2,
+    )
+    with _reference_path():
+        reference = _run(
+            tmp_path / "reference",
+            store,
+            ruleset_object,
+            run_config=cfg,
+            horizon=5,
+            execution_mode="manual",
+            max_workers=2,
+        )
+    assert reference == fast

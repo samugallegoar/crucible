@@ -105,16 +105,30 @@ _FAST_PATH = True
 """The internal fast-path switch (ADR-0116): ``False`` runs the reference path bar by bar."""
 
 
+def _fast_path_enabled() -> bool:
+    """Whether the fast path is enabled in this process (internal, ADR-0116)."""
+    return _FAST_PATH
+
+
+def _set_fast_path(enabled: bool) -> None:
+    """Set the internal fast-path switch (internal, ADR-0116; used by worker initializers)."""
+    global _FAST_PATH
+    _FAST_PATH = enabled
+
+
 @contextmanager
 def _reference_path() -> Iterator[None]:
-    """Disable the fast path for the duration of the context (tests and debugging only)."""
-    global _FAST_PATH
+    """Disable the fast path for the duration of the context (tests and debugging only).
+
+    ``_simulate_attempts`` carries the flag into each spawned worker, so a reference run with
+    ``max_workers >= 2`` really runs the reference path in the workers too.
+    """
     previous = _FAST_PATH
-    _FAST_PATH = False
+    _set_fast_path(False)
     try:
         yield
     finally:
-        _FAST_PATH = previous
+        _set_fast_path(previous)
 
 
 @dataclass(slots=True)

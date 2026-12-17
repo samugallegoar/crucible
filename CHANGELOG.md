@@ -19,7 +19,9 @@ kind of change is recorded).
   `PropAccountOverlay.nothing_can_happen` and jumps between candidate bars (decision changes,
   rule-day changes, session closes, segment boundaries, rolls and forced-flat clocks). No result,
   config field, default, artifact schema or golden fixture changed. A private
-  `crucible.prop.attempt._reference_path()` switch forces the original path.
+  `crucible.prop.attempt._reference_path()` switch forces the original path and is carried into
+  spawn pool workers through the initializer's arguments, so reference runs with `max_workers >= 2`
+  also run the reference path.
 - **Pool fixed cost cut.** The spawn pool now sends only the columns the prop attempt reads
   (bars/targets/rolls/raw) and writes the pickled pool inputs once to a private temp file that
   each worker initializer reads (cleaned in `finally`), instead of serialising ~73 MB per worker

@@ -122,6 +122,8 @@ from crucible.prop.attempt import (
     AttemptResult,
     _AttemptInputs,
     _build_attempt_inputs,
+    _fast_path_enabled,
+    _set_fast_path,
     practical_eligibility,
     simulate_attempt,
 )
@@ -2205,15 +2207,19 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
         fee_source = store_component_fees(
             ParquetDataStore(inputs.store_root), dataset=inputs.exchange_fees_dataset
         )
-    context = _build_attempt_inputs(
-        bars=inputs.bars,
-        targets=inputs.targets,
-        rolls=inputs.rolls,
-        raw=inputs.raw,
-        calendar=inputs.calendar,
-        spec=inputs.spec,
-        costs=inputs.costs,
-        policy=inputs.policy,
+    context = (
+        _build_attempt_inputs(
+            bars=inputs.bars,
+            targets=inputs.targets,
+            rolls=inputs.rolls,
+            raw=inputs.raw,
+            calendar=inputs.calendar,
+            spec=inputs.spec,
+            costs=inputs.costs,
+            policy=inputs.policy,
+        )
+        if _fast_path_enabled()
+        else None
     )
     _ATTEMPT_WORKER_RUNNERS = tuple(
         _CellRunner(
@@ -2240,13 +2246,15 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
     )
 
 
-def _init_attempt_worker_from_file(path: str) -> None:
+def _init_attempt_worker_from_file(path: str, fast_path: bool) -> None:
     """Worker initializer for the pool: read the one pickled input file (ADR-0116).
 
     Passing a 50+ MB payload through spawn's initargs serialises it once per worker over the
     process pipe; writing it once to a private temp file and reading it in each worker cuts that
-    fixed cost without changing a byte of any result.
+    fixed cost without changing a byte of any result. ``fast_path`` carries the parent's internal
+    reference-path switch into the worker so ``_reference_path()`` works with a spawn pool too.
     """
+    _set_fast_path(fast_path)
     with open(path, "rb") as handle:
         inputs = pickle.load(handle)
     _init_attempt_worker(inputs)
@@ -2296,7 +2304,7 @@ def _simulate_attempts(
         with ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_attempt_worker_from_file,
-            initargs=(str(payload),),
+            initargs=(str(payload), _fast_path_enabled()),
             mp_context=multiprocessing.get_context("spawn"),
         ) as pool:
             return list(pool.map(_attempt_worker, list(tasks)))

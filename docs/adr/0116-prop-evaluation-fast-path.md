@@ -76,8 +76,10 @@ None of the outputs were allowed to move: the task is speed with byte-identical 
    it, instead of serialising 73 MB per worker through spawn's initargs. The unpicklable
    `ComponentFeeSource` is still re-derived from `store_root` in the worker as ADR-0112 required.
 5. **An internal reference path.** `crucible.prop.attempt._reference_path()` sets a module-private
-   switch that forces the original bar-by-bar `_window`/`_slice`/`simulate_futures` path. It is not
-   a user config field and changes no artifact; it exists for the property test and debugging.
+   switch that forces the original bar-by-bar `_window`/`_slice`/`simulate_futures` path; the flag
+   is carried into each spawn worker through the pool initializer's arguments, so a reference run
+   with `max_workers >= 2` really runs the reference path in the workers too. It is not a user
+   config field and changes no artifact; it exists for the property test and debugging.
 6. **Pure-Python hot-loop triviality fixed while in the profile path.** `failure_rules` is cached
    at overlay construction instead of rebuilding a filtered list on every buffer observation; the
    overlay keeps all other semantics unchanged. `_populate_rolls` and `_frame_from_slices` share
