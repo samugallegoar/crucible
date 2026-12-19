@@ -356,8 +356,11 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   `NullReference` whose `null_bar` is the maximum cell pass probability; it refuses cells with
   different requested windows or roots and records the EFFECTIVE window (the first attempt start and
   the last trade date the data holds), which `check_match` requires an evaluation to equal exactly
-  (ADR-0114, amended 2026-12-08). The summary's verdict changes `summary.json` and its seal (hence
-  the golden re-pin) but not the evaluation id, `attempts.parquet` or `prop_stress.parquet`.
+  (ADR-0114, amended 2026-12-08). The reference document is schema version 2 (ADR-0117): a
+  version 1 file measured by the evening-re-entry probe is refused by `load_null_reference` with
+  the `crucible futures prop-null` rebuild message. The summary's verdict changes `summary.json`
+  and its seal (hence the golden re-pin) but not the evaluation id, `attempts.parquet` or
+  `prop_stress.parquet`.
 - `futures_signals.py` — the futures signal bridge (ADR-0094, ADR-0098): `futures_targets` turns a
   `StrategySpec`, a `FuturesSignalFunction` or a compiled DSL `CompiledSignal` into the targets and
   the `on_schedule` column of `execution.futures_sim.simulate_futures`. Signal on the
@@ -378,23 +381,30 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   It returns a provenance record. The run that uses it is C3b-3.
 
   **The null probe** (`examples/null_probe/futures_signal.py`, a `FuturesSignalFunction`, its
-  example config `examples/futures/null_probe.yaml`, ADR-0111) is the one implementation that
-  ships with the repository, as an EXAMPLE and explicitly as a PROBE, never a strategy. It has no
-  edge by construction: exactly one entry per session, decided on the bar that closes at
-  `entry_time` (`HH:MM`, default `10:00` `America/New_York`, the bar's label being its end) and
-  filled at the next bar's open — no bar at that clock, no trade, never a late entry; one
-  contract, long or short with probability 1/2 from
+  example config `examples/futures/null_probe.yaml`, ADR-0111, ADR-0117) is the one implementation
+  that ships with the repository, as an EXAMPLE and explicitly as a PROBE, never a strategy. It has
+  no edge by construction: exactly one entry per trade-date session, decided on the FIRST bar of
+  that session that closes at `entry_time` (`HH:MM`, default `10:00` `America/New_York`, the bar's
+  label being its end) and filled at the next bar's open — no bar at that clock, no trade, never a
+  late entry; one contract, long or short with probability 1/2 from
   `numpy.random.default_rng([seed, trade_date])`, so the direction reads no market data and does
-  not depend on the window start; held to the symmetric 1R bracket or the run's declared flat clock
-  (`session.exit_at`, `11:55` Chicago in the shipped cell — a fixed clock rather than
-  `flat_by_close`, because the data's MLK 2024 early close is not in the transcribed CME table).
+  not depend on the window start; the score is that direction from the entry bar through the CME
+  trade-date session's close and 0 outside it (ADR-0117), so the evening session of the next trade
+  date never sees a non-zero target and a bracket exit cannot re-enter the same session; held to
+  the symmetric 1R bracket or the run's declared flat clock (`session.exit_at`, `11:55` Chicago in
+  the shipped cell — a fixed clock rather than `flat_by_close`, because the data's MLK 2024 early
+  close is not in the transcribed CME table). A Monday-holiday split session (ADR-0115) has two
+  New York dates and two 10:00 bars: the first is the entry and the session is held through it.
   `bracket_ticks(risk_fraction, account_size_usd, tick_value_usd)` is
   `round(risk_fraction * account_size_usd / tick_value)` in whole ticks (`ROUND_HALF_UP`,
   refused below one tick) and `null_probe_config(...)` writes the whole run cell, so the example
-  config is that function's output. Its expectancy is zero up to tick rounding, minus costs: the
+  config is that function's output. The signal places bars on the CME session calendar of its
+  `root` param (default `ES`; an unknown root is refused); `null_probe_config` writes `root` into
+  `strategy.params` when it is not ES and omits it for ES, so existing ES configs stay
+  byte-identical. Its expectancy is zero up to tick rounding, minus costs: the
   pass probability a prop evaluation reports for it measures the firm's rules and costs, not
-  skill. `probe_entries` is the per-session direction table the tests and the calibration report
-  read.
+  skill. `probe_entries` is the per-trade-date-session direction table the tests and the
+  calibration report read.
 
   **How many independent null paths a run carries.** Within ONE seed every overlapping attempt
   reads the SAME direction sequence: the draw is a function of `(seed, trade_date)`, so the starts

@@ -25,6 +25,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from crucible.core.errors import ConfigurationError
+from crucible.data.cme_sessions import assign_bars
+from crucible.data.continuous import calendar_for
 from crucible.experiments.futures_config import load_futures_config, parse_futures_config
 from examples.null_probe.futures_signal import (
     bracket_ticks,
@@ -193,6 +195,210 @@ def test_probe_entries_are_one_row_per_session_in_date_order() -> None:
     assert entries["direction"].to_list() == [direction_for(2, day) for day in sorted(days)]
 
 
+def session_frame(trade_dates: list[dt.date]) -> pl.DataFrame:
+    """Every one-minute scheduled bar of each trade date, at a constant price."""
+    calendar = calendar_for("ES")
+    stamps = sorted({stamp for day in trade_dates for stamp in calendar.session(day).bar_ends(60)})
+    return pl.DataFrame(
+        {
+            "symbol": ["ES"] * len(stamps),
+            "event_time": stamps,
+            "open": [4400.0] * len(stamps),
+            "high": [4400.0] * len(stamps),
+            "low": [4400.0] * len(stamps),
+            "close": [4400.0] * len(stamps),
+            "contract": ["ESH2024"] * len(stamps),
+        }
+    )
+
+
+def score_transitions_by_trade_date(
+    bars: pl.DataFrame, *, seed: int, entry_time: dt.time
+) -> dict[dt.date, list[int]]:
+    """Trade-date session -> timestamps where the score turns from 0 to non-zero."""
+    calendar = calendar_for("ES")
+    ends = bars.get_column("event_time").to_numpy()
+    placed = assign_bars(calendar, ends, 60)
+    trade_dates = {
+        int(ts): (placed.sessions[int(index)].trade_date if index >= 0 else None)
+        for ts, index in zip(ends, placed.session_index, strict=True)
+    }
+    scored = null_probe_signal(
+        bars.lazy(), {"seed": seed, "entry_time": entry_time.strftime("%H:%M")}
+    ).collect()
+    scores = dict(zip(scored["ts"].to_list(), scored["score"].to_list(), strict=True))
+    entries: dict[dt.date, list[int]] = {}
+    previous: dict[dt.date, int] = {}
+    for ts in sorted(scores):
+        trade_date = trade_dates[ts]
+        if trade_date is None:
+            continue
+        before = previous.get(trade_date, 0)
+        after = scores[ts]
+        if before == 0 and after != 0:
+            entries.setdefault(trade_date, []).append(ts)
+        previous[trade_date] = after
+    return entries
+
+
+def test_one_entry_per_trade_date_session_across_opens_holidays_and_early_closes() -> None:
+    """The reproduction: no evening session ever sees a non-zero target from the day's entry.
+
+    Covers a Sunday open (2024-03-04), a Monday-holiday split session (2024-02-20, ADR-0115) and
+    an early close (2024-07-03) followed by a session that opens the evening of 2024-07-03
+    (2024-07-05). On the buggy probe the evening session on the same New York date re-entered
+    (2 entries on a normal session; 3 on the 2024-07-05 session).
+    """
+    trade_dates = [
+        dt.date(2024, 2, 16),
+        dt.date(2024, 2, 20),
+        dt.date(2024, 2, 21),
+        dt.date(2024, 3, 4),
+        dt.date(2024, 3, 5),
+        dt.date(2024, 3, 6),
+        dt.date(2024, 7, 2),
+        dt.date(2024, 7, 3),
+        dt.date(2024, 7, 5),
+    ]
+    bars = session_frame(trade_dates)
+    entries = score_transitions_by_trade_date(bars, seed=1, entry_time=dt.time(10, 0))
+    calendar = calendar_for("ES")
+    ends = bars.get_column("event_time").to_numpy()
+    placed = assign_bars(calendar, ends, 60)
+    scored_frame = null_probe_signal(bars.lazy(), {"seed": 1, "entry_time": "10:00"}).collect()
+    scored = dict(zip(scored_frame["ts"].to_list(), scored_frame["score"].to_list(), strict=True))
+    for trade_date in trade_dates:
+        session_stamps = sorted(
+            int(ts)
+            for ts, index in zip(ends, placed.session_index, strict=True)
+            if index >= 0 and placed.sessions[int(index)].trade_date == trade_date
+        )
+        at_ten = [
+            ts
+            for ts in session_stamps
+            if dt.datetime.fromtimestamp(ts // NS, tz=dt.UTC).astimezone(NY).time()
+            == dt.time(10, 0)
+        ]
+        assert at_ten, trade_date
+        assert entries.get(trade_date) == [at_ten[0]], (trade_date, entries.get(trade_date))
+        local_date = dt.datetime.fromtimestamp(at_ten[0] // NS, tz=dt.UTC).astimezone(NY).date()
+        assert scored[at_ten[0]] == direction_for(1, local_date)
+        # the score is held (no target reset or sign change) for the rest of the session
+        assert all(scored[ts] == scored[at_ten[0]] for ts in session_stamps if ts >= at_ten[0])
+        assert all(scored[ts] == 0 for ts in session_stamps if ts < at_ten[0])
+    assert sorted(entries) == sorted(trade_dates)
+
+
+def test_the_score_is_zero_outside_the_entry_trade_date_session() -> None:
+    """Sunday open, split holiday session and early close are all bounded by the CME session."""
+    calendar = calendar_for("ES")
+
+    # A Sunday evening open belongs to Monday's trade-date session and scores nothing before
+    # Monday 10:00 New York; Monday evening (Tuesday's session open) scores nothing either.
+    monday = dt.date(2024, 3, 4)
+    bars = session_frame([monday, dt.date(2024, 3, 5)])
+    result = scores(bars, seed=7)
+    placed = assign_bars(calendar, bars["event_time"].to_numpy(), 60)
+    monday_stamps = sorted(
+        int(ts)
+        for ts, index in zip(bars["event_time"], placed.session_index, strict=True)
+        if index >= 0 and placed.sessions[int(index)].trade_date == monday
+    )
+    sunday_evening = [
+        ts
+        for ts in monday_stamps
+        if dt.datetime.fromtimestamp(ts // NS, tz=dt.UTC).astimezone(NY).date()
+        == dt.date(2024, 3, 3)
+    ]
+    assert sunday_evening
+    assert all(result[ts] == 0 for ts in sunday_evening)
+    monday_entry = next(
+        ts
+        for ts in monday_stamps
+        if dt.datetime.fromtimestamp(ts // NS, tz=dt.UTC).astimezone(NY).time() == dt.time(10, 0)
+    )
+    assert result[monday_entry] == direction_for(7, monday)
+    assert all(result[ts] == 0 for ts in monday_stamps if ts < monday_entry)
+    assert all(result[ts] == result[monday_entry] for ts in monday_stamps if ts >= monday_entry)
+
+    # Presidents Day 2024 trade date (2024-02-20) splits into Sunday evening-Monday morning and
+    # Monday evening-Tuesday; it has two 10:00 New York bars and still exactly ONE entry (the
+    # first, Monday's), held to the session close.
+    holiday = dt.date(2024, 2, 20)
+    holiday_bars = session_frame([holiday])
+    holiday_scores = scores(holiday_bars, seed=7)
+    placed = assign_bars(calendar, holiday_bars["event_time"].to_numpy(), 60)
+    holiday_stamps = sorted(
+        int(ts)
+        for ts, index in zip(holiday_bars["event_time"], placed.session_index, strict=True)
+        if index >= 0 and placed.sessions[int(index)].trade_date == holiday
+    )
+    at_ten = [
+        ts
+        for ts in holiday_stamps
+        if dt.datetime.fromtimestamp(ts // NS, tz=dt.UTC).astimezone(NY).time() == dt.time(10, 0)
+    ]
+    assert [
+        dt.datetime.fromtimestamp(ts // NS, tz=dt.UTC).astimezone(NY).date() for ts in at_ten
+    ] == [dt.date(2024, 2, 19), dt.date(2024, 2, 20)]
+    entries = probe_entries(holiday_bars.lazy(), seed=7, entry_time=dt.time(10, 0))
+    assert entries["day"].to_list() == [dt.date(2024, 2, 19)]
+    assert entries["direction"].to_list() == [direction_for(7, dt.date(2024, 2, 19))]
+    assert all(holiday_scores[ts] == 0 for ts in holiday_stamps if ts < at_ten[0])
+    assert all(
+        holiday_scores[ts] == direction_for(7, dt.date(2024, 2, 19))
+        for ts in holiday_stamps
+        if ts >= at_ten[0]
+    )
+
+    # An early close (2024-07-03 closes at 12:15 Chicago); the next session opens that same
+    # evening (2024-07-05) and must score nothing until its first 10:00 bar (2024-07-04).
+    early = session_frame([dt.date(2024, 7, 3), dt.date(2024, 7, 5)])
+    after_close = ny_stamp(dt.date(2024, 7, 3), 13, 16)
+    extra = pl.DataFrame(
+        {
+            "symbol": ["ES"],
+            "event_time": [after_close],
+            "open": [4400.0],
+            "high": [4400.0],
+            "low": [4400.0],
+            "close": [4400.0],
+            "contract": ["ESH2024"],
+        }
+    )
+    early = pl.concat([early, extra]).sort("event_time")
+    early_scores = scores(early, seed=7)
+    placed = assign_bars(calendar, early["event_time"].to_numpy(), 60)
+    stamps_by_trade_date: dict[dt.date, list[int]] = {}
+    for ts, index in zip(early["event_time"], placed.session_index, strict=True):
+        if index >= 0:
+            stamps_by_trade_date.setdefault(placed.sessions[int(index)].trade_date, []).append(
+                int(ts)
+            )
+    close_stamp = max(stamps_by_trade_date[dt.date(2024, 7, 3)])
+    assert dt.datetime.fromtimestamp(close_stamp // NS, tz=dt.UTC).astimezone(NY).time() == (
+        dt.time(13, 15)
+    )
+    assert early_scores[close_stamp] == direction_for(7, dt.date(2024, 7, 3))
+    assert early_scores[after_close] == 0
+    july_fifth = sorted(stamps_by_trade_date[dt.date(2024, 7, 5)])
+    first_evening = july_fifth[0]
+    assert dt.datetime.fromtimestamp(first_evening // NS, tz=dt.UTC).astimezone(
+        NY
+    ).date() == dt.date(2024, 7, 3)
+    assert all(
+        early_scores[ts] == 0 for ts in july_fifth if ts < ny_stamp(dt.date(2024, 7, 4), 10, 0)
+    )
+    july_fourth_entry = ny_stamp(dt.date(2024, 7, 4), 10, 0)
+    assert july_fourth_entry in july_fifth
+    assert early_scores[july_fourth_entry] == direction_for(7, dt.date(2024, 7, 4))
+    assert all(
+        early_scores[ts] == direction_for(7, dt.date(2024, 7, 4))
+        for ts in july_fifth
+        if ts >= july_fourth_entry
+    )
+
+
 def test_a_custom_entry_clock_moves_the_bar_not_the_direction() -> None:
     days = [dt.date(2024, 3, 5)]
     bars = frame(days, [(10, 0), (14, 30), (14, 31)])
@@ -201,6 +407,65 @@ def test_a_custom_entry_clock_moves_the_bar_not_the_direction() -> None:
     assert default[ny_stamp(days[0], 10, 0)] == direction_for(4, days[0])
     assert custom[ny_stamp(days[0], 10, 0)] == 0
     assert custom[ny_stamp(days[0], 14, 30)] == direction_for(4, days[0])
+
+
+def test_the_signal_uses_the_run_root_calendar() -> None:
+    """NKD trades on 2024-01-01 while ES does not: the same bars place only on the root calendar."""
+    day = dt.date(2024, 1, 1)
+    clocks = [(9, 58), (9, 59), (10, 0), (10, 1), (16, 0)]
+    bars = frame([day], clocks)
+    # ES's 2024-01-02 session opens 2024-01-01 17:00 Chicago; these daytime bars are off-schedule.
+    es_scores = scores(bars, seed=3)
+    assert set(es_scores.values()) == {0}
+    assert scores(bars, seed=3, root="ES") == es_scores
+    # NKD has a trade date on 2024-01-01, so its 10:00 New York bar is the session's entry.
+    nkd_scores = scores(bars, seed=3, root="NKD")
+    assert nkd_scores[ny_stamp(day, 9, 58)] == 0
+    assert nkd_scores[ny_stamp(day, 9, 59)] == 0
+    assert nkd_scores[ny_stamp(day, 10, 0)] == direction_for(3, day)
+    assert nkd_scores[ny_stamp(day, 10, 1)] == direction_for(3, day)
+    assert nkd_scores[ny_stamp(day, 16, 0)] == direction_for(3, day)
+    assert scores(bars, seed=3, root="nkd") == nkd_scores
+    entries = probe_entries(bars.lazy(), seed=3, entry_time=dt.time(10, 0), root="NKD")
+    assert entries["day"].to_list() == [day]
+    assert entries["direction"].to_list() == [direction_for(3, day)]
+    assert probe_entries(bars.lazy(), seed=3, entry_time=dt.time(10, 0)).height == 0
+
+
+def test_an_unknown_root_is_refused_with_an_actionable_message() -> None:
+    bars = frame([dt.date(2024, 3, 5)], [(10, 0)])
+    with pytest.raises(ConfigurationError) as raised:
+        null_probe_signal(bars.lazy(), {"seed": 1, "entry_time": "10:00", "root": "CL"})
+    message = str(raised.value)
+    assert "unknown null-probe root 'CL'" in message
+    assert "covered roots" in message
+    assert "ES" in message
+    assert "omit root" in message
+    with pytest.raises(ConfigurationError, match="root=123"):
+        null_probe_signal(bars.lazy(), {"root": 123})
+
+
+def test_the_config_builder_carries_a_non_default_root_into_the_signal() -> None:
+    nkd = null_probe_config(
+        risk_fraction="0.005",
+        account_size_usd="50000",
+        commission_usd="2.00",
+        start=dt.date(2024, 1, 1),
+        end=dt.date(2024, 1, 31),
+        root="NKD",
+        name="null-probe-nkd",
+    )
+    assert nkd["root"] == "NKD"
+    assert nkd["strategy"]["params"] == {"seed": 1, "entry_time": "10:00", "root": "NKD"}
+    es = null_probe_config(
+        risk_fraction="0.005",
+        account_size_usd="50000",
+        commission_usd="2.00",
+        start=dt.date(2024, 1, 1),
+        end=dt.date(2024, 1, 31),
+    )
+    # The default ES config stays byte-identical: no root key, the signal defaults to ES.
+    assert es["strategy"]["params"] == {"seed": 1, "entry_time": "10:00"}
 
 
 def test_an_unknown_parameter_is_refused() -> None:

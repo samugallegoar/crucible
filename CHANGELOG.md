@@ -8,6 +8,60 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: the null probe uses its run root's session calendar (ADR-0117)
+- **`examples/null_probe/futures_signal.py`** placed bars against `calendar_for(DEFAULT_ROOT)`
+  unconditionally, while `null_probe_config` accepts any supported root: a probe on a root whose
+  CME schedule differs from ES (NKD trades on US holidays and has different holiday sessions) would
+  silently place sessions on the wrong calendar. The signal takes a `root` param (default `ES`, so
+  existing configs and ES results stay byte-identical; an unknown root is refused with the covered
+  roots and "omit root to use ES"), places bars and session windows on `calendar_for(root)`, and
+  `null_probe_config` writes `root` into `strategy.params` when it is not the default ES (omitted
+  for ES, leaving `examples/futures/null_probe.yaml` unchanged). `probe_entries` takes the same
+  `root` keyword (default ES).
+- **Tests:** `tests/unit/test_null_probe.py` (NKD vs ES on 2024-01-01, where NKD trades and ES's
+  next session opens that evening; lowercase normalization; `probe_entries` root; unknown root
+  refusal; config builder carries NKD and omits the default ES).
+
+### Fixed: the null probe entered a second trade in the evening session (ADR-0117)
+- **`examples/null_probe/futures_signal.py`** kept its score nonzero from `10:00` New York until
+  midnight New York (`tod >= entry_time`), so the CME evening session of the next trade date —
+  which opens at `17:00` Chicago = `18:00` New York on the SAME New York date — saw a nonzero
+  target and the simulator opened a second trade. On ES 2024 (seed 1, shipped cell) this was
+  253 morning entries plus 199 evening entries (17:01 Chicago) instead of one entry per trade-date
+  session; every evening trade ended at the bracket or at the midnight signal reset, not at
+  11:55 Chicago. The engine is not at fault (`session.exit_at` is per trade date as documented,
+  ADR-0091/ADR-0115): the probe now places bars in their CME trade-date session
+  (`cme_sessions.assign_bars`), takes the FIRST bar closing at `entry_time` in each session as
+  its entry (one row per trade-date session; a Monday-holiday split session enters on its first
+  10:00 bar), and scores its direction from that bar through the session's close and 0 outside it.
+  The direction draw (`default_rng([seed, entry bar's New York date])`) is unchanged; a bracket
+  exit cannot re-enter the session and the evening open of the next trade date scores 0.
+- **Null references are versioned and stale ones are refused.** `prop_null_reference.json` moves
+  from `schema_version` 1 to 2; `load_null_reference` refuses a version 1 (or any non-current)
+  file with an actionable error naming the path, the version found and required, the
+  evening-reentry reason, and `crucible futures prop-null` as the rebuild command. Every earlier
+  null pass probability and null bar is invalid (the extra trades were an anti-conservative cost
+  drag on the null bar). `docs/COMPATIBILITY.md` records the bugfix and schema bump; no config
+  field, engine code, run artifact schema or golden fixture changed (the prop-evaluation golden's
+  `null_probe_manual` synthetic bars have no evening session and stay byte-identical).
+- **Measured (ES 2024, seed 1, shipped cell):** 253 morning + 199 evening entries (452) before;
+  253 morning + 0 evening after, one per trade-date session, artifact id moves
+  `ART-fc4358dac5394022` -> `ART-bd020269809fea8c`, experiment id unchanged. One Topstep 50K
+  null-probe prop evaluation (risk 0.005, H=60, manual, `upper_bound_v1`) keeps pass probability
+  0.0, failure share 227/253 (89.7 %) and timeout share 0/253 on both sides, while the 251/253
+  per-attempt `min_buffer_usd` values move because the evening trades are gone.
+- **Tests:** `tests/unit/test_null_probe.py` (the reproduction across a Sunday open, the
+  Presidents Day split session and the 2024-07-03/05 early close and reopen; one entry per
+  trade-date session; the score held inside the session and 0 outside),
+  `tests/integration/test_null_probe_run.py` (bracket target exit then rebound; the next trade
+  date's evening session stays flat), `tests/unit/test_prop_verdict.py` (a version 1 reference is
+  refused with the rebuild message); the lookahead harness
+  `tests/lookahead/test_null_probe_poisoned_future.py` still passes; `tests/golden`
+  `test_prop_evaluation_golden.py` unchanged and green.
+- **Docs:** ADR-0117 (new; amends ADR-0111 through the new ADR), `docs/modules/experiments.md`,
+  `docs/modules/prop.md`, `docs/USAGE.md`, `docs/GLOSSARY.md`, `docs/COMPATIBILITY.md`,
+  `examples/futures/null_probe.yaml` comments, generated docs regenerated (`tools.docgen`).
+
 ### Faster prop evaluations with byte-identical results (ADR-0116)
 - **Shared per-run preparation and a bar-skipping fast path.** `crucible/prop/attempt.py` prepares
   the run's tick-converted bars, schedule placement/close, validated targets, contract switches

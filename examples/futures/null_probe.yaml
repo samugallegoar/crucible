@@ -10,7 +10,9 @@
 #       --store data/processed --artifacts experiments
 #
 # THE SIGNAL IS A PROBE, NOT A STRATEGY: a zero-edge coin flip, one contract, one entry per
-# session at 10:00 America/New_York, held to a symmetric 1R bracket or the declared flat clock.
+# trade-date session at 10:00 America/New_York, held to a symmetric 1R bracket or the declared
+# flat clock. Its score is 0 outside the entry's own CME trade-date session (ADR-0117), so the
+# evening session of the next trade date (17:00 Chicago = 18:00 New York) never re-enters.
 # Its pass probability measures how hard a firm's rules and costs are, never a skill.
 #
 # The cell is not hardcoded: this file is the output of

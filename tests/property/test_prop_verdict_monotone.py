@@ -47,7 +47,7 @@ def _reference(bar: float) -> NullReference:
     keys = _keys()
     return NullReference(
         kind="prop_null_reference",
-        schema_version=1,
+        schema_version=2,
         ruleset=NullReferenceRuleset(
             ruleset_id=keys.ruleset_id, version=1, sha256=keys.ruleset_sha256
         ),

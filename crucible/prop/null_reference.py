@@ -58,8 +58,12 @@ __all__ = [
 ]
 
 KIND: Literal["prop_null_reference"] = "prop_null_reference"
-SCHEMA_VERSION: int = 1
-"""Version of the null-reference file: its keys, its cells and its bar."""
+SCHEMA_VERSION: int = 2
+"""Version of the null-reference file: its keys, its cells and its bar.
+
+Version 2 (ADR-0117) is the reference measured with the one-entry-per-session null probe; a
+version 1 file was measured by the probe that re-entered in the evening session and is refused
+by ``load_null_reference``."""
 
 NULL_REFERENCE_FILE = "prop_null_reference.json"
 """The default file name ``crucible futures prop-null`` writes (``--out`` overrides it)."""
@@ -117,7 +121,7 @@ class NullReference(_Strict):
     """``prop_null_reference.json``: the measured bar, its cells and its match keys."""
 
     kind: Literal["prop_null_reference"]
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     ruleset: NullReferenceRuleset
     window: NullReferenceWindow
     horizon_trading_days: int
@@ -244,10 +248,23 @@ def load_null_reference(path: Path) -> NullReference:
     except (OSError, json.JSONDecodeError) as exc:
         msg = f"cannot read the null reference {path}: {exc}"
         raise ConfigurationError(msg) from exc
+    if isinstance(raw, dict) and raw.get("schema_version") != SCHEMA_VERSION:
+        found = raw.get("schema_version")
+        msg = (
+            f"{path} is a null reference with schema_version {found!r}, but this build reads "
+            f"schema_version {SCHEMA_VERSION} (ADR-0117): version 1 was measured with the null "
+            "probe that re-entered in the evening session, so every cell and the null bar are "
+            "invalid. Rebuild the reference with `crucible futures prop-null` on the same config, "
+            "ruleset, window, horizon, mode and costs"
+        )
+        raise ConfigurationError(msg)
     try:
         return NullReference.model_validate(raw)
     except ValidationError as exc:
-        msg = f"{path} is not a null reference (`crucible futures prop-null` writes one): {exc}"
+        msg = (
+            f"{path} is not a null reference (`crucible futures prop-null` writes one; rebuild "
+            f"it with that command): {exc}"
+        )
         raise ConfigurationError(msg) from exc
 
 

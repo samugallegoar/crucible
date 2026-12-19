@@ -157,6 +157,9 @@ from crucible.prop.cuts import (
 )
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.null_reference import (
+    SCHEMA_VERSION as NULL_REFERENCE_SCHEMA_VERSION,
+)
+from crucible.prop.null_reference import (
     NullReference,
     NullReferenceCell,
     NullReferenceKeys,
@@ -3917,7 +3920,7 @@ def run_prop_null_reference(
     assumption = None if cost_assumption is None else load_cost_assumption(Path(cost_assumption))
     return NullReference(
         kind="prop_null_reference",
-        schema_version=1,
+        schema_version=NULL_REFERENCE_SCHEMA_VERSION,
         ruleset=NullReferenceRuleset(
             ruleset_id=ruleset.ruleset_id, version=ruleset.version, sha256=ruleset.ruleset_sha256
         ),
