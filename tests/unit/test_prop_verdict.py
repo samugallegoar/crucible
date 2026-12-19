@@ -8,6 +8,7 @@ is the same in every case unless a test replaces it, which keeps "one blocker" t
 from __future__ import annotations
 
 import datetime as dt
+import json
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from crucible.prop.null_reference import (
     NullReferenceRuleset,
     NullReferenceWindow,
     check_match,
+    load_null_reference,
     null_bar_of,
 )
 from crucible.prop.verdict import (
@@ -61,7 +63,7 @@ def _reference(**overrides: object) -> NullReference:
     keys = _keys()
     base: dict[str, object] = {
         "kind": "prop_null_reference",
-        "schema_version": 1,
+        "schema_version": 2,
         "ruleset": NullReferenceRuleset(
             ruleset_id=keys.ruleset_id, version=1, sha256=keys.ruleset_sha256
         ),
@@ -253,6 +255,32 @@ def test_any_non_identical_window_is_refused(start: str, end: str) -> None:
     assert _WINDOW[0].isoformat() in message
     assert _WINDOW[1].isoformat() in message
     assert "crucible futures prop-null" in message
+
+
+def test_a_reference_from_the_evening_reentry_probe_is_refused(tmp_path: Path) -> None:
+    """A version 1 reference was measured while the probe re-entered in the evening session."""
+    old = _reference().model_dump(mode="json")
+    old["schema_version"] = 1
+    path = tmp_path / "old_reference.json"
+    path.write_text(json.dumps(old), encoding="utf-8")
+    with pytest.raises(ConfigurationError) as raised:
+        load_null_reference(path)
+    message = str(raised.value)
+    assert str(path) in message
+    assert "schema_version 1" in message
+    assert "schema_version 2" in message
+    assert "evening session" in message
+    assert "crucible futures prop-null" in message
+    assert "Rebuild" in message
+
+
+def test_a_reference_with_a_missing_or_unknown_version_is_refused(tmp_path: Path) -> None:
+    old = _reference().model_dump(mode="json")
+    old["schema_version"] = 99
+    path = tmp_path / "future_reference.json"
+    path.write_text(json.dumps(old), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="crucible futures prop-null"):
+        load_null_reference(path)
 
 
 def test_the_bar_is_the_maximum_over_the_cells_and_ties_keep_the_first() -> None:

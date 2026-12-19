@@ -876,7 +876,9 @@ participant-profile hash, data fingerprint), so it can only be compared with an 
 from the same inputs; the evaluation's effective window (the first attempt start and the last trade
 date the data holds) must be EXACTLY the reference's. Rebuild the reference with
 `crucible futures prop-null` on that same window rather than reusing one measured on a wider one: a
-sub-window's null maximum is not provably below the wider window's maximum.
+sub-window's null maximum is not provably below the wider window's maximum. The document is schema
+version 2 (ADR-0117): a version 1 reference was measured with the null probe that re-entered in the
+evening session, is refused at load, and must be rebuilt with `crucible futures prop-null`.
 
 Then evaluate a strategy with the reference:
 
@@ -920,18 +922,21 @@ renders of the same artifact are byte-identical.
 
 `examples/futures/null_probe.yaml` is a futures run whose signal has **no edge by construction**. It
 is a PROBE, not a strategy, and no number computed from it is a statement about a trading idea. The
-rule: exactly one entry per session, decided on the bar that closes at `entry_time` (`HH:MM`,
-`params.entry_time`, default `10:00` `America/New_York`; a bar is labelled by its end) and filled at
-the next bar's open; a session with no bar closing at that clock has no trade and the probe never
-enters late. One contract, long or short with probability 1/2 drawn from
-`numpy.random.default_rng([seed, trade_date])` — the direction reads no market data, so it is the
-same for a date whatever the window start. The position is held to a symmetric 1R bracket or to the
-run's declared flat clock (`session.exit_at`, `11:55` Chicago = `12:55` New York in the shipped
-cell), whichever comes first, and a firm's own `flat_by` rule applies on top. A fixed flat clock is
-used instead of `flat_by_close` because the latter reads the CME schedule: the MLK 2024 session
-closes at 12:00 Chicago in the data and no transcribed table carries that early close, so the run
-sets `allow_unverified_sessions: true` (reported as a coverage gap on every attempt) and a clock
-before the earliest close.
+rule: exactly one entry per CME trade-date session, decided on the first bar of that session that
+closes at `entry_time` (`HH:MM`, `params.entry_time`, default `10:00` `America/New_York`; a bar is
+labelled by its end) and filled at the next bar's open; a session with no bar closing at that clock
+has no trade and the probe never enters late. The score is the entry's direction from the entry bar
+through the session's close and 0 outside that session (ADR-0117), so the evening session of the
+next trade date (17:00 Chicago = 18:00 New York) never re-enters; on a Monday-holiday split session
+the first 10:00 bar (the holiday morning) is the entry. One contract, long or short with probability
+1/2 drawn from `numpy.random.default_rng([seed, trade_date])` — the direction reads no market data,
+so it is the same for a date whatever the window start. The position is held to a symmetric 1R
+bracket or to the run's declared flat clock (`session.exit_at`, `11:55` Chicago = `12:55` New York
+in the shipped cell), whichever comes first, and a firm's own `flat_by` rule applies on top. A fixed
+flat clock is used instead of `flat_by_close` because the latter reads the CME schedule: the MLK
+2024 session closes at 12:00 Chicago in the data and no transcribed table carries that early close,
+so the run sets `allow_unverified_sessions: true` (reported as a coverage gap on every attempt) and
+a clock before the earliest close.
 
 The bracket is `stop_ticks = target_ticks = round(risk_fraction * account_size_usd / tick_value)` in
 whole ticks, and it belongs to the run's execution policy (brackets are whole ticks in the futures

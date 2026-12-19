@@ -121,14 +121,17 @@
   `core.invariants`; it never reads the store and never imports the experiment layer. Every label is
   causal (it depends only on data available at or before the start), and a thin cut reports
   `insufficient` instead of a probability.
-- **`null_reference.py`** (C7e, ADR-0114): the null reference as data. `NullReference` (kind,
-  schema version, ruleset id/version/hash, window, H, execution mode, payout policy, cost-assumption
-  hash, participant-profile hash, data fingerprint, the risk grid, the seeds, every cell's pass
-  probability, `null_bar` and the cell that reached it), `NullReferenceKeys`/`check_match` (refuses
-  another firm, horizon, mode, cost, profile or data; the window must equal the evaluation's
-  effective window exactly), `null_bar_of` (the maximum, ties to the first cell),
-  `bracket_ticks`/`usd_amount` (the risk-cell conversion, shared with the null probe's config
-  builder), and the deterministic JSON I/O.
+- **`null_reference.py`** (C7e, ADR-0114, ADR-0117): the null reference as data. `NullReference`
+  (kind, schema version 2, ruleset id/version/hash, window, H, execution mode, payout policy,
+  cost-assumption hash, participant-profile hash, data fingerprint, the risk grid, the seeds,
+  every cell's pass probability, `null_bar` and the cell that reached it),
+  `NullReferenceKeys`/`check_match` (refuses another firm, horizon, mode, cost, profile or data;
+  the window must equal the evaluation's effective window exactly), `null_bar_of` (the maximum,
+  ties to the first cell), `bracket_ticks`/`usd_amount` (the risk-cell conversion, shared with the
+  null probe's config builder), and the deterministic JSON I/O. Schema version 2 is the reference
+  measured with the one-entry-per-session probe (ADR-0117); `load_null_reference` refuses a
+  version 1 file with a message naming the path, versions and the `crucible futures prop-null`
+  rebuild command.
 - **`verdict.py`** (C7e, ADR-0114): `prop_verdict(inputs, reference) -> PropVerdict`, a pure
   function. It imports `core.types` (`Flag`, `VERDICT_LEVELS`), `core.stats.percentile_interval`,
   `core.invariants.VerdictMonotonicity` (I17) and `prop.null_reference`; it never imports `product`
@@ -537,10 +540,13 @@ A pass probability is only meaningful against what a zero-edge strategy gets und
 evaluation for every risk fraction of a grid (default `0.0025, 0.005, 0.01`) x N seeds (default 20,
 seeds 1..N), and `null_bar` is the MAXIMUM pass probability over those cells -- the best result a
 coin flip reached at any risk size. It is deliberately conservative: no risk matching, no quantile.
-The artifact (`prop_null_reference.json`) records every match key -- ruleset id and content hash,
-window, H, execution mode, payout policy, cost-assumption hash, participant-profile hash and a data
-fingerprint (SHA-256 over the evaluation's sorted `role: content_hash` pairs) -- and
-`check_match` refuses any other evaluation. The window must match the evaluation's effective window
+The artifact (`prop_null_reference.json`, schema version 2 since ADR-0117) records every match key
+-- ruleset id and content hash, window, H, execution mode, payout policy, cost-assumption hash,
+participant-profile hash and a data fingerprint (SHA-256 over the evaluation's sorted
+`role: content_hash` pairs) -- and `check_match` refuses any other evaluation. The probe behind it
+has exactly one entry per trade-date session (ADR-0117): a version 1 reference was measured while
+the probe re-entered in the evening session, is refused at load, and must be rebuilt with
+`crucible futures prop-null`. The window must match the evaluation's effective window
 EXACTLY -- the first attempt start and the last trade date the data holds, not the requested window
 when the data is narrower. A wider or narrower window is refused: a sub-window's own null maximum
 is not provably below a full-window maximum, so the wider bar is not a conservative bound (ADR-0114,

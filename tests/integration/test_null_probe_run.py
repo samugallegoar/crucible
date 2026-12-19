@@ -77,10 +77,9 @@ def _bars() -> pl.DataFrame:
     )
 
 
-def build_store(root: Path) -> Path:
+def build_store_from(root: Path, execution: pl.DataFrame, *, raw_rows: int) -> Path:
     """The four synthetic datasets of one root, with a ratio factor of exactly 1.0."""
     root.mkdir(parents=True, exist_ok=True)
-    execution = _bars()
     build_dataset(
         root,
         DatasetId("es_1m_cont_v3"),
@@ -111,9 +110,14 @@ def build_store(root: Path) -> Path:
         execution.select(list(BAR_SCHEMA)),
         schema=BAR_SCHEMA,
         sort_keys=BAR_SORT_KEYS,
-        source="import:databento;price_basis=raw;rows_read=9;synthetic",
+        source=f"import:databento;price_basis=raw;rows_read={raw_rows};synthetic",
     )
     return root
+
+
+def build_store(root: Path) -> Path:
+    """The four synthetic datasets of one root, with a ratio factor of exactly 1.0."""
+    return build_store_from(root, _bars(), raw_rows=9)
 
 
 @pytest.fixture(scope="module")
@@ -166,3 +170,51 @@ def test_one_entry_per_session_at_the_clock_and_no_trade_without_the_bar(
     assert day_two.height == 4
     assert day_two["position"].to_list() == [0, 0, 0, 0]
     assert all(fill < utc("2024-03-06 00:00") for fill in fills["fill_time"].to_list())
+
+
+def test_a_bracket_exit_and_the_evening_session_never_reenter_the_same_trade_date(
+    tmp_path: Path,
+) -> None:
+    """One entry on 2024-03-05, a target exit, a rebound, then the evening of 2024-03-06."""
+    rows = [
+        ("2024-03-05 08:58", 4400.00, 4400.25, 4399.75, 4400.00),
+        ("2024-03-05 08:59", 4400.00, 4400.25, 4399.75, 4400.00),
+        ("2024-03-05 09:00", 4400.00, 4400.25, 4399.75, 4400.00),
+        ("2024-03-05 09:01", 4400.25, 4400.50, 4400.00, 4400.25),
+        ("2024-03-05 09:02", 4400.00, 4400.00, 4394.75, 4395.50),
+        ("2024-03-05 09:03", 4395.50, 4399.00, 4395.25, 4398.00),
+        ("2024-03-05 09:04", 4398.00, 4405.00, 4398.00, 4400.00),
+        ("2024-03-05 15:59", 4400.00, 4400.25, 4399.75, 4400.00),
+        ("2024-03-05 16:00", 4400.00, 4400.25, 4399.75, 4400.00),
+        # Tuesday 17:01/17:02 Chicago is the evening session of trade date 2024-03-06.
+        ("2024-03-05 17:01", 4400.00, 4400.25, 4399.75, 4400.00),
+        ("2024-03-05 17:02", 4400.00, 4400.25, 4399.75, 4400.00),
+    ]
+    stamps = [utc(wall) for wall, *_ in rows]
+    execution = pl.DataFrame(
+        {
+            "symbol": ["ES"] * len(rows),
+            "event_time": stamps,
+            "available_at": stamps,
+            "open": [price for _, price, _, _, _ in rows],
+            "high": [high for _, _, high, _, _ in rows],
+            "low": [low for _, _, _, low, _ in rows],
+            "close": [close for _, _, _, _, close in rows],
+            "volume": [100.0] * len(rows),
+            "contract": [ESH] * len(rows),
+        },
+        schema=CONTINUOUS_BAR_SCHEMA,
+    )
+    custom_store = build_store_from(tmp_path / "store", execution, raw_rows=len(rows))
+    result = run_futures(config(), store_root=custom_store, artifacts_root=tmp_path / "artifacts")
+    fills = pl.read_parquet(result.run_dir / "fills.parquet")
+
+    entries = fills.filter(pl.col("kind") == "signal")
+    assert entries.height == 1
+    assert entries["fill_time"].to_list() == [utc("2024-03-05 09:00")]
+    assert entries["quantity"].to_list() == [direction_for(1, dt.date(2024, 3, 5))]
+    # the 1R target closed the short inside the session; the rebound did not re-enter it
+    assert fills.filter(pl.col("kind") == "target").height == 1
+    # the evening session opening on the same New York date (trade date 2024-03-06) stayed flat
+    assert fills.filter(pl.col("trade_date") == dt.date(2024, 3, 6)).height == 0
+    assert entries["trade_date"].to_list() == [dt.date(2024, 3, 5)]

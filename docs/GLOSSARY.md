@@ -17,11 +17,13 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   (`validation/reality_check.py`, ADR-0083): evidence about an edge, unlike a sequence-risk fan.
 - **structure id / parameterization id (DSL)** — `DSX-…` hashes an expression's canonical shape (operators, features, fixed literals, typed parameter placeholders and their binding pattern) and ignores parameter names and values; `DSP-…` adds each parameter's type, value and bounds; `DSC-…` (C4b) adds the compiler and operator versions and the inputs (ADR-0096).
 - **null reference (prop)** — the measured set of a zero-edge probe's pass probabilities for one
-  firm file: the null probe (ADR-0111) is evaluated for every risk fraction x seed cell of a grid
-  under the same ruleset and EXACTLY the same effective window (the first attempt start and the last
-  trade date the data holds), horizon, execution mode, cost assumption and participant profile
-  (`prop_null_reference.json`, C7e, ADR-0114). It is a property of the FIRM and the window, never
-  of a strategy, and it is reused by every strategy evaluated on that file.
+  firm file: the null probe (ADR-0111, ADR-0117) is evaluated for every risk fraction x seed cell
+  of a grid under the same ruleset and EXACTLY the same effective window (the first attempt start
+  and the last trade date the data holds), horizon, execution mode, cost assumption and
+  participant profile (`prop_null_reference.json`, schema version 2, C7e, ADR-0114). It is a
+  property of the FIRM and the window, never of a strategy, and it is reused by every strategy
+  evaluated on that file. A version 1 reference was measured before the probe's one-entry fix and
+  is refused; rebuild it with `crucible futures prop-null`.
 - **null bar** — the MAXIMUM pass probability over a null reference's cells: the best result a
   coin-flip strategy reached at any risk size. A strategy must beat it; the maximum over ~60 cells
   is deliberately conservative (no risk matching, no quantile).
@@ -180,8 +182,9 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   underlying bars.
 - **null probe** — a strategy with **no edge by construction**, used to
   measure a prop firm's rules and costs independently of skill: one contract,
-  one entry per session at a fixed clock, long or short with probability 1/2
-  from a generator seeded by `(seed, trade date)`, held to a symmetric 1R
+  one entry per CME trade-date session at a fixed clock, long or short with
+  probability 1/2 from a generator seeded by `(seed, trade date)`, scored only
+  inside that trade-date session (ADR-0117) and held to a symmetric 1R
   bracket or the session's flat time (ADR-0111). Its expectancy is zero up to
   tick rounding before costs, so the pass probability it reports *is* the
   ruleset's harshness for that instrument, window and horizon. It is a probe,
