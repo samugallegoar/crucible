@@ -38,8 +38,11 @@ strategy).
 ## Decision
 
 1. **Fix the probe, not the engine.** `examples/null_probe/futures_signal.py` places every bar in
-   its CME trade-date session with the published calendar (`cme_sessions.assign_bars`, ADR-0091).
-   A bar ending at or before a session's close (and strictly after its segment's open) belongs to
+   its CME trade-date session with the published calendar (`cme_sessions.assign_bars`, ADR-0091)
+   of the run's `root` (the signal's `root` param, default `ES`; an unknown root is refused by
+   name). `null_probe_config` writes `root` into `strategy.params` when the configured root is not
+   the default ES and omits it for ES, so existing ES configs and results stay byte-identical. A
+   bar ending at or before a session's close (and strictly after its segment's open) belongs to
    that trade-date session; an off-schedule print belongs to none and never scores. The bar length
    is not a signal parameter: 60 seconds places every scheduled bar of any grid, because a
    scheduled bar ends inside its segment.

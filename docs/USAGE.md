@@ -925,18 +925,20 @@ is a PROBE, not a strategy, and no number computed from it is a statement about 
 rule: exactly one entry per CME trade-date session, decided on the first bar of that session that
 closes at `entry_time` (`HH:MM`, `params.entry_time`, default `10:00` `America/New_York`; a bar is
 labelled by its end) and filled at the next bar's open; a session with no bar closing at that clock
-has no trade and the probe never enters late. The score is the entry's direction from the entry bar
-through the session's close and 0 outside that session (ADR-0117), so the evening session of the
-next trade date (17:00 Chicago = 18:00 New York) never re-enters; on a Monday-holiday split session
-the first 10:00 bar (the holiday morning) is the entry. One contract, long or short with probability
-1/2 drawn from `numpy.random.default_rng([seed, trade_date])` — the direction reads no market data,
-so it is the same for a date whatever the window start. The position is held to a symmetric 1R
-bracket or to the run's declared flat clock (`session.exit_at`, `11:55` Chicago = `12:55` New York
-in the shipped cell), whichever comes first, and a firm's own `flat_by` rule applies on top. A fixed
-flat clock is used instead of `flat_by_close` because the latter reads the CME schedule: the MLK
-2024 session closes at 12:00 Chicago in the data and no transcribed table carries that early close,
-so the run sets `allow_unverified_sessions: true` (reported as a coverage gap on every attempt) and
-a clock before the earliest close.
+has no trade and the probe never enters late. The sessions are the CME calendar of `params.root`
+(default `ES`; `null_probe_config` writes a non-default root, and an unknown root is refused). The
+score is the entry's direction from the entry bar through the session's close and 0 outside that
+session (ADR-0117), so the evening session of the next trade date (17:00 Chicago = 18:00 New York)
+never re-enters; on a Monday-holiday split session the first 10:00 bar (the holiday morning) is the
+entry. One contract, long or short with probability 1/2 drawn from
+`numpy.random.default_rng([seed, trade_date])` — the direction reads no market data, so it is the
+same for a date whatever the window start. The position is held to a symmetric 1R bracket or to the
+run's declared flat clock (`session.exit_at`, `11:55` Chicago = `12:55` New York in the shipped
+cell), whichever comes first, and a firm's own `flat_by` rule applies on top. A fixed flat clock is
+used instead of `flat_by_close` because the latter reads the CME schedule: the MLK 2024 session
+closes at 12:00 Chicago in the data and no transcribed table carries that early close, so the run
+sets `allow_unverified_sessions: true` (reported as a coverage gap on every attempt) and a clock
+before the earliest close.
 
 The bracket is `stop_ticks = target_ticks = round(risk_fraction * account_size_usd / tick_value)` in
 whole ticks, and it belongs to the run's execution policy (brackets are whole ticks in the futures

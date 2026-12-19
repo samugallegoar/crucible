@@ -8,6 +8,20 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: the null probe uses its run root's session calendar (ADR-0117)
+- **`examples/null_probe/futures_signal.py`** placed bars against `calendar_for(DEFAULT_ROOT)`
+  unconditionally, while `null_probe_config` accepts any supported root: a probe on a root whose
+  CME schedule differs from ES (NKD trades on US holidays and has different holiday sessions) would
+  silently place sessions on the wrong calendar. The signal takes a `root` param (default `ES`, so
+  existing configs and ES results stay byte-identical; an unknown root is refused with the covered
+  roots and "omit root to use ES"), places bars and session windows on `calendar_for(root)`, and
+  `null_probe_config` writes `root` into `strategy.params` when it is not the default ES (omitted
+  for ES, leaving `examples/futures/null_probe.yaml` unchanged). `probe_entries` takes the same
+  `root` keyword (default ES).
+- **Tests:** `tests/unit/test_null_probe.py` (NKD vs ES on 2024-01-01, where NKD trades and ES's
+  next session opens that evening; lowercase normalization; `probe_entries` root; unknown root
+  refusal; config builder carries NKD and omits the default ES).
+
 ### Fixed: the null probe entered a second trade in the evening session (ADR-0117)
 - **`examples/null_probe/futures_signal.py`** kept its score nonzero from `10:00` New York until
   midnight New York (`tod >= entry_time`), so the CME evening session of the next trade date —

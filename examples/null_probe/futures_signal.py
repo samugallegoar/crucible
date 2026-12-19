@@ -13,7 +13,9 @@ What it does, exactly:
   that same clock instant. A trade-date session with no bar closing at that clock has NO trade:
   the probe never enters on a later bar. On a session spanning two New York dates (a
   Monday-holiday split session, ADR-0115), the first qualifying bar is the entry and the session
-  is held through its close;
+  is held through its close. The trade-date sessions are the CME calendar of the signal's
+  ``root`` param (default ``ES``; ``null_probe_config`` sets it for another root, and an unknown
+  root is refused);
 - **one contract**, long or short with probability 1/2, drawn from a ``numpy.random.Generator``
   seeded from ``(seed, trade date)``. The direction reads no market data at all, so it is identical
   for a date whatever window start, instrument price or data vintage the run has; only the seed and
@@ -59,7 +61,7 @@ import numpy as np
 import polars as pl
 
 from crucible.core.errors import ConfigurationError
-from crucible.data.cme_sessions import assign_bars
+from crucible.data.cme_sessions import SessionCalendar, assign_bars
 from crucible.data.continuous import calendar_for
 from crucible.data.futures_specs import futures_spec
 from crucible.prop.null_reference import bracket_ticks, usd_amount
@@ -86,7 +88,7 @@ crossing it.
 """
 
 DEFAULT_ROOT = "ES"
-"""The default root: one ES contract is 12.50 USD per tick."""
+"""The default root and session calendar: one ES contract is 12.50 USD per tick."""
 
 _CONFIG_FAMILY = "examples-null-probe"
 _SEED_LIMIT = 2**32
@@ -119,22 +121,47 @@ def direction_for(seed: int, trade_date: dt.date) -> int:
     return 1 if int(generator.integers(2)) == 1 else -1
 
 
+def _probe_root(value: object) -> str:
+    """The root name, upper-cased; anything but a non-empty string is refused by name."""
+    if not isinstance(value, str) or not value.strip():
+        msg = (
+            f"root={value!r}: the null probe's root must be a non-empty CME root name (e.g. "
+            f"{DEFAULT_ROOT!r}); it selects the trade-date session calendar"
+        )
+        raise ConfigurationError(msg)
+    return value.strip().upper()
+
+
+def _probe_calendar(root: str) -> SessionCalendar:
+    """The CME session calendar of ``root``, with a refusal naming the covered roots."""
+    try:
+        return calendar_for(root)
+    except ConfigurationError as exc:
+        msg = (
+            f"unknown null-probe root {root!r}: {exc}. Pass one of the covered roots, or omit "
+            f"root to use {DEFAULT_ROOT!r}"
+        )
+        raise ConfigurationError(msg) from exc
+
+
 def _session_entries(
-    bars: pl.LazyFrame, *, seed: int, entry_time: dt.time
+    bars: pl.LazyFrame, *, seed: int, entry_time: dt.time, root: object = DEFAULT_ROOT
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Per-bar session placement and the one entry row of every eligible trade-date session.
 
-    The probe's clock is New York's, but the trading session is the CME Globex trade date's
-    (``cme_sessions``, ADR-0091): a bar belongs to the session whose segment holds it, whatever
-    New York calendar date its evening falls on. The bar length is not a signal parameter; 60
-    seconds places every scheduled bar of any grid because a scheduled bar ends strictly after its
+    The probe's clock is New York's, but the trading session is the CME Globex trade date's on
+    the run's root calendar (``cme_sessions``, ADR-0091; ``root`` defaults to ES and an unknown
+    root is refused): a bar belongs to the session whose segment holds it, whatever New York
+    calendar date its evening falls on. The bar length is not a signal parameter; 60 seconds
+    places every scheduled bar of any grid because a scheduled bar ends strictly after its
     segment's open and at or before its close. Off-schedule prints (``session_index == -1``) never
     score. An eligible session is one with a bar closing at ``entry_time`` in
     ``America/New_York``; its entry is the FIRST such bar in the session. The direction is still
     drawn by ``direction_for`` from that entry bar's New York date (unchanged, ADR-0117).
     """
+    root_name = _probe_root(root)
     stamps = bars.select(pl.col("event_time").cast(pl.Int64)).collect().get_column("event_time")
-    calendar = calendar_for(DEFAULT_ROOT)
+    calendar = _probe_calendar(root_name)
     placed = assign_bars(calendar, stamps.to_numpy(), 60)
     local = (
         pl.DataFrame(
@@ -179,7 +206,9 @@ def _session_entries(
     return local, entries
 
 
-def probe_entries(bars: pl.LazyFrame, *, seed: int, entry_time: dt.time) -> pl.DataFrame:
+def probe_entries(
+    bars: pl.LazyFrame, *, seed: int, entry_time: dt.time, root: object = DEFAULT_ROOT
+) -> pl.DataFrame:
     """One row per eligible trade-date session: its entry bar's New York date and direction.
 
     A trade-date session is eligible when the bar series holds a bar closing exactly at
@@ -187,25 +216,27 @@ def probe_entries(bars: pl.LazyFrame, *, seed: int, entry_time: dt.time) -> pl.D
     entry is the FIRST such bar in the session (a holiday split session spanning two New York
     dates enters on the first one), and ``day`` is that bar's New York date, the date
     ``direction_for(seed, day)`` is drawn from. A session without such a bar has no row and
-    therefore no trade; a later bar never stands in for it.
+    therefore no trade; a later bar never stands in for it. ``root`` selects the CME session
+    calendar (default ``ES``; an unknown root is refused).
     """
-    _, entries = _session_entries(bars, seed=seed, entry_time=entry_time)
+    _, entries = _session_entries(bars, seed=seed, entry_time=entry_time, root=root)
     return entries.select("day", "direction").sort("day")
 
 
 def null_probe_signal(bars: pl.LazyFrame, params: Mapping[str, object]) -> pl.LazyFrame:
     """The probe's signed score for every bar (0 outside an entry's trade-date session).
 
-    ``params``: ``seed`` (whole number >= 0, default 1) and ``entry_time`` (``HH:MM`` in
-    ``America/New_York``, default ``10:00``). Unknown keys are refused: a typo such as
-    ``entrytime`` would otherwise run with the default clock and be reported as the probe's result.
-    Returns ``ts`` (Int64, the bar's ``event_time``) and ``score`` (+1, -1 or 0) for EVERY bar: 0
-    is flat, never null. The score is the entry's direction from the session's entry bar through
-    the session's close and 0 before it and outside the session (ADR-0117), so an evening session
-    opening on the same New York date never sees a non-zero target and a bracket exit cannot
-    re-enter the same trade-date session.
+    ``params``: ``seed`` (whole number >= 0, default 1), ``entry_time`` (``HH:MM`` in
+    ``America/New_York``, default ``10:00``) and ``root`` (the CME root whose session calendar
+    places the bars, default ``ES``; an unknown root is refused). Unknown keys are refused: a
+    typo such as ``entrytime`` would otherwise run with the default clock and be reported as the
+    probe's result. Returns ``ts`` (Int64, the bar's ``event_time``) and ``score`` (+1, -1 or 0)
+    for EVERY bar: 0 is flat, never null. The score is the entry's direction from the session's
+    entry bar through the session's close and 0 before it and outside the session (ADR-0117), so
+    an evening session opening on the same New York date never sees a non-zero target and a
+    bracket exit cannot re-enter the same trade-date session.
     """
-    allowed = {"seed", "entry_time"}
+    allowed = {"seed", "entry_time", "root"}
     unknown = sorted(set(params) - allowed)
     if unknown:
         msg = (
@@ -220,7 +251,9 @@ def null_probe_signal(bars: pl.LazyFrame, params: Mapping[str, object]) -> pl.La
         raise ConfigurationError(msg)
     check_clock_time(raw_clock, "entry_time")
     entry_time = dt.time.fromisoformat(raw_clock)
-    local, entries = _session_entries(bars, seed=seed, entry_time=entry_time)
+    local, entries = _session_entries(
+        bars, seed=seed, entry_time=entry_time, root=params.get("root", DEFAULT_ROOT)
+    )
     return (
         local.join(
             entries.select(
@@ -266,9 +299,11 @@ def null_probe_config(
     The parameters are the probe's: ``risk_fraction`` and ``account_size_usd`` set the bracket
     (``bracket_ticks``), ``seed``/``entry_time`` set the signal, ``exit_time`` is the trade's flat
     clock on the run's session clock (``HH:MM`` Chicago, ADR-0091), ``root`` supplies the tick
-    value, and ``commission_usd`` is the run's own per-side commission (a firm's ruleset replaces
-    it in a prop evaluation; the run itself needs one because a zero commission is silently
-    optimistic).
+    value AND the CME session calendar the signal places the bars on (the signal's ``root``
+    param; it is written only when it differs from the default ES, so existing ES configs stay
+    byte-identical), and ``commission_usd`` is the run's own per-side commission (a firm's ruleset
+    replaces it in a prop evaluation; the run itself needs one because a zero commission is
+    silently optimistic).
 
     ``session.exit_at`` is used instead of ``flat_by_close`` on purpose: a flat-by-close exit reads
     the CME schedule, and the MLK 2024 session's early close (12:00 Chicago in the data) is a window
@@ -311,6 +346,9 @@ def null_probe_config(
             "and 11:55 Chicago (12:55 New York)"
         )
         raise ConfigurationError(msg)
+    strategy_params: dict[str, object] = {"seed": _seed(seed), "entry_time": entry_time}
+    if spec.root != DEFAULT_ROOT:
+        strategy_params["root"] = spec.root
     return {
         "kind": "futures_run",
         "run": {"name": name, "family": family},
@@ -318,7 +356,7 @@ def null_probe_config(
         "window": {"start": start.isoformat(), "end": end.isoformat()},
         "strategy": {
             "entrypoint": "examples.null_probe.futures_signal:null_probe_signal",
-            "params": {"seed": _seed(seed), "entry_time": entry_time},
+            "params": strategy_params,
         },
         "capital": str(capital),
         "costs": {"commission": str(commission)},

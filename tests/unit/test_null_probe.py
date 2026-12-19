@@ -409,6 +409,65 @@ def test_a_custom_entry_clock_moves_the_bar_not_the_direction() -> None:
     assert custom[ny_stamp(days[0], 14, 30)] == direction_for(4, days[0])
 
 
+def test_the_signal_uses_the_run_root_calendar() -> None:
+    """NKD trades on 2024-01-01 while ES does not: the same bars place only on the root calendar."""
+    day = dt.date(2024, 1, 1)
+    clocks = [(9, 58), (9, 59), (10, 0), (10, 1), (16, 0)]
+    bars = frame([day], clocks)
+    # ES's 2024-01-02 session opens 2024-01-01 17:00 Chicago; these daytime bars are off-schedule.
+    es_scores = scores(bars, seed=3)
+    assert set(es_scores.values()) == {0}
+    assert scores(bars, seed=3, root="ES") == es_scores
+    # NKD has a trade date on 2024-01-01, so its 10:00 New York bar is the session's entry.
+    nkd_scores = scores(bars, seed=3, root="NKD")
+    assert nkd_scores[ny_stamp(day, 9, 58)] == 0
+    assert nkd_scores[ny_stamp(day, 9, 59)] == 0
+    assert nkd_scores[ny_stamp(day, 10, 0)] == direction_for(3, day)
+    assert nkd_scores[ny_stamp(day, 10, 1)] == direction_for(3, day)
+    assert nkd_scores[ny_stamp(day, 16, 0)] == direction_for(3, day)
+    assert scores(bars, seed=3, root="nkd") == nkd_scores
+    entries = probe_entries(bars.lazy(), seed=3, entry_time=dt.time(10, 0), root="NKD")
+    assert entries["day"].to_list() == [day]
+    assert entries["direction"].to_list() == [direction_for(3, day)]
+    assert probe_entries(bars.lazy(), seed=3, entry_time=dt.time(10, 0)).height == 0
+
+
+def test_an_unknown_root_is_refused_with_an_actionable_message() -> None:
+    bars = frame([dt.date(2024, 3, 5)], [(10, 0)])
+    with pytest.raises(ConfigurationError) as raised:
+        null_probe_signal(bars.lazy(), {"seed": 1, "entry_time": "10:00", "root": "CL"})
+    message = str(raised.value)
+    assert "unknown null-probe root 'CL'" in message
+    assert "covered roots" in message
+    assert "ES" in message
+    assert "omit root" in message
+    with pytest.raises(ConfigurationError, match="root=123"):
+        null_probe_signal(bars.lazy(), {"root": 123})
+
+
+def test_the_config_builder_carries_a_non_default_root_into_the_signal() -> None:
+    nkd = null_probe_config(
+        risk_fraction="0.005",
+        account_size_usd="50000",
+        commission_usd="2.00",
+        start=dt.date(2024, 1, 1),
+        end=dt.date(2024, 1, 31),
+        root="NKD",
+        name="null-probe-nkd",
+    )
+    assert nkd["root"] == "NKD"
+    assert nkd["strategy"]["params"] == {"seed": 1, "entry_time": "10:00", "root": "NKD"}
+    es = null_probe_config(
+        risk_fraction="0.005",
+        account_size_usd="50000",
+        commission_usd="2.00",
+        start=dt.date(2024, 1, 1),
+        end=dt.date(2024, 1, 31),
+    )
+    # The default ES config stays byte-identical: no root key, the signal defaults to ES.
+    assert es["strategy"]["params"] == {"seed": 1, "entry_time": "10:00"}
+
+
 def test_an_unknown_parameter_is_refused() -> None:
     bars = frame([dt.date(2024, 3, 5)], [(10, 0)])
     with pytest.raises(ConfigurationError, match="entrytime"):

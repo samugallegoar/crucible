@@ -398,7 +398,10 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   `bracket_ticks(risk_fraction, account_size_usd, tick_value_usd)` is
   `round(risk_fraction * account_size_usd / tick_value)` in whole ticks (`ROUND_HALF_UP`,
   refused below one tick) and `null_probe_config(...)` writes the whole run cell, so the example
-  config is that function's output. Its expectancy is zero up to tick rounding, minus costs: the
+  config is that function's output. The signal places bars on the CME session calendar of its
+  `root` param (default `ES`; an unknown root is refused); `null_probe_config` writes `root` into
+  `strategy.params` when it is not ES and omits it for ES, so existing ES configs stay
+  byte-identical. Its expectancy is zero up to tick rounding, minus costs: the
   pass probability a prop evaluation reports for it measures the firm's rules and costs, not
   skill. `probe_entries` is the per-trade-date-session direction table the tests and the
   calibration report read.
