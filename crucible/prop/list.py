@@ -25,7 +25,7 @@ def default_root() -> Path:
     return Path(__file__).resolve().parents[2] / "rulesets" / "prop"
 
 
-def _files(root: Path) -> list[Path]:
+def ruleset_files(root: Path) -> list[Path]:
     """The ruleset files under ``root``: a cost-assumption file is versioned data, not a ruleset."""
     return sorted(
         path
@@ -34,6 +34,10 @@ def _files(root: Path) -> list[Path]:
         and not path.name.endswith(".verification.yaml")
         and not is_cost_assumption(path, root)
     )
+
+
+def _files(root: Path) -> list[Path]:
+    return ruleset_files(root)
 
 
 def list_document(root: str | Path | None = None, *, firm: str | None = None) -> dict[str, object]:

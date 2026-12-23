@@ -8,6 +8,34 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: batch mode for `crucible prop confirm` (ADR-0118)
+- **`crucible prop confirm`** now accepts a batch of one firm's rulesets: several `FILE`
+  arguments or `--firm FIRM [--root DIR] [--exclude GLOB ...]` (a glob matching nothing, an empty
+  selection, FILEs plus `--firm`, mixed firms and unverifiable/invalid files are refused before
+  anything is printed). Every file is loaded and validated up front; already verified rulesets
+  are skipped and listed as skipped; synthetic/incomplete-attribution rulesets refuse the batch by
+  name. The review groups identical items (rule / pass condition / fee / not_modeled / conflict,
+  compared on full content including phase, values, evidence, source and assumption) once with
+  the rulesets they apply to (`all N` or the ids), prints the actual rule values and ruleset
+  context (instruments, commissions, reset), then a per-ruleset line with id, version, size, full
+  content hash and conflicts/assumptions/material-not_modeled counts. `--review` prints that same
+  review with no TTY and writes nothing.
+- **Confirmation** still requires a real TTY. The batch digest is the SHA-256 of the canonical
+  sorted `(ruleset_id, version, ruleset_sha256)` list; the owner types the exact number of
+  rulesets and the first 12 hex of the digest. After the prompts every file is reloaded and any
+  content hash changed since display refuses the batch with nothing written. One ordinary sidecar
+  is written per ruleset through `write_verification_sidecar` with a batch `confirmation_note`
+  (count and full digest); a mid-write failure names what was written and what was not and a
+  rerun skips the written ones. `--json` reports written sidecars, skipped ones and the batch
+  digest. Single-file mode is unchanged and `prop confirm` stays absent from MCP.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` (selection/refusals, mixed firms,
+  invalid and synthetic files, skipped verified, grouping and values, review completeness over
+  all 201 real rulesets read-only, `--review` without TTY, wrong count/digest, hash change between
+  review and write, mid-write failure and rerun, sidecar verifies and tamper unverifies, single
+  mode unchanged, CLI `--json`, no MCP confirm tool).
+- **Docs:** ADR-0118 (new; amends ADR-0107 section 2 with a pointer), `docs/modules/cli.md`,
+  `docs/modules/prop.md`, `docs/USAGE.md`, generated docs regenerated (`tools.docgen`).
+
 ### Fixed: the null probe uses its run root's session calendar (ADR-0117)
 - **`examples/null_probe/futures_signal.py`** placed bars against `calendar_for(DEFAULT_ROOT)`
   unconditionally, while `null_probe_config` accepts any supported root: a probe on a root whose

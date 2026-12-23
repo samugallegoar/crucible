@@ -321,7 +321,13 @@ evaluation).
 - **`crucible prop confirm <ruleset.yaml>`** is the OWNER's verification step: it refuses without
   an interactive TTY (like `vault set-admin`), prints every rule with its evidence, quotation,
   URL, conflicts and assumptions, asks the owner to type the first 12 hex of `ruleset_sha256` and
-  writes `<file>.verification.yaml`. It is never exposed over MCP.
+  writes `<file>.verification.yaml`. Batch mode (ADR-0118) accepts several `FILE`s or
+  `--firm FIRM [--root DIR] [--exclude GLOB ...]` for one firm: it prints the grouped review once
+  per distinct item with the rulesets it applies to and the actual values, skips and lists
+  already verified rulesets, asks for the exact count and the first 12 hex of the batch digest,
+  reloads every file before writing one ordinary sidecar per ruleset, and `--review` prints that
+  same review with no TTY and writes nothing. `--json` reports the written sidecars, the skipped
+  ones and the batch digest. It is never exposed over MCP.
 - **`crucible schema --kind prop-ruleset`** prints the JSON Schema of a ruleset file and
   **`crucible schema --kind prop-attempt`** the JSON Schema of an attempt result (outcome, phases,
   breach, buffer, fees, payouts, coverage, estimate status, practical eligibility).

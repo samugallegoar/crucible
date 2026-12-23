@@ -144,5 +144,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0115](0115-segment-aware-timed-exit.md) | The timed exit resolves against the CME session's segments | accepted | Resolve the clock against the session, not the trade date's calendar day |
 | [0116](0116-prop-evaluation-fast-path.md) | A share-once-initialised, bar-skipping fast path for prop evaluations | accepted | Prepare the run once per process and share it read-only. `_AttemptInputs` in `crucible/prop/attempt.py` precomputes, once per worker (or once per direct `simulate_attempt` call): the validated … |
 | [0117](0117-null-probe-one-entry-per-session.md) | The null probe enters exactly once per trade-date session | accepted | Fix the probe, not the engine. `examples/null_probe/futures_signal.py` places every bar in its CME trade-date session with the published calendar (`cme_sessions.assign_bars`, ADR-0091) of the run's … |
+| [0118](0118-batch-prop-confirm.md) | Batch mode for `crucible prop confirm` | accepted | `crucible prop confirm` accepts a batch of rulesets from ONE firm: either several FILE arguments or `--firm FIRM [--root DIR] [--exclude GLOB ...]` |
 
 <!-- END GENERATED: adr-index -->

@@ -125,6 +125,7 @@ __all__ = [
     "TrailingLock",
     "Verification",
     "VerificationRecord",
+    "attribution_problems",
     "is_pass_condition",
     "load_registry",
     "load_ruleset",
@@ -309,18 +310,10 @@ class PropRuleset(BaseModel):
                 f"not check every rule, missing {unchecked}"
             )
             raise ValueError(msg)
-        sources = [(rule_id, rule.source) for rule_id, rule in self._all_rules()]
-        sources += [(f"not_modeled {n.rule}", n.source) for n in self.not_modeled]
-        sources += [(f"conflict {c.conflict_id}", c.selected_source) for c in self.conflicts]
-        problems = [
-            f"{where}: synthetic attribution" for where, source in sources if source.synthetic
-        ]
-        problems += [
-            f"{where}: incomplete attribution" for where, source in sources if not source.complete
-        ]
+        problems = attribution_problems(self)
         if problems:
             msg = f"ruleset {self.ruleset_id} v{self.version} cannot be verified: " + "; ".join(
-                sorted(set(problems))
+                problems
             )
             raise ValueError(msg)
 
@@ -476,6 +469,18 @@ def verified_copy(ruleset: PropRuleset, path: str | Path) -> PropRuleset:
     except ValueError:
         return ruleset
     return candidate
+
+
+def attribution_problems(ruleset: PropRuleset) -> tuple[str, ...]:
+    """Why the ruleset's attributions keep it from being verified, sorted (empty when complete)."""
+    sources = [(rule_id, rule.source) for rule_id, rule in ruleset._all_rules()]
+    sources += [(f"not_modeled {n.rule}", n.source) for n in ruleset.not_modeled]
+    sources += [(f"conflict {c.conflict_id}", c.selected_source) for c in ruleset.conflicts]
+    problems = [f"{where}: synthetic attribution" for where, source in sources if source.synthetic]
+    problems += [
+        f"{where}: incomplete attribution" for where, source in sources if not source.complete
+    ]
+    return tuple(sorted(set(problems)))
 
 
 def _read(path: Path, *, with_sidecar: bool = True) -> PropRuleset:
