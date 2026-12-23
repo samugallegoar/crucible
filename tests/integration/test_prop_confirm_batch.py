@@ -313,6 +313,7 @@ def test_review_groups_by_identity_flattens_variants_and_prints_summary() -> Non
     text = "\n".join(lines)
     flat = _compact(text)
     assert lines[0] == "batch review: firm SyntheticFirm A, 3 ruleset(s)"
+    assert "#n refers to the ruleset numbered n in the Per ruleset list" in text
     assert "fields not shown are not set" in text
     assert f"batch digest: {batch_digest([first, second, different])}" in text
     assert (
@@ -321,11 +322,12 @@ def test_review_groups_by_identity_flattens_variants_and_prints_summary() -> Non
     )
     assert "Phase evaluation - all 3" in text
     assert "starting_balance_usd:" in text
-    assert _compact("50000 -> one, two") in flat
-    assert _compact("100000 -> three") in flat
+    # sorted order is one (#1), three (#2), two (#3): the two 50k files are #1 and #3
+    assert _compact("50000 -> #1, #3") in flat
+    assert _compact("100000 -> #2") in flat
     assert "amount_usd:" in text
-    assert _compact("2500 -> one, two") in flat
-    assert _compact("4000 -> three") in flat
+    assert _compact("2500 -> #1, #3") in flat
+    assert _compact("4000 -> #2") in flat
     assert "basis: equity" in text
     assert "applies to: all 3" in text
     assert "assumption: drawdown_is_equity_based" in text
@@ -335,16 +337,100 @@ def test_review_groups_by_identity_flattens_variants_and_prints_summary() -> Non
     assert '"amount_usd"' not in text
     assert '"lock"' not in text
     assert "per_side_usd.ES: 2.00" in text
-    for ruleset in (first, second, different):
+    for number, ruleset in enumerate((first, different, second), start=1):
         expected = _compact(
-            f"{ruleset.ruleset_id} v{ruleset.version} size={ruleset.account_size_usd} "
-            f"sha256={ruleset.ruleset_sha256} conflicts=1 assumptions=1 material_not_modeled=1"
+            f"#{number} {ruleset.ruleset_id} v{ruleset.version} "
+            f"size={ruleset.account_size_usd} sha256={ruleset.ruleset_sha256} "
+            f"conflicts=1 assumptions=1 material_not_modeled=1"
         )
         assert expected in flat
     assert "Conflicts (1 distinct):" in text
     assert "conflict drawdown-conflict" in text
     assert "Material not_modeled (1 distinct):" in text
     assert "not_modeled news_trading" in text
+    assert all(len(line) <= 100 for line in lines)
+
+
+def test_review_numbers_rulesets_and_compresses_ranges_only_elsewhere() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    ids = ["rs-a", "rs-b", "rs-c", "rs-d", "rs-e"]
+    rulesets = [
+        _ruleset(ids[0], drawdown="1000", include_target=True, with_conflict=False),
+        _ruleset(ids[1], drawdown="1000", include_target=True, with_conflict=False),
+        _ruleset(ids[2], drawdown="1000", include_target=False, with_conflict=False),
+        _ruleset(ids[3], drawdown="2000", include_target=False, with_conflict=False),
+        _ruleset(ids[4], drawdown="1000", include_target=False, with_conflict=False),
+    ]
+    model = build_review_model(rulesets)
+    lines = render_review(model)
+    text = "\n".join(lines)
+    flat = _compact(text)
+    assert "#n refers to the ruleset numbered n in the Per ruleset list" in text
+    for number, ruleset_id in enumerate(ids, start=1):
+        assert f"#{number} {ruleset_id} v1" in text
+    # a non-consecutive set compresses as #1-3, #5
+    assert _compact("1000 -> #1-3, #5") in flat
+    assert _compact("2000 -> #4") in flat
+    # target only in #1 and #2: only in is shorter than all but
+    assert _compact("only in #1-2") in flat
+    assert "applies to: all 5" in text
+    # only the Per ruleset list uses the ruleset ids; everywhere else is #n
+    list_start = text.index("Per ruleset (")
+    list_end = text.index("\n\n", list_start)
+    rest = text[list_end:]
+    assert "rs-" not in rest
+    # missing #1-2 is shorter than listing the three rulesets that have the target
+    other = [
+        _ruleset(ids[0], include_target=False, with_conflict=False),
+        _ruleset(ids[1], include_target=False, with_conflict=False),
+        _ruleset(ids[2], include_target=True, with_conflict=False),
+        _ruleset(ids[3], include_target=True, with_conflict=False),
+        _ruleset(ids[4], include_target=True, with_conflict=False),
+    ]
+    other_flat = _compact("\n".join(render_review(build_review_model(other))))
+    assert _compact("all but #1-2") in other_flat
+
+
+def test_review_prints_quote_url_under_one_source_line_and_dedupes_url_per_phase() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    ruleset = _ruleset("one", with_conflict=False)
+    lines = render_review(build_review_model([ruleset]))
+    text = "\n".join(lines)
+    phase_start = text.index("Rules by phase:")
+    phase_end = text.index("Ruleset context:")
+    phase = text[phase_start:phase_end]
+    phase_lines = phase.splitlines()
+    source_lines = [line.strip() for line in phase_lines if line.strip().startswith("source [S")]
+    assert len(source_lines) == 3  # drawdown rule, target pass condition, monthly fee
+    assert all("->" not in line for line in source_lines)
+    # the same source is repeated in this phase: quote every time, url only the first time
+    assert sum(1 for line in phase_lines if line.strip().startswith("quote:")) == 3
+    assert sum(1 for line in phase_lines if line.strip().startswith("url:")) == 1
+    # the Sources appendix still has the URL
+    appendix = text[text.index("Sources (") :]
+    source_entry = appendix.splitlines()
+    assert any(line.strip().startswith("url:") for line in source_entry)
+    assert all(len(line) <= 100 for line in lines)
+
+
+def test_review_source_variants_carry_compressed_membership() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    raw_a = _ruleset("alpha", with_conflict=False).model_dump(mode="json")
+    raw_b = _ruleset("beta", with_conflict=False).model_dump(mode="json")
+    raw_b["phases"][0]["rules"][0]["source"]["quote"] = "A different quote for beta"
+    a = PropRuleset.model_validate(raw_a)
+    b = PropRuleset.model_validate(raw_b)
+    lines = render_review(build_review_model([a, b]))
+    # both source variants are shown with their own membership
+    rule_lines = [
+        line.strip()
+        for line in lines
+        if line.strip().startswith("source [S") and line.strip().endswith(("-> #1", "-> #2"))
+    ]
+    assert len(rule_lines) == 2
     assert all(len(line) <= 100 for line in lines)
 
 
@@ -361,7 +447,7 @@ def test_review_shows_scope_and_not_set_variants() -> None:
     text = "\n".join(render_review(model))
     flat = _compact(text)
     assert "pass condition evaluation.target: profit_target" in text
-    assert _compact("all but: two") in flat
+    assert _compact("all but #4") in flat
     raw_b = _ruleset("two", include_target=True, with_conflict=False).model_dump(mode="json")
     del raw_b["phases"][0]["rules"][0]["description"]
     b_without = PropRuleset.model_validate(raw_b)
@@ -369,8 +455,8 @@ def test_review_shows_scope_and_not_set_variants() -> None:
     text2 = "\n".join(render_review(model2))
     flat2 = _compact(text2)
     assert "description:" in text2
-    assert _compact("(not set) -> two") in flat2
-    assert _compact("Edited description -> one") in flat2
+    assert _compact("(not set) -> #2") in flat2
+    assert _compact("Edited description -> #1") in flat2
 
 
 def test_review_section_order_is_per_ruleset_judgement_rules_context_sources() -> None:
@@ -572,9 +658,11 @@ def test_review_model_is_complete_and_rendered_on_every_real_firm_ruleset() -> N
             assert summary.material_not_modeled == sum(
                 1 for entry in ruleset.not_modeled if entry.materiality != "immaterial"
             )
+            assert summary.number in range(1, len(model.summaries) + 1)
+            assert summary.label == f"#{summary.number}"
             assert (
                 _compact(
-                    f"{summary.ruleset_id} v{summary.version} "
+                    f"#{summary.number} {summary.ruleset_id} v{summary.version} "
                     f"size={summary.account_size_usd} sha256={summary.sha256} "
                     f"conflicts={summary.conflicts} assumptions={summary.assumptions} "
                     f"material_not_modeled={summary.material_not_modeled}"
@@ -743,6 +831,26 @@ _MUTATIONS: list[tuple[tuple[object, ...], object]] = [
     (("conflicts", 0, "alternatives", 0, "source", "quote"), "Changed alternative quote"),
     (("conflicts", 0, "selected_source", "quote"), "Changed selected source quote"),
 ]
+
+
+def test_swapping_the_values_of_two_rulesets_changes_the_text() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    first = _ruleset("alpha", drawdown="2500", with_conflict=False)
+    second = _ruleset("beta", drawdown="3500", with_conflict=False)
+    before = "\n".join(render_review(build_review_model([first, second])))
+    raw_first = first.model_dump(mode="json")
+    raw_second = second.model_dump(mode="json")
+    raw_first["phases"][0]["rules"][0], raw_second["phases"][0]["rules"][0] = (
+        raw_second["phases"][0]["rules"][0],
+        raw_first["phases"][0]["rules"][0],
+    )
+    swapped_first = PropRuleset.model_validate(raw_first)
+    swapped_second = PropRuleset.model_validate(raw_second)
+    after = "\n".join(render_review(build_review_model([swapped_first, swapped_second])))
+    assert before != after
+    assert _compact("2500 -> #1") in _compact(before)
+    assert _compact("2500 -> #2") in _compact(after)
 
 
 @pytest.mark.parametrize(("path", "new_value"), _MUTATIONS)

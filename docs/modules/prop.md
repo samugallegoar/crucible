@@ -195,14 +195,17 @@
   loads and validates every file before printing, skips and lists already verified rulesets and
   refuses unverifiable ones up front; `build_review_model`/`render_review`/`review_lines` group by
   identity (section, phase_id, rule/pass/fee, rule_id, kind; not_modeled by rule; conflict by id;
-  context by field) and render plain text wrapped at 100 columns: per-ruleset list first, then
+  context by field) and render plain text wrapped at 100 columns: numbered per-ruleset list first
+  (`#1 id v1 size=...`, full sha256, counts; `#n` is defined at the top and used everywhere else
+  compressed as ranges like `#3-10, #15`, `all 26`, `all but #1-2`, `only in #1-2`), then
   conflicts, "Assumptions to accept" (each distinct assumption with rationale and touched
   rules/rulesets), material not_modeled, rules by phase (with a short per-phase starting-balance/
-  limits block and flattened dotted fields, shared once and differing values as variants with
-  `only in:`/`all but:` scope), immaterial not_modeled, ruleset context, and a numbered Sources
-  appendix (`[S12]`, each distinct source once; quote and URL next to each block, hashes and
-  transcription data in the appendix). Null/empty/false-default fields are omitted ("fields not
-  shown are not set"). `batch_digest` hashes the canonical sorted `(ruleset_id, version,
+  limits block and flattened dotted fields, shared once and differing values as variants), immaterial
+  not_modeled, ruleset context, and a numbered Sources appendix (`[S12]`, each distinct source once).
+  Each block prints `source [S12]` (with `-> #1-5` only when the source variant's members differ from
+  its block) followed by `quote:` and `url:`; a source repeated within one phase repeats the quote
+  but not the URL, which stays in the appendix with hashes and transcription data.
+  Null/empty/false-default fields are omitted ("fields not shown are not set"). `batch_digest` hashes the canonical sorted `(ruleset_id, version,
   ruleset_sha256)` list; confirmation prints a short recap, asks for the count and the 12-hex
   digest prefix, reloads every file and refuses any changed content hash before writing one
   ordinary sidecar per ruleset. `--review` prints the same review with no TTY and writes nothing.

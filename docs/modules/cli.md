@@ -323,8 +323,8 @@ evaluation).
   URL, conflicts and assumptions, asks the owner to type the first 12 hex of `ruleset_sha256` and
   writes `<file>.verification.yaml`. Batch mode (ADR-0118) accepts several `FILE`s or
   `--firm FIRM [--root DIR] [--exclude GLOB ...]` for one firm: it prints a plain-text review
-  wrapped at 100 columns (per-ruleset list, conflicts, assumptions to accept, material
-  not_modeled, rules by phase with flattened field variants and `only in:`/`all but:` scope,
+  wrapped at 100 columns (numbered per-ruleset list with `#n` range references, conflicts,
+  assumptions to accept, material not_modeled, rules by phase with flattened field variants,
   immaterial not_modeled, ruleset context, numbered Sources appendix), skips and lists already
   verified rulesets, prints a short recap, asks for the exact count and the first 12 hex of the
   batch digest, reloads every file before writing one ordinary sidecar per ruleset, and `--review`

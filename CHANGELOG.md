@@ -36,6 +36,16 @@ kind of change is recorded).
 - **Docs:** ADR-0118 (new; amends ADR-0107 section 2 with a pointer), `docs/modules/cli.md`,
   `docs/modules/prop.md`, `docs/USAGE.md`, generated docs regenerated (`tools.docgen`).
 
+### Changed: prop confirm batch review numbers rulesets and dedupes source URLs (ADR-0118)
+- **`crucible prop confirm` batch review / `--review`** now numbers the rulesets in the
+  Per ruleset list (`#1 ...`, sorted order, full sha256 retained) and says at the top that `#n`
+  refers to that list. Everywhere else only those numbers appear, compressed as ranges
+  (`-> #3-10, #15`, `all 26`, `all but #1-2`, `only in #1-2`). Each `source [S12]` header now owns
+  its `quote:` and `url:` lines, with `-> #1-5` only when the source variant's members differ from
+  the block's members; a source repeated within one phase prints the quote again but omits the URL
+  (the Sources appendix keeps it). Tests cover numbering/ranges, source header and per-phase URL
+  suppression, and swapping two rulesets' values changes the text; docs updated.
+
 ### Changed: prop confirm batch review is grouped readable text, not raw JSON (ADR-0118)
 - **`crucible prop confirm` batch review / `--review`** now renders an internal grouped model as
   plain text wrapped at 100 columns instead of per-member JSON. Order: per-ruleset list first

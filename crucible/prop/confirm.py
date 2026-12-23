@@ -23,7 +23,6 @@ import hashlib
 import re
 import sys
 import textwrap
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -359,8 +358,9 @@ def prepare_batch(
 
 @dataclass(frozen=True)
 class RulesetSummary:
-    """One ruleset line of the per-ruleset list."""
+    """One ruleset line of the per-ruleset list (``number`` is its ``#n`` reference)."""
 
+    number: int
     ruleset_id: str
     version: int
     label: str
@@ -604,21 +604,10 @@ def _assumption_count(ruleset: PropRuleset) -> int:
     return count
 
 
-def _labels_for(rulesets: Sequence[PropRuleset]) -> dict[int, str]:
-    counts = Counter(ruleset.ruleset_id for ruleset in rulesets)
-    return {
-        id(ruleset): (
-            ruleset.ruleset_id
-            if counts[ruleset.ruleset_id] == 1
-            else f"{ruleset.ruleset_id} v{ruleset.version}"
-        )
-        for ruleset in rulesets
-    }
-
-
-def _summary(label: str, ruleset: PropRuleset) -> RulesetSummary:
+def _summary(number: int, label: str, ruleset: PropRuleset) -> RulesetSummary:
     material = sum(1 for entry in ruleset.not_modeled if entry.materiality != "immaterial")
     return RulesetSummary(
+        number=number,
         ruleset_id=ruleset.ruleset_id,
         version=ruleset.version,
         label=label,
@@ -715,11 +704,15 @@ def build_review_model(
     skipped_list = sorted(
         skipped, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
     )
-    labels = _labels_for(pending)
+    labels = {id(ruleset): f"#{number}" for number, ruleset in enumerate(pending, start=1)}
     all_labels = tuple(labels[id(ruleset)] for ruleset in pending)
-    summaries = tuple(_summary(labels[id(ruleset)], ruleset) for ruleset in pending)
+    summaries = tuple(
+        _summary(number, labels[id(ruleset)], ruleset)
+        for number, ruleset in enumerate(pending, start=1)
+    )
     skipped_summaries = tuple(
         RulesetSummary(
+            number=0,
             ruleset_id=ruleset.ruleset_id,
             version=ruleset.version,
             label=ruleset.ruleset_id,
@@ -919,6 +912,28 @@ def build_review_model(
 # ------------------------------------------------------------------------ review text
 
 
+def _compress_labels(labels: Sequence[str]) -> str:
+    numbers = sorted({int(label[1:]) for label in labels})
+    if not numbers:
+        return ""
+    ranges: list[str] = []
+    start = previous = numbers[0]
+    for number in numbers[1:]:
+        if number == previous + 1:
+            previous = number
+            continue
+        ranges.append(f"#{start}-{previous}" if start != previous else f"#{start}")
+        start = previous = number
+    ranges.append(f"#{start}-{previous}" if start != previous else f"#{start}")
+    return ", ".join(ranges)
+
+
+def _member_text(labels: Sequence[str], all_labels: Sequence[str]) -> str:
+    if len(labels) == len(all_labels) and len(all_labels) > 1:
+        return f"all {len(all_labels)}"
+    return _compress_labels(labels)
+
+
 def _scope_text(members: Sequence[str], all_labels: Sequence[str]) -> str:
     member_set = set(members)
     all_set = set(all_labels)
@@ -926,8 +941,8 @@ def _scope_text(members: Sequence[str], all_labels: Sequence[str]) -> str:
         return f"all {len(all_labels)}"
     missing = [label for label in all_labels if label not in member_set]
     if len(missing) < len(members):
-        return "all but: " + ", ".join(missing)
-    return "only in: " + ", ".join(members)
+        return f"all but {_compress_labels(missing)}"
+    return f"only in {_compress_labels(members)}"
 
 
 def _render_field_lines(
@@ -940,12 +955,7 @@ def _render_field_lines(
         return [f"{indent}{field.path}: {value}"]
     lines = [f"{indent}{field.path}:"]
     for value, labels in field.values:
-        scope = (
-            _scope_text(labels, all_labels)
-            if len(labels) == len(all_labels) and len(all_labels) > 1
-            else ", ".join(labels)
-        )
-        lines.append(f"{indent}  {value} -> {scope}")
+        lines.append(f"{indent}  {value} -> {_member_text(labels, all_labels)}")
     return lines
 
 
@@ -961,12 +971,6 @@ def _ref_memberships(fields: Iterable[FieldValues]) -> dict[str, tuple[str, ...]
     return {ref: tuple(labels) for ref, labels in memberships.items()}
 
 
-def _labels_text(labels: Sequence[str], all_labels: Sequence[str]) -> str:
-    if len(labels) == len(all_labels) and len(all_labels) > 1:
-        return f"all {len(all_labels)}"
-    return ", ".join(labels)
-
-
 def _render_quotes(
     refs: Sequence[str],
     sources: dict[str, SourceEntry],
@@ -975,6 +979,7 @@ def _render_quotes(
     memberships: dict[str, tuple[str, ...]] | None = None,
     block_members: Sequence[str] = (),
     all_labels: Sequence[str] = (),
+    seen: set[tuple[str, str | None, str | None]] | None = None,
 ) -> list[str]:
     lines: list[str] = []
     ordered = sorted(refs, key=_ref_number)
@@ -986,15 +991,18 @@ def _render_quotes(
             provided_by = entry.field("provided_by")
             url = f"provided by {provided_by}" if provided_by else "(not set)"
         labels = memberships.get(ref, tuple(block_members)) if memberships else tuple(block_members)
-        differs = len(ordered) > 1 or set(labels) != set(block_members)
-        prefix = f"quote {ref} -> {_labels_text(labels, all_labels)}" if differs else f"quote {ref}"
+        header = f"source {ref}"
+        if set(labels) != set(block_members):
+            header += f" -> {_member_text(labels, all_labels)}"
+        lines.append(f"{indent}{header}")
         if quote is not None:
-            lines.append(f"{indent}{prefix}: {quote}")
-        if url is not None:
-            url_prefix = (
-                f"url {ref} -> {_labels_text(labels, all_labels)}" if differs else f"url {ref}"
-            )
-            lines.append(f"{indent}{url_prefix}: {url}")
+            lines.append(f"{indent}  quote: {quote}")
+        pair = (ref, quote, url)
+        repeated = seen is not None and pair in seen
+        if not repeated:
+            lines.append(f"{indent}  url: {url}")
+        if seen is not None:
+            seen.add(pair)
     return lines
 
 
@@ -1011,6 +1019,8 @@ def _render_block(
     all_labels: Sequence[str],
     sources: dict[str, SourceEntry],
     indent: str = "  ",
+    *,
+    seen: set[tuple[str, str | None, str | None]] | None = None,
 ) -> list[str]:
     lines = [
         f"{indent}{_block_header(block)}",
@@ -1026,6 +1036,7 @@ def _render_block(
             memberships=_ref_memberships(block.fields),
             block_members=block.members,
             all_labels=all_labels,
+            seen=seen,
         )
     )
     return lines
@@ -1056,14 +1067,15 @@ def render_review(model: ReviewModel) -> list[str]:
         f"batch review: firm {model.firm or '(none)'}, {model.total} ruleset(s)",
         f"batch digest: {model.digest}",
         "fields not shown are not set (null, empty, false, or absent)",
+        "#n refers to the ruleset numbered n in the Per ruleset list below.",
         "",
         f"Per ruleset ({model.total}):",
     ]
     for summary in model.summaries:
         lines.append(
-            f"  {summary.ruleset_id} v{summary.version} size={summary.account_size_usd} "
-            f"sha256={summary.sha256} conflicts={summary.conflicts} "
-            f"assumptions={summary.assumptions} "
+            f"  #{summary.number} {summary.ruleset_id} v{summary.version} "
+            f"size={summary.account_size_usd} sha256={summary.sha256} "
+            f"conflicts={summary.conflicts} assumptions={summary.assumptions} "
             f"material_not_modeled={summary.material_not_modeled}"
         )
     if model.total == 0:
@@ -1101,8 +1113,17 @@ def render_review(model: ReviewModel) -> list[str]:
             lines.append(f"  Phase {phase.phase_id} - {_scope_text(phase.members, all_labels)}")
             for field in phase.fields:
                 lines.extend(_render_field_lines(field, "    ", all_labels))
+            seen_in_phase: set[tuple[str, str | None, str | None]] = set()
             for block in phase.blocks:
-                lines.extend(_render_block(block, all_labels, sources, indent="    "))
+                lines.extend(
+                    _render_block(
+                        block,
+                        all_labels,
+                        sources,
+                        indent="    ",
+                        seen=seen_in_phase,
+                    )
+                )
             lines.append("")
 
     if model.immaterial_not_modeled:

@@ -22,21 +22,25 @@ migration, synthetic or incomplete attribution).
 **One review, readable.** All files are loaded and validated before anything is printed. Already
 verified rulesets are skipped and listed as skipped. The review is built as an internal grouped
 model and rendered as plain text wrapped at 100 columns (no JSON). Order: per-ruleset list first
-(id, version, size, full content hash and counts of conflicts, assumptions and non-immaterial
-not_modeled items), then what needs judgement first — conflicts, an "Assumptions to accept" section
-listing each distinct assumption with its rationale and the rules/rulesets it touches (rules refer
-to it by name), and material not_modeled — then rules by phase, immaterial not_modeled, ruleset
-context (by field) and a numbered Sources appendix. Identities are `(section, phase_id,
-rule/pass/fee, rule_id, kind)`, `not_modeled` by rule, conflicts by conflict id and context by
-field; each identity appears once with the rulesets it applies to (`all N`, `only in:` or `all
-but:` when shorter). Inside a block fields are flattened to dotted `name: value` lines: fields
-shared by every member are printed once, differing fields show one line per distinct value with
-the rulesets it applies to, and a field unset in some members shows `(not set) -> ids`. Nulls,
-empty lists and false defaults are omitted; the top says "fields not shown are not set". Phase
-starting balance and limits are a separate short per-phase block. Next to each rule/conflict/
-not_modeled block the quote and URL are printed by source reference; snapshot hash, retrieved_at,
-section, image transcription and other attribution data live once per distinct source in the
-Sources appendix as `[S12]`. `--review` prints this same review, needs no TTY and asks nothing; it
+(numbered `#1 topstep-... v1 size=...`, in sorted order, with the full content hash and counts of
+conflicts, assumptions and non-immaterial not_modeled items), then what needs judgement first —
+conflicts, an "Assumptions to accept" section listing each distinct assumption with its rationale
+and the rules/rulesets it touches (rules refer to it by name), and material not_modeled — then
+rules by phase, immaterial not_modeled, ruleset context (by field) and a numbered Sources appendix.
+The top says `#n` refers to the numbered Per ruleset list; everywhere else only those numbers are
+used, compressed as ranges (`-> #3-10, #15`, `all 26`, `all but #1-2`, `only in #1-2`).
+Identities are `(section, phase_id, rule/pass/fee, rule_id, kind)`, `not_modeled` by rule,
+conflicts by conflict id and context by field; each identity appears once with the rulesets it
+applies to. Inside a block fields are flattened to dotted `name: value` lines: fields shared by
+every member are printed once, differing fields show one line per distinct value with the ruleset
+numbers it applies to, and a field unset in some members shows `(not set) -> #n`. Nulls, empty
+lists and false defaults are omitted; the top says "fields not shown are not set". Phase starting
+balance and limits are a separate short per-phase block. Next to each rule/conflict/not_modeled
+block one source header (`source [S12] -> #1-5`, with the member list omitted when the source's
+variant is exactly the block's members) owns its `quote:` and `url:` lines; within one phase the
+same source prints its quote again but only the first URL, because the numbered Sources appendix
+holds every distinct source's URL, snapshot hash, retrieved_at, section, image transcription and
+other attribution data once. `--review` prints this same review, needs no TTY and asks nothing; it
 writes nothing.
 
 **One human gate, not a weaker one.** A batch still requires a real TTY. The batch digest is the
