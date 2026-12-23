@@ -567,6 +567,9 @@ uv run crucible prop validate path/to/ruleset.yaml --json   # the same document
 uv run crucible prop validate ruleset.yaml --snapshots-root DIR   # + the evidence self-check
 uv run crucible prop list --firm <firm> --json              # every ruleset, hash and evidence
 uv run crucible prop confirm path/to/ruleset.yaml           # OWNER ONLY: interactive TTY
+uv run crucible prop confirm path/to/a.yaml path/to/b.yaml  # OWNER ONLY: batch, one firm
+uv run crucible prop confirm --firm ftmo --exclude '*-150k.yaml'   # OWNER ONLY: one firm's batch
+uv run crucible prop confirm --firm ftmo --review           # read-only review, needs no TTY
 uv run crucible schema --kind prop-ruleset                  # the file's JSON Schema
 uv run crucible schema --kind prop-attempt                  # the result's JSON Schema
 ```
@@ -575,7 +578,17 @@ uv run crucible schema --kind prop-attempt                  # the result's JSON 
 conflicts, unmodeled rules by materiality and verification status; a v1 file is shown as
 `pending_migration`. `prop confirm` is the owner's step only: it refuses without a TTY, prints
 every rule with its quotation and URL, asks for the first 12 hex of the content hash and writes
-`<file>.verification.yaml`. It is never exposed over MCP. `rulesets/prop/INDEX.json` is generated
+`<file>.verification.yaml`. It is never exposed over MCP. Batch mode (ADR-0118) accepts several
+FILEs or `--firm FIRM [--root DIR] [--exclude GLOB ...]` for ONE firm, loads and validates every
+file first, skips and lists already verified rulesets, and prints a plain-text review wrapped at
+100 columns: numbered per-ruleset list (`#1 id v1 size=...`, with `#n` used in compressed ranges
+like `#3-10, #15`, `all 26`, `all but #1-2` everywhere else), conflicts, assumptions to accept,
+material not_modeled, rules by phase with flattened field variants, immaterial not_modeled,
+ruleset context, and a numbered Sources appendix (`source [S12]` owns its quote and URL, except a
+repeated source within one phase omits the URL; metadata in the appendix). It then prints a short recap, asks for the exact count AND the first 12 hex of the batch
+digest, reloads every file before writing, and writes one ordinary sidecar per ruleset with a
+batch `confirmation_note`. `--review` prints that same review without a TTY and writes nothing;
+`--json` reports the written sidecars, the skipped ones and the batch digest. `rulesets/prop/INDEX.json` is generated
 by `uv run python -m tools.docgen --write` and is append-only.
 
 `prop validate` changes no file. With `--snapshots-root DIR` it also runs the evidence self-check

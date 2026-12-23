@@ -25,7 +25,7 @@ def default_root() -> Path:
     return Path(__file__).resolve().parents[2] / "rulesets" / "prop"
 
 
-def _files(root: Path) -> list[Path]:
+def ruleset_files(root: Path) -> list[Path]:
     """The ruleset files under ``root``: a cost-assumption file is versioned data, not a ruleset."""
     return sorted(
         path
@@ -45,7 +45,7 @@ def list_document(root: str | Path | None = None, *, firm: str | None = None) ->
         )
         raise ConfigurationError(msg)
     entries: list[dict[str, object]] = []
-    for path in _files(base):
+    for path in ruleset_files(base):
         if firm is not None and path.parent.name != firm:
             continue
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))

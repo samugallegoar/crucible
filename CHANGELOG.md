@@ -8,6 +8,67 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: batch mode for `crucible prop confirm` (ADR-0118)
+- **`crucible prop confirm`** now accepts a batch of one firm's rulesets: several `FILE`
+  arguments or `--firm FIRM [--root DIR] [--exclude GLOB ...]` (a glob matching nothing, an empty
+  selection, FILEs plus `--firm`, mixed firms and unverifiable/invalid files are refused before
+  anything is printed). Every file is loaded and validated up front; already verified rulesets
+  are skipped and listed as skipped; synthetic/incomplete-attribution rulesets refuse the batch by
+  name. The review groups identical items (rule / pass condition / fee / not_modeled / conflict,
+  compared on full content including phase, values, evidence, source and assumption) once with
+  the rulesets they apply to (`all N` or the ids), prints the actual rule values and ruleset
+  context (instruments, commissions, reset), then a per-ruleset line with id, version, size, full
+  content hash and conflicts/assumptions/material-not_modeled counts. `--review` prints that same
+  review with no TTY and writes nothing.
+- **Confirmation** still requires a real TTY. The batch digest is the SHA-256 of the canonical
+  sorted `(ruleset_id, version, ruleset_sha256)` list; the owner types the exact number of
+  rulesets and the first 12 hex of the digest. After the prompts every file is reloaded and any
+  content hash changed since display refuses the batch with nothing written. One ordinary sidecar
+  is written per ruleset through `write_verification_sidecar` with a batch `confirmation_note`
+  (count and full digest); a mid-write failure names what was written and what was not and a
+  rerun skips the written ones. `--json` reports written sidecars, skipped ones and the batch
+  digest. Single-file mode is unchanged and `prop confirm` stays absent from MCP.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` (selection/refusals, mixed firms,
+  invalid and synthetic files, skipped verified, grouping and values, review completeness over
+  all 201 real rulesets read-only, `--review` without TTY, wrong count/digest, hash change between
+  review and write, mid-write failure and rerun, sidecar verifies and tamper unverifies, single
+  mode unchanged, CLI `--json`, no MCP confirm tool).
+- **Docs:** ADR-0118 (new; amends ADR-0107 section 2 with a pointer), `docs/modules/cli.md`,
+  `docs/modules/prop.md`, `docs/USAGE.md`, generated docs regenerated (`tools.docgen`).
+
+### Changed: prop confirm batch review numbers rulesets and dedupes source URLs (ADR-0118)
+- **`crucible prop confirm` batch review / `--review`** now numbers the rulesets in the
+  Per ruleset list (`#1 ...`, sorted order, full sha256 retained) and says at the top that `#n`
+  refers to that list. Everywhere else only those numbers appear, compressed as ranges
+  (`-> #3-10, #15`, `all 26`, `all but #1-2`, `only in #1-2`). Each `source [S12]` header now owns
+  its `quote:` and `url:` lines, with `-> #1-5` only when the source variant's members differ from
+  the block's members; a source repeated within one phase prints the quote again but omits the URL
+  (the Sources appendix keeps it). Tests cover numbering/ranges, source header and per-phase URL
+  suppression, and swapping two rulesets' values changes the text; docs updated.
+
+### Changed: prop confirm batch review is grouped readable text, not raw JSON (ADR-0118)
+- **`crucible prop confirm` batch review / `--review`** now renders an internal grouped model as
+  plain text wrapped at 100 columns instead of per-member JSON. Order: per-ruleset list first
+  (id, version, size, full hash, conflict/assumption/material-not_modeled counts), then conflicts,
+  "Assumptions to accept" (each distinct assumption with rationale and touched rules/rulesets;
+  rules refer to it by name), material not_modeled, rules by phase, immaterial not_modeled,
+  ruleset context by field, and a numbered Sources appendix (`[S12]`, each distinct source once;
+  quote and URL next to each block, hashes/transcription data only in the appendix). Identities
+  group by `(section, phase_id, rule/pass/fee, rule_id, kind)`, not_modeled by rule, conflicts by
+  conflict id and context by field; shared fields print once, differing values (including
+  descriptions, quotes, sources, evidence, assumptions and `(not set)`) print one line per
+  distinct value with the rulesets it applies to, and scope is `all N`, `only in:` or `all but:`
+  when shorter. Phase starting balance and limits are a separate short block. Null/empty/
+  false-default fields are omitted with "fields not shown are not set" at the top. Confirmation
+  prints a short recap (count, firm, conflict/assumption/material-not_modeled totals, digest)
+  before the two prompts. Selection, digest, reload check, write logic and single-file mode are
+  unchanged.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` now proves structural completeness on
+  every real ruleset of every firm (each ruleset/identity/field-path/value reconstructs from the
+  model and every model entry renders), plus a parametrized single-value mutation test over a real
+  ruleset; removed obsolete aliases `batch_review_lines`, `BatchResult.digest` and `list._files`.
+- **Docs:** ADR-0118, `docs/modules/cli.md`, `docs/modules/prop.md`, `docs/USAGE.md`.
+
 ### Fixed: the null probe uses its run root's session calendar (ADR-0117)
 - **`examples/null_probe/futures_signal.py`** placed bars against `calendar_for(DEFAULT_ROOT)`
   unconditionally, while `null_probe_config` accepts any supported root: a probe on a root whose

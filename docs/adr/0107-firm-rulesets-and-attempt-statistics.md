@@ -76,6 +76,11 @@ every result carries the status.
 - It shows each rule with its quotation and URL.
 - The owner must type the first 12 characters of the content hash.
 - The research agent cannot run it. Like `vault set-admin`, it is the owner's step.
+- **Batch amendment (ADR-0118):** `crucible prop confirm` also accepts several FILEs or
+  `--firm FIRM [--root DIR] [--exclude GLOB ...]` for one firm: one grouped review, two prompts
+  (count AND batch digest prefix), reload check before writing, one ordinary sidecar per ruleset,
+  and `--review` to print it without a TTY and without writing. The TTY requirement and the
+  owner-only rule are unchanged.
 
 ### 3. Vocabulary extensions
 

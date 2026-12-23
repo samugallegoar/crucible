@@ -1123,9 +1123,41 @@ def build_parser() -> argparse.ArgumentParser:
     prop_confirm = prop_sub.add_parser(
         "confirm",
         help="The OWNER's interactive verification: prints every rule, asks for the content "
-        "hash prefix and writes the sidecar. Refused without a TTY; never exposed over MCP",
+        "hash prefix and writes the sidecar. Batch mode confirms several rulesets of one firm "
+        "after the count and batch digest (ADR-0118). Refused without a TTY; never exposed over "
+        "MCP",
     )
-    prop_confirm.add_argument("ruleset", help="Path to a v2 ruleset YAML to verify")
+    prop_confirm.add_argument(
+        "rulesets",
+        nargs="*",
+        metavar="FILE",
+        help="Path(s) to v2 ruleset YAML files to verify; one file keeps the single-file flow, "
+        "several files are a batch (one firm)",
+    )
+    prop_confirm.add_argument(
+        "--firm",
+        default=None,
+        help="Select every ruleset file in this firm's directory under --root as a batch",
+    )
+    prop_confirm.add_argument(
+        "--root",
+        default=None,
+        help="Ruleset root for --firm (default: rulesets/prop beside the repository)",
+    )
+    prop_confirm.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Skip ruleset files whose file name matches GLOB; repeatable; a glob matching "
+        "nothing is refused",
+    )
+    prop_confirm.add_argument(
+        "--review",
+        action="store_true",
+        help="Print the batch review and write nothing. Needs no TTY and asks nothing; valid "
+        "for one file or a batch",
+    )
     _add_json(prop_confirm)
 
     product_commands.add_parsers(subparsers)
@@ -2780,13 +2812,68 @@ def _cmd_prop(args: argparse.Namespace) -> int:
     """``crucible prop validate|list|confirm`` (ADR-0106/0107)."""
     command = getattr(args, "prop_command", "validate")
     if command == "confirm":
-        from crucible.prop.confirm import confirm_ruleset
+        from crucible.prop.confirm import confirm_batch, confirm_ruleset
 
-        sidecar = confirm_ruleset(Path(args.ruleset))
+        files = [Path(path) for path in getattr(args, "rulesets", [])]
+        firm = getattr(args, "firm", None)
+        root = getattr(args, "root", None)
+        excludes = tuple(getattr(args, "exclude", []) or ())
+        review = bool(getattr(args, "review", False))
+        if len(files) == 1 and not review and firm is None and root is None and not excludes:
+            sidecar = confirm_ruleset(files[0])
+            if args.json:
+                machine.emit({"sidecar": str(sidecar), "status": "verified"})
+            else:
+                sys.stdout.write(f"wrote {sidecar}" + chr(10))
+            return 0
+        if review:
+            from io import StringIO
+
+            buffer = StringIO()
+            result = confirm_batch(
+                files,
+                firm=firm,
+                root=root,
+                excludes=excludes,
+                stdout=buffer,
+                review_only=True,
+            )
+            if args.json:
+                machine.emit(
+                    {
+                        "batch_digest": result.batch_digest,
+                        "written": [],
+                        "skipped": [str(path) for path in result.skipped],
+                        "review": buffer.getvalue(),
+                    }
+                )
+            else:
+                sys.stdout.write(buffer.getvalue())
+            return 0
+        confirmation_stdout = sys.stderr if args.json else sys.stdout
+        result = confirm_batch(
+            files,
+            firm=firm,
+            root=root,
+            excludes=excludes,
+            stdout=confirmation_stdout,
+        )
         if args.json:
-            machine.emit({"sidecar": str(sidecar), "status": "verified"})
+            machine.emit(
+                {
+                    "batch_digest": result.batch_digest,
+                    "written": [str(path) for path in result.written],
+                    "skipped": [str(path) for path in result.skipped],
+                }
+            )
         else:
-            sys.stdout.write(f"wrote {sidecar}" + chr(10))
+            for sidecar in result.written:
+                sys.stdout.write(f"wrote {sidecar}" + chr(10))
+            if not result.written and result.skipped:
+                sys.stdout.write(
+                    f"nothing to confirm: all {len(result.skipped)} selected ruleset(s) are "
+                    "already verified" + chr(10)
+                )
         return 0
     if command == "list":
         from crucible.prop.list import list_document
