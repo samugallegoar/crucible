@@ -16,6 +16,7 @@ from crucible.core.errors import ConfigurationError
 from crucible.prop.confirm import (
     batch_digest,
     confirm_batch,
+    manifest_lines,
     prepare_batch,
     review_lines,
 )
@@ -56,6 +57,8 @@ def _ruleset(
     synthetic: bool = False,
     with_assumption: bool = True,
     with_conflict: bool = True,
+    include_target: bool = True,
+    with_immaterial_not_modeled: bool = False,
 ) -> PropRuleset:
     source = _source(synthetic=synthetic)
     drawdown_rule: dict[str, Any] = {
@@ -134,11 +137,20 @@ def _ruleset(
                 "kind": "evaluation",
                 "starting_balance_usd": account_size,
                 "rules": [drawdown_rule],
-                "pass_conditions": [pass_condition],
+                "pass_conditions": [pass_condition] if include_target else [],
                 "fees": [fee],
             }
         ],
     }
+    if with_immaterial_not_modeled:
+        raw["not_modeled"].append(
+            {
+                "rule": "conduct_note",
+                "description": "An immaterial conduct note",
+                "materiality": "immaterial",
+                "source": _source("Synthetic immaterial note", synthetic=synthetic),
+            }
+        )
     if with_conflict:
         raw["conflicts"] = [
             {
@@ -277,7 +289,7 @@ def test_already_verified_rulesets_are_skipped_and_listed(tmp_path: Path) -> Non
         )
     text = out.read_text(encoding="utf-8")
     assert result.skipped == (verified,)
-    assert "skipped (already verified): 1" in text
+    assert "Skipped (already verified): 1" in text
     assert "already" in text
     assert "waiting" in text
     assert result.batch_digest == batch_digest([load_ruleset(pending)])
@@ -286,111 +298,465 @@ def test_already_verified_rulesets_are_skipped_and_listed(tmp_path: Path) -> Non
 # --------------------------------------------------------------------------------- review
 
 
-def test_review_groups_identical_items_and_shows_values_and_summary(tmp_path: Path) -> None:
+def _compact(text: str) -> str:
+    return "".join(text.split())
+
+
+def test_review_groups_by_identity_flattens_variants_and_prints_summary() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
     first = _ruleset("one", account_size="50000", drawdown="2500")
     second = _ruleset("two", account_size="50000", drawdown="2500")
     different = _ruleset("three", account_size="100000", drawdown="4000")
-    lines = review_lines([first, second, different])
+    model = build_review_model([first, second, different])
+    lines = render_review(model)
     text = "\n".join(lines)
-    assert "batch review: 3 ruleset(s) to confirm" in text
+    flat = _compact(text)
+    assert lines[0] == "batch review: firm SyntheticFirm A, 3 ruleset(s)"
+    assert "fields not shown are not set" in text
     assert f"batch digest: {batch_digest([first, second, different])}" in text
-    # the identical drawdown rule is printed once, followed by "all N" or the ids
-    header = "rule evaluation.max_drawdown: static_drawdown [assumption]"
-    assert text.count(header) == 2  # one for 50k (shared by one+two) and one for 100k
-    assert "applies to: one, two" in text
-    assert "applies to: three" in text
-    # actual values, not just the description
-    assert '"amount_usd":"2500"' in text
-    assert '"amount_usd":"4000"' in text
-    assert "amount_usd" in text
-    assert "per_side_usd" in text
-    assert '"ES":"2.00"' in text
-    # per-ruleset list: id, version, size, full hash, counts
+    assert (
+        sum(1 for line in lines if line.strip() == "rule evaluation.max_drawdown: static_drawdown")
+        == 1
+    )
+    assert "Phase evaluation - all 3" in text
+    assert "starting_balance_usd:" in text
+    assert _compact("50000 -> one, two") in flat
+    assert _compact("100000 -> three") in flat
+    assert "amount_usd:" in text
+    assert _compact("2500 -> one, two") in flat
+    assert _compact("4000 -> three") in flat
+    assert "basis: equity" in text
+    assert "applies to: all 3" in text
+    assert "assumption: drawdown_is_equity_based" in text
+    assert "Assumptions to accept (1 distinct):" in text
+    assert "drawdown_is_equity_based (section7_default)" in text
+    assert _compact("touches: rule evaluation.max_drawdown (static_drawdown) -> all 3") in flat
+    assert '"amount_usd"' not in text
+    assert '"lock"' not in text
+    assert "per_side_usd.ES: 2.00" in text
     for ruleset in (first, second, different):
-        assert (
+        expected = _compact(
             f"{ruleset.ruleset_id} v{ruleset.version} size={ruleset.account_size_usd} "
             f"sha256={ruleset.ruleset_sha256} conflicts=1 assumptions=1 material_not_modeled=1"
-        ) in text
-    # not_modeled and conflict items are present too
-    assert "not_modeled news_trading (material)" in text
-    assert "conflict drawdown-conflict on max_drawdown.amount_usd" in text
+        )
+        assert expected in flat
+    assert "Conflicts (1 distinct):" in text
+    assert "conflict drawdown-conflict" in text
+    assert "Material not_modeled (1 distinct):" in text
+    assert "not_modeled news_trading" in text
+    assert all(len(line) <= 100 for line in lines)
 
 
-def test_review_is_complete_on_every_real_firm_ruleset() -> None:
-    """READ ONLY on ``rulesets/prop``: every distinct item of every ruleset appears once."""
+def test_review_shows_scope_and_not_set_variants() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    raw_a = _ruleset("one", include_target=True, with_conflict=False).model_dump(mode="json")
+    raw_a["not_modeled"][0]["description"] = "Edited description"
+    a = PropRuleset.model_validate(raw_a)
+    b = _ruleset("two", include_target=False, with_conflict=False, with_assumption=False)
+    c = _ruleset("three", include_target=True, with_conflict=False)
+    d = _ruleset("four", include_target=True, with_conflict=False)
+    model = build_review_model([a, b, c, d])
+    text = "\n".join(render_review(model))
+    flat = _compact(text)
+    assert "pass condition evaluation.target: profit_target" in text
+    assert _compact("all but: two") in flat
+    raw_b = _ruleset("two", include_target=True, with_conflict=False).model_dump(mode="json")
+    del raw_b["phases"][0]["rules"][0]["description"]
+    b_without = PropRuleset.model_validate(raw_b)
+    model2 = build_review_model([a, b_without])
+    text2 = "\n".join(render_review(model2))
+    flat2 = _compact(text2)
+    assert "description:" in text2
+    assert _compact("(not set) -> two") in flat2
+    assert _compact("Edited description -> one") in flat2
+
+
+def test_review_section_order_is_per_ruleset_judgement_rules_context_sources() -> None:
+    from crucible.prop.confirm import build_review_model, render_review
+
+    ruleset = _ruleset("one", with_immaterial_not_modeled=True)
+    lines = render_review(build_review_model([ruleset]))
+    text = "\n".join(lines)
+    headings = [
+        "Per ruleset (1):",
+        "Assumptions to accept (1 distinct):",
+        "Material not_modeled (1 distinct):",
+        "Rules by phase:",
+        "Immaterial not_modeled (1 distinct):",
+        "Ruleset context:",
+        "Sources (",
+    ]
+    positions = [text.index(heading) for heading in headings]
+    assert positions == sorted(positions)
+    assert text.index("Conflicts (1 distinct):") < text.index(headings[1])
+
+
+# ----------------------------------------------------------------- structural completeness
+
+
+def _test_display(value: object) -> str | None:
+    import datetime as dt
+    from decimal import Decimal
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else None
+    if isinstance(value, str):
+        return value if value else None
+    if isinstance(value, dt.datetime):
+        return value.isoformat().replace("+00:00", "Z")
+    if isinstance(value, (dt.date, dt.time)):
+        return value.isoformat()
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    return str(value)
+
+
+def _source_expected(attribution: Any) -> dict[str, str]:
+    raw = attribution.model_dump(mode="json")
+    out: dict[str, str] = {}
+    for key, value in raw.items():
+        if value is None or value is False or value == "" or value == []:
+            continue
+        out[key] = "true" if value is True else str(value)
+    return out
+
+
+def _raw_flatten(
+    value: object, prefix: str = "", *, skip: frozenset[str] = frozenset()
+) -> dict[str, object]:
+    from pydantic import BaseModel
+
+    from crucible.prop.rules_schema import Assumption, Attribution
+
+    out: dict[str, object] = {}
+
+    def walk(item: object, path: str, top: bool = False) -> None:
+        if isinstance(item, Attribution):
+            out[path] = item
+            return
+        if isinstance(item, Assumption):
+            out[path] = item
+            return
+        if isinstance(item, BaseModel):
+            for name in type(item).model_fields:
+                if top and name in skip:
+                    continue
+                walk(getattr(item, name), f"{path}.{name}" if path else name)
+            return
+        if isinstance(item, (list, tuple)):
+            if not item:
+                return
+            if all(isinstance(entry, Attribution) for entry in item):
+                out[path] = tuple(item)
+                return
+            if all(isinstance(entry, Assumption) for entry in item):
+                out[path] = tuple(item)
+                return
+            if all(not isinstance(entry, (BaseModel, list, tuple, dict)) for entry in item):
+                kept = [
+                    display
+                    for display in (_test_display(entry) for entry in item)
+                    if display is not None
+                ]
+                if kept:
+                    out[path] = ", ".join(kept)
+                return
+            for index, entry in enumerate(item):
+                walk(entry, f"{path}.{index}" if path else str(index))
+            return
+        if isinstance(item, dict):
+            for key in sorted(item):
+                walk(item[key], f"{path}.{key}" if path else str(key))
+            return
+        display = _test_display(item)
+        if display is not None and path:
+            out[path] = display
+
+    walk(value, prefix, True)
+    return out
+
+
+def _assert_fields_match(
+    fields: Any,
+    label: str,
+    raw_fields: dict[str, object],
+    sources: dict[str, Any],
+) -> None:
+    from crucible.prop.rules_schema import Assumption, Attribution
+
+    actual: dict[str, str] = {}
+    for field in fields:
+        value = field.value_for(label)
+        if value is not None:
+            actual[field.path] = value
+    assert set(actual) == set(raw_fields), (
+        f"field paths differ for {label}: missing "
+        f"{sorted(set(raw_fields) - set(actual))}, extra "
+        f"{sorted(set(actual) - set(raw_fields))}"
+    )
+    for path, raw in raw_fields.items():
+        got = actual[path]
+        if isinstance(raw, Attribution):
+            assert got.startswith("[S"), f"{path}: expected a source ref, got {got!r}"
+            entry = sources[got]
+            assert dict(entry.fields) == _source_expected(raw)
+        elif isinstance(raw, tuple) and all(isinstance(item, Attribution) for item in raw):
+            refs = [ref.strip() for ref in got.split(",")]
+            assert len(refs) == len(raw)
+            for ref, attribution in zip(refs, raw, strict=True):
+                assert dict(sources[ref].fields) == _source_expected(attribution)
+        elif isinstance(raw, Assumption):
+            assert got == raw.name
+        elif isinstance(raw, tuple) and all(isinstance(item, Assumption) for item in raw):
+            assert got == ", ".join(item.name for item in raw)
+        else:
+            assert got == raw, f"{path}: expected {raw!r}, got {got!r}"
+
+
+def test_review_model_is_complete_and_rendered_on_every_real_firm_ruleset() -> None:
+    """READ ONLY on ``rulesets/prop``: structural model reconstructs every value and renders."""
+    from crucible.prop.confirm import build_review_model, render_review
+
     root = default_root()
     by_firm: dict[str, list[PropRuleset]] = {}
+    total = 0
     for path in sorted(root.rglob("*.yaml")):
         if path.name.endswith(".verification.yaml") or "cost_assumptions" in path.parts:
             continue
         ruleset = load_ruleset(path)
         by_firm.setdefault(ruleset.firm, []).append(ruleset)
+        total += 1
     assert len(by_firm) == 6
+    assert total == 201
     for firm, rulesets in by_firm.items():
-        text = "\n".join(review_lines(rulesets))
-        assert f"batch review: {len(rulesets)} ruleset(s) to confirm" in text
-        contexts = set()
-        rules: dict[str, list[str]] = {}
-        not_modeled: set[str] = set()
-        conflicts: set[str] = set()
-        for ruleset in rulesets:
-            context = ruleset.model_dump(
-                mode="json",
-                exclude={
-                    "ruleset_id",
-                    "version",
-                    "account_size_usd",
-                    "phases",
-                    "conflicts",
-                    "not_modeled",
-                    "verification",
-                },
+        model = build_review_model(rulesets)
+        lines = render_review(model)
+        assert all(len(line) <= 100 for line in lines), f"{firm}: a rendered line exceeds 100"
+        text = "\n".join(lines)
+        compact = _compact(text)
+        assert "fields not shown are not set" in text
+        assert model.firm == firm
+        assert model.total == len(rulesets)
+        sorted_rulesets = sorted(
+            rulesets, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
+        )
+        assert len(model.summaries) == len(sorted_rulesets)
+        blocks: dict[tuple[str, ...], Any] = {}
+        for phase in model.phases:
+            for block in phase.blocks:
+                blocks[block.identity] = block
+        for block in model.conflicts:
+            blocks[block.identity] = block
+        for block in (*model.material_not_modeled, *model.immaterial_not_modeled):
+            blocks[block.identity] = block
+        sources = {entry.ref: entry for entry in model.sources}
+        phases_by_id = {phase.phase_id: phase for phase in model.phases}
+
+        for ruleset, summary in zip(sorted_rulesets, model.summaries, strict=True):
+            label = summary.label
+            assert summary.ruleset_id == ruleset.ruleset_id
+            assert summary.version == ruleset.version
+            assert summary.sha256 == ruleset.ruleset_sha256
+            assert summary.account_size_usd == str(ruleset.account_size_usd)
+            assert summary.conflicts == len(ruleset.conflicts)
+            rule_objects = [
+                rule
+                for phase in ruleset.phases
+                for rule in (*phase.rules, *phase.pass_conditions, *phase.fees)
+            ]
+            assert summary.assumptions == sum(len(rule.all_assumptions()) for rule in rule_objects)
+            assert summary.material_not_modeled == sum(
+                1 for entry in ruleset.not_modeled if entry.materiality != "immaterial"
             )
-            contexts.add(json.dumps(context, sort_keys=True, separators=(",", ":")))
-            for phase in ruleset.phases:
-                phase_dump = phase.model_dump(
-                    mode="json", exclude={"rules", "pass_conditions", "fees"}
+            assert (
+                _compact(
+                    f"{summary.ruleset_id} v{summary.version} "
+                    f"size={summary.account_size_usd} sha256={summary.sha256} "
+                    f"conflicts={summary.conflicts} assumptions={summary.assumptions} "
+                    f"material_not_modeled={summary.material_not_modeled}"
                 )
+                in compact
+            )
+            context_raw = _raw_flatten(
+                ruleset,
+                skip=frozenset(
+                    {
+                        "ruleset_id",
+                        "version",
+                        "account_size_usd",
+                        "phases",
+                        "conflicts",
+                        "not_modeled",
+                        "verification",
+                    }
+                ),
+            )
+            _assert_fields_match(model.context, label, context_raw, sources)
+            for phase in ruleset.phases:
+                phase_model = phases_by_id[phase.phase_id]
+                assert label in phase_model.members
+                phase_raw = _raw_flatten(
+                    phase,
+                    skip=frozenset({"phase_id", "rules", "pass_conditions", "fees"}),
+                )
+                _assert_fields_match(phase_model.fields, label, phase_raw, sources)
                 for group, items in (
                     ("rule", phase.rules),
                     ("pass condition", phase.pass_conditions),
                     ("fee", phase.fees),
                 ):
                     for item in items:
-                        dump = item.model_dump(mode="json")
-                        key = json.dumps(
-                            {"group": group, "phase": phase_dump, "rule": dump},
-                            sort_keys=True,
-                            separators=(",", ":"),
+                        identity = (
+                            "rule",
+                            phase.phase_id,
+                            group,
+                            item.rule_id,
+                            item.kind,
                         )
-                        header = (
-                            f"  {group} {phase.phase_id}.{item.rule_id}: "
-                            f"{item.kind} [{item.evidence}]"
-                        )
-                        rules.setdefault(key, [header, dump])
+                        block = blocks[identity]
+                        assert label in block.members
+                        raw_rule = _raw_flatten(item, skip=frozenset({"rule_id", "kind"}))
+                        _assert_fields_match(block.fields, label, raw_rule, sources)
+                        touch = f"{group} {phase.phase_id}.{item.rule_id} ({item.kind})"
+                        for assumption in item.all_assumptions():
+                            matches = [
+                                entry
+                                for entry in model.assumptions
+                                if entry.name == assumption.name
+                                and entry.kind == assumption.assumption_kind
+                                and entry.rationale == assumption.rationale
+                            ]
+                            assert matches, f"{firm}: missing assumption {assumption.name}"
+                            assert any(
+                                any(t == touch and label in labels for t, labels in entry.touches)
+                                for entry in matches
+                            )
             for entry in ruleset.not_modeled:
-                not_modeled.add(
-                    f"  not_modeled {entry.rule} ({entry.materiality}): {entry.description}"
+                block = blocks[("not_modeled", entry.rule)]
+                assert label in block.members
+                _assert_fields_match(
+                    block.fields,
+                    label,
+                    _raw_flatten(entry, skip=frozenset({"rule"})),
+                    sources,
                 )
             for conflict in ruleset.conflicts:
-                conflicts.add(
-                    f"  conflict {conflict.conflict_id} on "
-                    f"{conflict.rule_id}.{conflict.field}: selected {conflict.selected_value!r}"
+                block = blocks[("conflict", conflict.conflict_id)]
+                assert label in block.members
+                _assert_fields_match(
+                    block.fields,
+                    label,
+                    _raw_flatten(conflict, skip=frozenset({"conflict_id"})),
+                    sources,
                 )
-        for context in contexts:
-            assert f"fields: {context}" in text
-        for header, dump in rules.values():
-            assert header in text, f"{firm}: missing rule header {header}"
-            assert (
-                "description" not in dump
-                or dump["description"] is None
-                or dump["description"] in text
-            )
-            assert dump["source"]["quote"] in text
-        for line in not_modeled:
-            assert line in text
-        for line in conflicts:
-            assert line in text
+
+        # every model entry is rendered
+        all_field_groups = [model.context]
+        all_field_groups.extend(phase.fields for phase in model.phases)
+        for phase in model.phases:
+            assert _compact(f"Phase {phase.phase_id} -") in compact
+            for block in phase.blocks:
+                assert _compact(block.identity[2]) in compact
+                assert _compact(f"{phase.phase_id}.{block.rule_id}") in compact
+                all_field_groups.append(block.fields)
+        for block in model.conflicts:
+            assert _compact(f"conflict {block.identity[1]}") in compact
+            all_field_groups.append(block.fields)
+        for block in (*model.material_not_modeled, *model.immaterial_not_modeled):
+            assert _compact(f"not_modeled {block.rule_id}") in compact
+            all_field_groups.append(block.fields)
+        for fields in all_field_groups:
+            for field in fields:
+                assert _compact(field.path) in compact
+                for value, labels in field.values:
+                    assert _compact(value) in compact
+                    for member in labels:
+                        assert _compact(member) in compact
+        for phase in model.phases:
+            for block in phase.blocks:
+                for ref in block.source_refs:
+                    assert _compact(ref) in compact
+        for entry in model.assumptions:
+            assert _compact(entry.name) in compact
+            assert _compact(entry.kind) in compact
+            assert _compact(entry.rationale) in compact
+            for touch, labels in entry.touches:
+                assert _compact(touch) in compact
+                for member in labels:
+                    assert _compact(member) in compact
+        assert model.sources
+        for source in model.sources:
+            assert _compact(source.ref) in compact
+            assert source.fields
+            for path, value in source.fields:
+                assert _compact(path) in compact
+                assert _compact(value) in compact
+
+
+# ------------------------------------------------------------------------- mutation test
+
+
+def _set_path(raw: dict[str, Any], path: tuple[object, ...], value: object) -> None:
+    current: Any = raw
+    for key in path[:-1]:
+        current = current[key]
+    current[path[-1]] = value
+
+
+_RULESET_WITH_OBSERVATIONS = Path("rulesets/prop/apex/apex-eod-100k-5pack.v1.yaml")
+
+_MUTATIONS: list[tuple[tuple[object, ...], object]] = [
+    (("program",), "Changed Program"),
+    (("account_size_usd",), "100001"),
+    (("platform",), "Changed Platform"),
+    (("instruments", 0, "contract_weight"), "2"),
+    (("reset", "time"), "16:30:00"),
+    (("commissions", "per_side_usd", "ES"), "2.50"),
+    (("commissions", "source", "quote"), "Changed commission quote"),
+    (("commissions", "source", "snapshot_sha256"), "b" * 64),
+    (("phases", 0, "starting_balance_usd"), "100001"),
+    (("phases", 0, "rules", 0, "description"), "Changed rule description"),
+    (("phases", 0, "rules", 0, "amount_usd"), "777"),
+    (("phases", 0, "rules", 0, "lock", "at_balance_usd"), "110000"),
+    (("phases", 0, "rules", 0, "source", "quote"), "Changed rule quote"),
+    (("phases", 0, "rules", 0, "source", "snapshot_sha256"), "c" * 64),
+    (("phases", 0, "rules", 0, "source", "retrieved_at"), "2024-02-01T00:00:00Z"),
+    (("phases", 0, "pass_conditions", 0, "assumption", "rationale"), "Changed rationale"),
+    (
+        ("phases", 0, "pass_conditions", 0, "assumption", "assumption_kind"),
+        "owner_decision",
+    ),
+    (
+        ("phases", 0, "pass_conditions", 1, "assumptions", 0, "name"),
+        "changed_assumption_name",
+    ),
+    (("not_modeled", 0, "description"), "Changed not modeled description"),
+    (("not_modeled", 0, "materiality"), "immaterial"),
+    (("not_modeled", 0, "source", "section"), "changed-section"),
+    (("not_modeled", 0, "source", "quote"), "Changed not modeled quote"),
+    (("conflicts", 0, "rationale"), "Changed rationale"),
+    (("conflicts", 0, "selected_value"), "0.35"),
+    (("conflicts", 0, "alternatives", 0, "source", "quote"), "Changed alternative quote"),
+    (("conflicts", 0, "selected_source", "quote"), "Changed selected source quote"),
+]
+
+
+@pytest.mark.parametrize(("path", "new_value"), _MUTATIONS)
+def test_mutating_any_single_value_changes_the_review_text(
+    path: tuple[object, ...], new_value: object
+) -> None:
+    """READ ONLY: mutate one in-memory field of a real ruleset and the text must change."""
+    base = load_ruleset(_RULESET_WITH_OBSERVATIONS)
+    raw = base.model_dump(mode="json")
+    _set_path(raw, path, new_value)
+    mutated = PropRuleset.model_validate(raw)
+    before = "\n".join(review_lines([base]))
+    after = "\n".join(review_lines([mutated]))
+    assert before != after, f"mutating {path} left the review text unchanged"
 
 
 # --------------------------------------------------------------------- review-only & prompts
@@ -406,7 +772,7 @@ def test_review_without_a_tty_writes_nothing_and_asks_nothing(tmp_path: Path) ->
 
     result = batch([p1, p2], stdin=StringIO(), stdout=out, review_only=True)
     assert result.written == ()
-    assert "batch review: 2 ruleset(s) to confirm" in out.getvalue()
+    assert "batch review: firm SyntheticFirm A, 2 ruleset(s)" in out.getvalue()
     assert not list(tmp_path.rglob("*.verification.yaml"))
 
 
@@ -449,6 +815,34 @@ def test_wrong_count_or_wrong_digest_writes_nothing(tmp_path: Path) -> None:
     assert len(prompts) == 2
     assert "batch digest" in prompts[1]
     assert not list(tmp_path.rglob("*.verification.yaml"))
+
+
+def test_confirm_batch_prints_recap_before_prompts(tmp_path: Path) -> None:
+    from io import StringIO
+
+    p1 = _write_ruleset(tmp_path / "a", _ruleset("one"))
+    p2 = _write_ruleset(tmp_path / "a", _ruleset("two", drawdown="3500"))
+    digest = batch_digest([load_ruleset(p1), load_ruleset(p2)])
+    out = StringIO()
+    seen: list[str] = []
+
+    def reader(prompt: str) -> str:
+        if not seen:
+            seen.append(out.getvalue())
+        if "number of rulesets" in prompt:
+            return "2"
+        return digest[:12]
+
+    result = confirm_batch([p1, p2], stdin=_TTY(), stdout=out, reader=reader)
+    assert result.written
+    recap = _compact(seen[0])
+    assert (
+        _compact(
+            f"recap: 2 ruleset(s), firm SyntheticFirm A, 1 conflict(s), 1 assumption(s), "
+            f"1 material not_modeled item(s); batch digest {digest}"
+        )
+        in recap
+    )
 
 
 def test_confirm_batch_writes_sidecars_and_tampering_unverifies(tmp_path: Path) -> None:
@@ -573,8 +967,9 @@ def test_cli_single_file_mode_is_unchanged(
     assert main(["prop", "confirm", str(path)]) == 0
     out = capsys.readouterr().out
     assert "batch review" not in out
-    assert f"content hash: {ruleset.ruleset_sha256}" in out
-    assert f"wrote {path.with_name(path.name + '.verification.yaml')}" in out
+    expected = "\n".join(manifest_lines(ruleset)) + "\n"
+    expected += f"wrote {path.with_name(path.name + '.verification.yaml')}\n"
+    assert out == expected
     assert load_ruleset(path).verified is True
 
 
@@ -609,7 +1004,7 @@ def test_cli_review_needs_no_tty_and_writes_nothing(
     # main runs with the test process stdin (not a TTY); --review must still work.
     assert main(["prop", "confirm", str(p1), str(p2), "--review"]) == 0
     out = capsys.readouterr().out
-    assert "batch review: 2 ruleset(s) to confirm" in out
+    assert "batch review: firm SyntheticFirm A, 2 ruleset(s)" in out
     assert "no rulesets selected" not in out
     assert not list(tmp_path.rglob("*.verification.yaml"))
 

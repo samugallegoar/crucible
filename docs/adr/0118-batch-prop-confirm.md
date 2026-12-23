@@ -19,19 +19,31 @@ and a glob matching nothing is refused. FILEs plus `--firm` together are refused
 selection, a batch mixing firms (named) and a ruleset that cannot be verified (invalid v1/pending
 migration, synthetic or incomplete attribution).
 
-**One review.** All files are loaded and validated before anything is printed. Already verified
-rulesets are skipped and listed as skipped. The review shows everything single mode shows without
-repeating it: identical items (rule, pass condition, fee, not_modeled, conflict — compared on their
-full content including phase, values, evidence, source and assumption) are printed once with the
-rulesets they apply to (`all N` or the ids). It also prints the actual values of every rule, the
-ruleset context values (instruments, commissions, reset) and a per-ruleset line with id, version,
-size, full content hash and the counts of conflicts, assumptions and non-immaterial not_modeled
-items. `--review` prints this same review, needs no TTY and asks nothing; it writes nothing.
+**One review, readable.** All files are loaded and validated before anything is printed. Already
+verified rulesets are skipped and listed as skipped. The review is built as an internal grouped
+model and rendered as plain text wrapped at 100 columns (no JSON). Order: per-ruleset list first
+(id, version, size, full content hash and counts of conflicts, assumptions and non-immaterial
+not_modeled items), then what needs judgement first — conflicts, an "Assumptions to accept" section
+listing each distinct assumption with its rationale and the rules/rulesets it touches (rules refer
+to it by name), and material not_modeled — then rules by phase, immaterial not_modeled, ruleset
+context (by field) and a numbered Sources appendix. Identities are `(section, phase_id,
+rule/pass/fee, rule_id, kind)`, `not_modeled` by rule, conflicts by conflict id and context by
+field; each identity appears once with the rulesets it applies to (`all N`, `only in:` or `all
+but:` when shorter). Inside a block fields are flattened to dotted `name: value` lines: fields
+shared by every member are printed once, differing fields show one line per distinct value with
+the rulesets it applies to, and a field unset in some members shows `(not set) -> ids`. Nulls,
+empty lists and false defaults are omitted; the top says "fields not shown are not set". Phase
+starting balance and limits are a separate short per-phase block. Next to each rule/conflict/
+not_modeled block the quote and URL are printed by source reference; snapshot hash, retrieved_at,
+section, image transcription and other attribution data live once per distinct source in the
+Sources appendix as `[S12]`. `--review` prints this same review, needs no TTY and asks nothing; it
+writes nothing.
 
 **One human gate, not a weaker one.** A batch still requires a real TTY. The batch digest is the
-SHA-256 of the canonical sorted list of `(ruleset_id, version, ruleset_sha256)`. The owner types
-the exact number of rulesets to confirm AND the first 12 hex characters of the batch digest (two
-prompts); any mismatch writes nothing. After the prompts and before writing, every file is
+SHA-256 of the canonical sorted list of `(ruleset_id, version, ruleset_sha256)`. Before the prompts
+a short recap prints the count, firm, conflict/assumption/material not_modeled totals and digest.
+The owner types the exact number of rulesets to confirm AND the first 12 hex characters of the
+batch digest (two prompts); any mismatch writes nothing. After the prompts and before writing, every file is
 reloaded and any content hash that changed since display refuses the whole batch with nothing
 written. Each ruleset still gets one ordinary `<file>.verification.yaml` through
 `write_verification_sidecar`; its `confirmation_note` records that it was a batch confirmation,
@@ -63,4 +75,6 @@ Single-file mode without batch flags is unchanged: same output, same prompt, sam
 - `write_verification_sidecar` and the sidecar format are unchanged; a mixed single/batch history
   of confirmations remains valid and tampering still makes a ruleset unverified.
 - Tests work on copies under `tmp_path` with injected TTY and reader; the real rulesets are only
-  read, never confirmed by a test.
+  read, never confirmed by a test. The completeness test is structural over every real ruleset of
+  every firm (not a substring of old JSON), and a parametrized mutation sample proves changing one
+  value changes the text.

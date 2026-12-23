@@ -580,12 +580,14 @@ conflicts, unmodeled rules by materiality and verification status; a v1 file is 
 every rule with its quotation and URL, asks for the first 12 hex of the content hash and writes
 `<file>.verification.yaml`. It is never exposed over MCP. Batch mode (ADR-0118) accepts several
 FILEs or `--firm FIRM [--root DIR] [--exclude GLOB ...]` for ONE firm, loads and validates every
-file first, skips and lists already verified rulesets, prints each distinct item once with the
-rulesets it applies to plus the actual values and per-ruleset summary, asks for the exact count
-AND the first 12 hex of the batch digest, reloads every file before writing, and writes one
-ordinary sidecar per ruleset with a batch `confirmation_note`. `--review` prints that same review
-without a TTY and writes nothing; `--json` reports the written sidecars, the skipped ones and the
-batch digest. `rulesets/prop/INDEX.json` is generated
+file first, skips and lists already verified rulesets, and prints a plain-text review wrapped at
+100 columns: per-ruleset list, conflicts, assumptions to accept, material not_modeled, rules by
+phase with flattened field variants and `only in:`/`all but:` scope, immaterial not_modeled,
+ruleset context, and a numbered Sources appendix (quote and URL next to each block, metadata in the
+appendix). It then prints a short recap, asks for the exact count AND the first 12 hex of the batch
+digest, reloads every file before writing, and writes one ordinary sidecar per ruleset with a
+batch `confirmation_note`. `--review` prints that same review without a TTY and writes nothing;
+`--json` reports the written sidecars, the skipped ones and the batch digest. `rulesets/prop/INDEX.json` is generated
 by `uv run python -m tools.docgen --write` and is append-only.
 
 `prop validate` changes no file. With `--snapshots-root DIR` it also runs the evidence self-check

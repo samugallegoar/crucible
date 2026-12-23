@@ -36,6 +36,29 @@ kind of change is recorded).
 - **Docs:** ADR-0118 (new; amends ADR-0107 section 2 with a pointer), `docs/modules/cli.md`,
   `docs/modules/prop.md`, `docs/USAGE.md`, generated docs regenerated (`tools.docgen`).
 
+### Changed: prop confirm batch review is grouped readable text, not raw JSON (ADR-0118)
+- **`crucible prop confirm` batch review / `--review`** now renders an internal grouped model as
+  plain text wrapped at 100 columns instead of per-member JSON. Order: per-ruleset list first
+  (id, version, size, full hash, conflict/assumption/material-not_modeled counts), then conflicts,
+  "Assumptions to accept" (each distinct assumption with rationale and touched rules/rulesets;
+  rules refer to it by name), material not_modeled, rules by phase, immaterial not_modeled,
+  ruleset context by field, and a numbered Sources appendix (`[S12]`, each distinct source once;
+  quote and URL next to each block, hashes/transcription data only in the appendix). Identities
+  group by `(section, phase_id, rule/pass/fee, rule_id, kind)`, not_modeled by rule, conflicts by
+  conflict id and context by field; shared fields print once, differing values (including
+  descriptions, quotes, sources, evidence, assumptions and `(not set)`) print one line per
+  distinct value with the rulesets it applies to, and scope is `all N`, `only in:` or `all but:`
+  when shorter. Phase starting balance and limits are a separate short block. Null/empty/
+  false-default fields are omitted with "fields not shown are not set" at the top. Confirmation
+  prints a short recap (count, firm, conflict/assumption/material-not_modeled totals, digest)
+  before the two prompts. Selection, digest, reload check, write logic and single-file mode are
+  unchanged.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` now proves structural completeness on
+  every real ruleset of every firm (each ruleset/identity/field-path/value reconstructs from the
+  model and every model entry renders), plus a parametrized single-value mutation test over a real
+  ruleset; removed obsolete aliases `batch_review_lines`, `BatchResult.digest` and `list._files`.
+- **Docs:** ADR-0118, `docs/modules/cli.md`, `docs/modules/prop.md`, `docs/USAGE.md`.
+
 ### Fixed: the null probe uses its run root's session calendar (ADR-0117)
 - **`examples/null_probe/futures_signal.py`** placed bars against `calendar_for(DEFAULT_ROOT)`
   unconditionally, while `null_probe_config` accepts any supported root: a probe on a root whose

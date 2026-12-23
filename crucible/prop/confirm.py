@@ -9,28 +9,33 @@ asks the owner to type the first 12 hexadecimal characters of the content hash. 
 write ``<file>.verification.yaml``. It is never exposed over MCP.
 
 A **batch** (ADR-0118) confirms several rulesets of one firm in one interactive session without
-lowering that barrier: the owner reviews every distinct rule/item once (grouped with the rulesets
-it applies to), the full values of every rule and the ruleset context, then types the exact
-number of rulesets AND the first 12 hex characters of the batch digest. If any file changes
-between display and write, nothing is written. ``--review`` prints the same review without a TTY
-and writes nothing.
+lowering that barrier: the owner reviews every grouped identity once, with the fields that differ
+shown as variants and the rulesets they apply to, then types the exact number of rulesets AND the
+first 12 hex characters of the batch digest. If any file changes between display and write,
+nothing is written. ``--review`` prints the same review without a TTY and writes nothing.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import fnmatch
 import hashlib
+import re
 import sys
+import textwrap
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import TextIO
+
+from pydantic import BaseModel
 
 from crucible.core.canonical import canonical_json
 from crucible.core.errors import ConfigurationError, CrucibleError
 from crucible.prop.list import default_root, ruleset_files
-from crucible.prop.rules_schema import AnyRule, Attribution, Conflict, NotModeled, Phase
+from crucible.prop.rules_schema import Assumption, Attribution
 from crucible.prop.ruleset import (
     PropRuleset,
     attribution_problems,
@@ -40,20 +45,59 @@ from crucible.prop.ruleset import (
 )
 
 _BATCH_NOTE_PREFIX = "batch confirmation"
+_REVIEW_WIDTH = 100
+_UNSET = "(not set)"
+_SOURCE_REF_RE = re.compile(r"\[S\d+\]")
+_SOURCE_FIELD_ORDER = (
+    "url",
+    "quote",
+    "snapshot_sha256",
+    "retrieved_at",
+    "section",
+    "provided_by",
+    "synthetic",
+    "image_snapshot_sha256",
+    "image_path",
+    "transcription",
+    "transcribed_by",
+    "transcribed_at",
+)
+_RULE_FIELD_ORDER = (
+    "description",
+    "evidence",
+    "assumption",
+    "assumptions",
+    "source",
+    "supporting_sources",
+    "effective_from",
+    "effective_to",
+)
+_PHASE_FIELD_ORDER = ("kind", "starting_balance_usd", "max_calendar_days", "max_trading_days")
+_NOT_MODELED_FIELD_ORDER = ("materiality", "description", "becomes_immaterial_if", "source")
+_CONFLICT_FIELD_ORDER = (
+    "rule_id",
+    "field",
+    "selected_value",
+    "selected_source",
+    "rationale",
+    "applicability_checked",
+)
+_CONTEXT_SKIP_FIELDS = frozenset(
+    {
+        "ruleset_id",
+        "version",
+        "account_size_usd",
+        "phases",
+        "conflicts",
+        "not_modeled",
+        "verification",
+    }
+)
 
 
 def _attribution_line(source: Attribution) -> str:
     url = source.url or f"provided by {source.provided_by}"
     return f"    source: {url}\n    quote:  {source.quote}"
-
-
-def _attribution_record_lines(source: Attribution, *, indent: str = "    ") -> list[str]:
-    """The single-mode source/quote lines plus every other attribution field (no info dropped)."""
-    base = [indent + line.strip() for line in _attribution_line(source).splitlines()]
-    dump: dict[str, object] = source.model_dump(mode="json")
-    rest = {key: value for key, value in dump.items() if key not in ("url", "quote")}
-    base.append(f"{indent}attribution: {canonical_json(rest)}")
-    return base
 
 
 def manifest_lines(ruleset: PropRuleset) -> list[str]:
@@ -172,11 +216,6 @@ class BatchResult:
     written: tuple[Path, ...]
     skipped: tuple[Path, ...]
     batch_digest: str
-
-    @property
-    def digest(self) -> str:
-        """Alias for ``batch_digest``."""
-        return self.batch_digest
 
 
 def batch_digest(rulesets: Iterable[PropRuleset]) -> str:
@@ -315,81 +354,246 @@ def prepare_batch(
     return _load_batch(selected)
 
 
-def _rule_item_lines(phase: Phase, group: str, rule: AnyRule) -> tuple[str, list[str]]:
-    phase_dump: dict[str, object] = phase.model_dump(
-        mode="json", exclude={"rules", "pass_conditions", "fees"}
-    )
-    rule_dump: dict[str, object] = rule.model_dump(mode="json")
-    rule_id = rule_dump["rule_id"]
-    kind = rule_dump["kind"]
-    evidence = rule_dump["evidence"]
-    phase_id = phase_dump["phase_id"]
-    lines = [
-        f"  {group} {phase_id}.{rule_id}: {kind} [{evidence}]",
-        f"    phase: {canonical_json(phase_dump)}",
-    ]
-    description = rule_dump.get("description")
-    if description:
-        lines.append(f"    {description}")
-    displayed = {"rule_id", "kind", "evidence", "description", "source", "assumption"}
-    values = {key: value for key, value in rule_dump.items() if key not in displayed}
-    lines.append(f"    values: {canonical_json(values)}")
-    lines.extend(_attribution_record_lines(rule.source))
-    assumption = rule.assumption
-    if assumption is not None:
-        lines.append(
-            f"    assumption {assumption.name} ({assumption.assumption_kind}): "
-            f"{assumption.rationale}"
+# ------------------------------------------------------------------------ review model
+
+
+@dataclass(frozen=True)
+class RulesetSummary:
+    """One ruleset line of the per-ruleset list."""
+
+    ruleset_id: str
+    version: int
+    label: str
+    account_size_usd: str
+    sha256: str
+    conflicts: int
+    assumptions: int
+    material_not_modeled: int
+
+
+@dataclass(frozen=True)
+class FieldValues:
+    """One flattened field and its distinct values (each with the rulesets it applies to)."""
+
+    path: str
+    values: tuple[tuple[str, tuple[str, ...]], ...]
+
+    def value_for(self, label: str) -> str | None:
+        """The field's display value for one member ruleset, or None when it is not set."""
+        for value, labels in self.values:
+            if label in labels:
+                return None if value == _UNSET else value
+        raise KeyError(label)
+
+    @property
+    def shared(self) -> bool:
+        """Whether every member carries the same non-empty value."""
+        return len(self.values) == 1 and self.values[0][0] != _UNSET
+
+
+@dataclass(frozen=True)
+class ReviewBlock:
+    """One grouped identity: a rule, pass condition, fee, conflict or not_modeled entry."""
+
+    identity: tuple[str, ...]
+    section: str
+    phase_id: str | None
+    rule_id: str | None
+    kind: str | None
+    members: tuple[str, ...]
+    fields: tuple[FieldValues, ...]
+    source_refs: tuple[str, ...]
+
+    def field(self, path: str) -> FieldValues | None:
+        for item in self.fields:
+            if item.path == path:
+                return item
+        return None
+
+
+@dataclass(frozen=True)
+class PhaseReview:
+    """One phase's short starting-balance/limits block and its grouped rules."""
+
+    phase_id: str
+    members: tuple[str, ...]
+    fields: tuple[FieldValues, ...]
+    blocks: tuple[ReviewBlock, ...]
+
+
+@dataclass(frozen=True)
+class AssumptionEntry:
+    """One distinct assumption, its text and the rules/rulesets it touches."""
+
+    name: str
+    kind: str
+    rationale: str
+    touches: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+@dataclass(frozen=True)
+class SourceEntry:
+    """One distinct attribution in the numbered Sources appendix."""
+
+    ref: str
+    fields: tuple[tuple[str, str], ...]
+
+    def field(self, path: str) -> str | None:
+        """The display value of one source field, or None when it is not set."""
+        for key, value in self.fields:
+            if key == path:
+                return value
+        return None
+
+
+@dataclass(frozen=True)
+class ReviewModel:
+    """The complete grouped, lossless model behind the rendered batch review."""
+
+    firm: str | None
+    total: int
+    digest: str
+    summaries: tuple[RulesetSummary, ...]
+    skipped: tuple[RulesetSummary, ...]
+    conflicts: tuple[ReviewBlock, ...]
+    assumptions: tuple[AssumptionEntry, ...]
+    material_not_modeled: tuple[ReviewBlock, ...]
+    phases: tuple[PhaseReview, ...]
+    immaterial_not_modeled: tuple[ReviewBlock, ...]
+    context: tuple[FieldValues, ...]
+    sources: tuple[SourceEntry, ...]
+
+
+class _SourceRegistry:
+    def __init__(self, attributions: Iterable[Attribution]) -> None:
+        unique: dict[str, Attribution] = {}
+        for attribution in attributions:
+            unique[canonical_json(attribution.model_dump(mode="json"))] = attribution
+        self._refs = {key: f"[S{index}]" for index, key in enumerate(sorted(unique), start=1)}
+        self.entries: tuple[SourceEntry, ...] = tuple(
+            SourceEntry(ref=self._refs[key], fields=_source_fields(unique[key]))
+            for key in sorted(unique)
         )
-    key = canonical_json({"group": group, "phase": phase_dump, "rule": rule_dump})
-    return key, lines
+
+    def ref(self, attribution: Attribution) -> str:
+        return self._refs[canonical_json(attribution.model_dump(mode="json"))]
 
 
-def _not_modeled_item_lines(entry: NotModeled) -> tuple[str, list[str]]:
-    dump: dict[str, object] = entry.model_dump(mode="json")
-    displayed = {"rule", "description", "materiality", "source"}
-    values = {key: value for key, value in dump.items() if key not in displayed}
-    lines = [
-        f"  not_modeled {dump['rule']} ({dump['materiality']}): {dump['description']}",
-        f"    values: {canonical_json(values)}",
-        *_attribution_record_lines(entry.source),
-    ]
-    return canonical_json({"not_modeled": dump}), lines
+def _display_scalar(value: object) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else None
+    if isinstance(value, str):
+        return value if value else None
+    if isinstance(value, dt.datetime):
+        return value.isoformat().replace("+00:00", "Z")
+    if isinstance(value, (dt.date, dt.time)):
+        return value.isoformat()
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    return str(value)
 
 
-def _conflict_item_lines(conflict: Conflict) -> tuple[str, list[str]]:
-    dump: dict[str, object] = conflict.model_dump(mode="json")
-    lines = [
-        f"  conflict {conflict.conflict_id} on {conflict.rule_id}.{conflict.field}: "
-        f"selected {conflict.selected_value!r}",
-        f"    applicability_checked: {conflict.applicability_checked}",
-        *_attribution_record_lines(conflict.selected_source, indent="      "),
-    ]
-    for index, alternative in enumerate(conflict.alternatives):
-        lines.append(f"    alternative {index}: {alternative.value!r}")
-        lines.extend(_attribution_record_lines(alternative.source, indent="      "))
-    lines.append(f"    rationale: {conflict.rationale}")
-    return canonical_json({"conflict": dump}), lines
+def _source_fields(attribution: Attribution) -> tuple[tuple[str, str], ...]:
+    flat: dict[str, str] = {}
+    raw: dict[str, object] = attribution.model_dump(mode="json")
+    _flatten_plain(raw, "", flat)
+    return tuple((key, flat[key]) for key in _SOURCE_FIELD_ORDER if key in flat)
 
 
-def _context_lines(ruleset: PropRuleset) -> tuple[str, list[str]]:
-    context: dict[str, object] = ruleset.model_dump(
-        mode="json",
-        exclude={
-            "ruleset_id",
-            "version",
-            "account_size_usd",
-            "phases",
-            "conflicts",
-            "not_modeled",
-            "verification",
-        },
-    )
-    lines = [
-        f"ruleset context ({ruleset.firm} / {ruleset.program})",
-        f"    fields: {canonical_json(context)}",
-    ]
-    return canonical_json({"context": context}), lines
+def _flatten_plain(value: object, prefix: str, out: dict[str, str]) -> None:
+    if isinstance(value, dict):
+        for key in sorted(value):
+            child = f"{prefix}.{key}" if prefix else str(key)
+            _flatten_plain(value[key], child, out)
+        return
+    if isinstance(value, (list, tuple)):
+        rendered = [_display_scalar(item) for item in value]
+        kept = [item for item in rendered if item is not None]
+        if kept and prefix:
+            out[prefix] = ", ".join(kept)
+        return
+    if isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            child = f"{prefix}.{name}" if prefix else name
+            _flatten_plain(getattr(value, name), child, out)
+        return
+    display = _display_scalar(value)
+    if display is not None and prefix:
+        out[prefix] = display
+
+
+def _flatten_value(
+    value: object,
+    prefix: str,
+    out: dict[str, str],
+    sources: _SourceRegistry,
+    *,
+    skip_top: frozenset[str] = frozenset(),
+) -> None:
+    if isinstance(value, Attribution):
+        if prefix:
+            out[prefix] = sources.ref(value)
+        return
+    if isinstance(value, Assumption):
+        if prefix:
+            out[prefix] = value.name
+        return
+    if isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            if not prefix and name in skip_top:
+                continue
+            child = f"{prefix}.{name}" if prefix else name
+            _flatten_value(getattr(value, name), child, out, sources, skip_top=skip_top)
+        return
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return
+        if all(isinstance(item, Attribution) for item in value):
+            out[prefix] = ", ".join(
+                sources.ref(item) for item in value if isinstance(item, Attribution)
+            )
+            return
+        if all(isinstance(item, Assumption) for item in value):
+            out[prefix] = ", ".join(item.name for item in value if isinstance(item, Assumption))
+            return
+        if all(not isinstance(item, (BaseModel, list, tuple, dict)) for item in value):
+            kept = [item for item in (_display_scalar(v) for v in value) if item is not None]
+            if kept:
+                out[prefix] = ", ".join(kept)
+            return
+        for index, item in enumerate(value):
+            child = f"{prefix}.{index}" if prefix else str(index)
+            _flatten_value(item, child, out, sources, skip_top=skip_top)
+        return
+    if isinstance(value, dict):
+        if not value:
+            return
+        for key in sorted(value):
+            child = f"{prefix}.{key}" if prefix else str(key)
+            _flatten_value(value[key], child, out, sources, skip_top=skip_top)
+        return
+    display = _display_scalar(value)
+    if display is not None and prefix:
+        out[prefix] = display
+
+
+def _iter_attributions(ruleset: PropRuleset) -> Iterable[Attribution]:
+    yield ruleset.commissions.source
+    for phase in ruleset.phases:
+        for rule in (*phase.rules, *phase.pass_conditions, *phase.fees):
+            yield rule.source
+            yield from rule.supporting_sources
+            for promotion in rule.promotions:
+                if promotion.source is not None:
+                    yield promotion.source
+    for entry in ruleset.not_modeled:
+        yield entry.source
+    for conflict in ruleset.conflicts:
+        yield conflict.selected_source
+        for alternative in conflict.alternatives:
+            yield alternative.source
 
 
 def _assumption_count(ruleset: PropRuleset) -> int:
@@ -400,11 +604,541 @@ def _assumption_count(ruleset: PropRuleset) -> int:
     return count
 
 
-def _applies_label(ids: list[str], total: int) -> str:
-    unique = list(dict.fromkeys(ids))
-    if total > 1 and len(unique) == total:
-        return f"all {total}"
-    return ", ".join(unique)
+def _labels_for(rulesets: Sequence[PropRuleset]) -> dict[int, str]:
+    counts = Counter(ruleset.ruleset_id for ruleset in rulesets)
+    return {
+        id(ruleset): (
+            ruleset.ruleset_id
+            if counts[ruleset.ruleset_id] == 1
+            else f"{ruleset.ruleset_id} v{ruleset.version}"
+        )
+        for ruleset in rulesets
+    }
+
+
+def _summary(label: str, ruleset: PropRuleset) -> RulesetSummary:
+    material = sum(1 for entry in ruleset.not_modeled if entry.materiality != "immaterial")
+    return RulesetSummary(
+        ruleset_id=ruleset.ruleset_id,
+        version=ruleset.version,
+        label=label,
+        account_size_usd=str(ruleset.account_size_usd),
+        sha256=ruleset.ruleset_sha256,
+        conflicts=len(ruleset.conflicts),
+        assumptions=_assumption_count(ruleset),
+        material_not_modeled=material,
+    )
+
+
+def _ordered_paths(paths: set[str], preferred: Sequence[str]) -> list[str]:
+    ordered = [path for path in preferred if path in paths]
+    ordered.extend(sorted(path for path in paths if path not in ordered))
+    return ordered
+
+
+def _field_values(
+    member_labels: Sequence[str],
+    member_flats: dict[str, dict[str, str]],
+    preferred: Sequence[str] = (),
+) -> tuple[FieldValues, ...]:
+    all_paths: set[str] = set()
+    for flat in member_flats.values():
+        all_paths.update(flat)
+    fields: list[FieldValues] = []
+    for path in _ordered_paths(all_paths, preferred):
+        buckets: dict[str, list[str]] = {}
+        for label in member_labels:
+            value = member_flats[label].get(path, _UNSET)
+            buckets.setdefault(value, []).append(label)
+        ordered_values = [value for value in buckets if value != _UNSET]
+        if _UNSET in buckets:
+            ordered_values.append(_UNSET)
+        fields.append(
+            FieldValues(
+                path=path,
+                values=tuple((value, tuple(buckets[value])) for value in ordered_values),
+            )
+        )
+    return tuple(fields)
+
+
+def _refs_in_fields(fields: Iterable[FieldValues]) -> tuple[str, ...]:
+    refs: set[str] = set()
+    for field in fields:
+        for value, _labels in field.values:
+            refs.update(_SOURCE_REF_RE.findall(value))
+    return tuple(sorted(refs, key=_ref_number))
+
+
+def _ref_number(ref: str) -> int:
+    return int(ref[2:-1])
+
+
+def _make_block(
+    identity: tuple[str, ...],
+    section: str,
+    phase_id: str | None,
+    rule_id: str | None,
+    kind: str | None,
+    members: list[tuple[str, dict[str, str]]],
+    preferred: Sequence[str],
+) -> ReviewBlock:
+    labels: list[str] = []
+    flats: dict[str, dict[str, str]] = {}
+    for label, flat in members:
+        if label not in flats:
+            labels.append(label)
+        flats[label] = flat
+    fields = _field_values(labels, flats, preferred)
+    return ReviewBlock(
+        identity=identity,
+        section=section,
+        phase_id=phase_id,
+        rule_id=rule_id,
+        kind=kind,
+        members=tuple(labels),
+        fields=fields,
+        source_refs=_refs_in_fields(fields),
+    )
+
+
+def build_review_model(
+    rulesets: Iterable[PropRuleset],
+    *,
+    skipped: Iterable[PropRuleset] = (),
+    digest: str | None = None,
+) -> ReviewModel:
+    """Build the grouped review model from the loaded rulesets (pure, read-only)."""
+    pending = sorted(
+        rulesets, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
+    )
+    skipped_list = sorted(
+        skipped, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
+    )
+    labels = _labels_for(pending)
+    all_labels = tuple(labels[id(ruleset)] for ruleset in pending)
+    summaries = tuple(_summary(labels[id(ruleset)], ruleset) for ruleset in pending)
+    skipped_summaries = tuple(
+        RulesetSummary(
+            ruleset_id=ruleset.ruleset_id,
+            version=ruleset.version,
+            label=ruleset.ruleset_id,
+            account_size_usd=str(ruleset.account_size_usd),
+            sha256=ruleset.ruleset_sha256,
+            conflicts=len(ruleset.conflicts),
+            assumptions=_assumption_count(ruleset),
+            material_not_modeled=sum(
+                1 for entry in ruleset.not_modeled if entry.materiality != "immaterial"
+            ),
+        )
+        for ruleset in skipped_list
+    )
+    firm: str | None = None
+    if pending:
+        firm = pending[0].firm
+    elif skipped_list:
+        firm = skipped_list[0].firm
+    sources = _SourceRegistry(
+        attribution for ruleset in pending for attribution in _iter_attributions(ruleset)
+    )
+
+    context_flats: dict[str, dict[str, str]] = {}
+    phase_order: list[str] = []
+    phase_members: dict[str, list[str]] = {}
+    phase_flats: dict[str, dict[str, dict[str, str]]] = {}
+    rule_acc: dict[tuple[str, ...], list[tuple[str, dict[str, str]]]] = {}
+    rule_order: list[tuple[str, ...]] = []
+    conflict_acc: dict[tuple[str, ...], list[tuple[str, dict[str, str]]]] = {}
+    conflict_order: list[tuple[str, ...]] = []
+    not_modeled_acc: dict[tuple[str, ...], list[tuple[str, dict[str, str], str]]] = {}
+    not_modeled_order: list[tuple[str, ...]] = []
+    assumption_models: dict[str, Assumption] = {}
+    assumption_touches: dict[str, dict[str, list[str]]] = {}
+
+    for ruleset in pending:
+        label = labels[id(ruleset)]
+        context_flat: dict[str, str] = {}
+        _flatten_value(ruleset, "", context_flat, sources, skip_top=_CONTEXT_SKIP_FIELDS)
+        context_flats[label] = context_flat
+        for phase in ruleset.phases:
+            phase_id = phase.phase_id
+            if phase_id not in phase_members:
+                phase_order.append(phase_id)
+                phase_members[phase_id] = []
+                phase_flats[phase_id] = {}
+            if label not in phase_members[phase_id]:
+                phase_members[phase_id].append(label)
+            phase_flat: dict[str, str] = {}
+            _flatten_value(
+                phase,
+                "",
+                phase_flat,
+                sources,
+                skip_top=frozenset({"phase_id", "rules", "pass_conditions", "fees"}),
+            )
+            phase_flats[phase_id][label] = phase_flat
+            for group, items in (
+                ("rule", phase.rules),
+                ("pass condition", phase.pass_conditions),
+                ("fee", phase.fees),
+            ):
+                for item in items:
+                    identity: tuple[str, ...] = (
+                        "rule",
+                        phase_id,
+                        group,
+                        item.rule_id,
+                        item.kind,
+                    )
+                    flat: dict[str, str] = {}
+                    _flatten_value(item, "", flat, sources, skip_top=frozenset({"rule_id", "kind"}))
+                    if identity not in rule_acc:
+                        rule_order.append(identity)
+                        rule_acc[identity] = []
+                    rule_acc[identity].append((label, flat))
+                    for assumption in item.all_assumptions():
+                        key = canonical_json(assumption.model_dump(mode="json"))
+                        assumption_models[key] = assumption
+                        touch_label = f"{group} {phase_id}.{item.rule_id} ({item.kind})"
+                        touch_map = assumption_touches.setdefault(key, {})
+                        touches = touch_map.setdefault(touch_label, [])
+                        if label not in touches:
+                            touches.append(label)
+        for entry in ruleset.not_modeled:
+            identity = ("not_modeled", entry.rule)
+            flat = {}
+            _flatten_value(entry, "", flat, sources, skip_top=frozenset({"rule"}))
+            if identity not in not_modeled_acc:
+                not_modeled_order.append(identity)
+                not_modeled_acc[identity] = []
+            not_modeled_acc[identity].append((label, flat, entry.materiality))
+        for conflict in ruleset.conflicts:
+            identity = ("conflict", conflict.conflict_id)
+            flat = {}
+            _flatten_value(conflict, "", flat, sources, skip_top=frozenset({"conflict_id"}))
+            if identity not in conflict_acc:
+                conflict_order.append(identity)
+                conflict_acc[identity] = []
+            conflict_acc[identity].append((label, flat))
+
+    blocks_by_phase: dict[str, list[ReviewBlock]] = {phase_id: [] for phase_id in phase_order}
+    for identity in rule_order:
+        _section, phase_id, group, rule_id, kind = identity
+        block = _make_block(
+            identity,
+            "rule",
+            phase_id,
+            rule_id,
+            kind,
+            rule_acc[identity],
+            _RULE_FIELD_ORDER,
+        )
+        blocks_by_phase[phase_id].append(block)
+
+    phases: list[PhaseReview] = []
+    for phase_id in phase_order:
+        members = phase_members[phase_id]
+        phases.append(
+            PhaseReview(
+                phase_id=phase_id,
+                members=tuple(members),
+                fields=_field_values(members, phase_flats[phase_id], _PHASE_FIELD_ORDER),
+                blocks=tuple(blocks_by_phase[phase_id]),
+            )
+        )
+
+    conflicts = tuple(
+        _make_block(
+            identity,
+            "conflict",
+            None,
+            None,
+            None,
+            conflict_acc[identity],
+            _CONFLICT_FIELD_ORDER,
+        )
+        for identity in sorted(conflict_order, key=lambda item: item[1])
+    )
+
+    material_blocks: list[ReviewBlock] = []
+    immaterial_blocks: list[ReviewBlock] = []
+    for identity in sorted(not_modeled_order, key=lambda item: item[1]):
+        entries = not_modeled_acc[identity]
+        is_material = any(materiality != "immaterial" for _label, _flat, materiality in entries)
+        block = _make_block(
+            identity,
+            "not_modeled",
+            None,
+            identity[1],
+            None,
+            [(label, flat) for label, flat, _materiality in entries],
+            _NOT_MODELED_FIELD_ORDER,
+        )
+        if is_material:
+            material_blocks.append(block)
+        else:
+            immaterial_blocks.append(block)
+
+    assumptions = tuple(
+        AssumptionEntry(
+            name=assumption.name,
+            kind=assumption.assumption_kind,
+            rationale=assumption.rationale,
+            touches=tuple(
+                (touch_label, tuple(touch_map[touch_label])) for touch_label in sorted(touch_map)
+            ),
+        )
+        for _key, assumption in sorted(
+            assumption_models.items(),
+            key=lambda item: (
+                item[1].name,
+                item[1].assumption_kind,
+                item[1].rationale,
+                item[0],
+            ),
+        )
+        for touch_map in (assumption_touches[_key],)
+    )
+    context = _field_values(all_labels, context_flats)
+    return ReviewModel(
+        firm=firm,
+        total=len(pending),
+        digest=batch_digest(pending) if digest is None else digest,
+        summaries=summaries,
+        skipped=skipped_summaries,
+        conflicts=conflicts,
+        assumptions=assumptions,
+        material_not_modeled=tuple(material_blocks),
+        phases=tuple(phases),
+        immaterial_not_modeled=tuple(immaterial_blocks),
+        context=context,
+        sources=sources.entries,
+    )
+
+
+# ------------------------------------------------------------------------ review text
+
+
+def _scope_text(members: Sequence[str], all_labels: Sequence[str]) -> str:
+    member_set = set(members)
+    all_set = set(all_labels)
+    if member_set >= all_set:
+        return f"all {len(all_labels)}"
+    missing = [label for label in all_labels if label not in member_set]
+    if len(missing) < len(members):
+        return "all but: " + ", ".join(missing)
+    return "only in: " + ", ".join(members)
+
+
+def _render_field_lines(
+    field: FieldValues,
+    indent: str,
+    all_labels: Sequence[str],
+) -> list[str]:
+    if field.shared:
+        value, _labels = field.values[0]
+        return [f"{indent}{field.path}: {value}"]
+    lines = [f"{indent}{field.path}:"]
+    for value, labels in field.values:
+        scope = (
+            _scope_text(labels, all_labels)
+            if len(labels) == len(all_labels) and len(all_labels) > 1
+            else ", ".join(labels)
+        )
+        lines.append(f"{indent}  {value} -> {scope}")
+    return lines
+
+
+def _ref_memberships(fields: Iterable[FieldValues]) -> dict[str, tuple[str, ...]]:
+    memberships: dict[str, list[str]] = {}
+    for field in fields:
+        for value, labels in field.values:
+            for ref in _SOURCE_REF_RE.findall(value):
+                bucket = memberships.setdefault(ref, [])
+                for label in labels:
+                    if label not in bucket:
+                        bucket.append(label)
+    return {ref: tuple(labels) for ref, labels in memberships.items()}
+
+
+def _labels_text(labels: Sequence[str], all_labels: Sequence[str]) -> str:
+    if len(labels) == len(all_labels) and len(all_labels) > 1:
+        return f"all {len(all_labels)}"
+    return ", ".join(labels)
+
+
+def _render_quotes(
+    refs: Sequence[str],
+    sources: dict[str, SourceEntry],
+    indent: str,
+    *,
+    memberships: dict[str, tuple[str, ...]] | None = None,
+    block_members: Sequence[str] = (),
+    all_labels: Sequence[str] = (),
+) -> list[str]:
+    lines: list[str] = []
+    ordered = sorted(refs, key=_ref_number)
+    for ref in ordered:
+        entry = sources[ref]
+        quote = entry.field("quote")
+        url = entry.field("url")
+        if url is None:
+            provided_by = entry.field("provided_by")
+            url = f"provided by {provided_by}" if provided_by else "(not set)"
+        labels = memberships.get(ref, tuple(block_members)) if memberships else tuple(block_members)
+        differs = len(ordered) > 1 or set(labels) != set(block_members)
+        prefix = f"quote {ref} -> {_labels_text(labels, all_labels)}" if differs else f"quote {ref}"
+        if quote is not None:
+            lines.append(f"{indent}{prefix}: {quote}")
+        if url is not None:
+            url_prefix = (
+                f"url {ref} -> {_labels_text(labels, all_labels)}" if differs else f"url {ref}"
+            )
+            lines.append(f"{indent}{url_prefix}: {url}")
+    return lines
+
+
+def _block_header(block: ReviewBlock) -> str:
+    if block.section == "rule":
+        return f"{block.identity[2]} {block.phase_id}.{block.rule_id}: {block.kind}"
+    if block.section == "not_modeled":
+        return f"not_modeled {block.rule_id}"
+    return f"conflict {block.identity[1]}"
+
+
+def _render_block(
+    block: ReviewBlock,
+    all_labels: Sequence[str],
+    sources: dict[str, SourceEntry],
+    indent: str = "  ",
+) -> list[str]:
+    lines = [
+        f"{indent}{_block_header(block)}",
+        f"{indent}  applies to: {_scope_text(block.members, all_labels)}",
+    ]
+    for field in block.fields:
+        lines.extend(_render_field_lines(field, indent + "  ", all_labels))
+    lines.extend(
+        _render_quotes(
+            block.source_refs,
+            sources,
+            indent + "  ",
+            memberships=_ref_memberships(block.fields),
+            block_members=block.members,
+            all_labels=all_labels,
+        )
+    )
+    return lines
+
+
+def _wrap_text_line(line: str, width: int = _REVIEW_WIDTH) -> list[str]:
+    if len(line) <= width:
+        return [line]
+    indent = line[: len(line) - len(line.lstrip(" "))]
+    subsequent = indent + "  "
+    wrapped = textwrap.wrap(
+        line,
+        width=width,
+        subsequent_indent=subsequent,
+        break_long_words=True,
+        break_on_hyphens=False,
+        replace_whitespace=False,
+        drop_whitespace=True,
+    )
+    return wrapped or [line[:width]]
+
+
+def render_review(model: ReviewModel) -> list[str]:
+    """Render the grouped review model as text wrapped to 100 columns."""
+    all_labels = tuple(summary.label for summary in model.summaries)
+    sources = {entry.ref: entry for entry in model.sources}
+    lines: list[str] = [
+        f"batch review: firm {model.firm or '(none)'}, {model.total} ruleset(s)",
+        f"batch digest: {model.digest}",
+        "fields not shown are not set (null, empty, false, or absent)",
+        "",
+        f"Per ruleset ({model.total}):",
+    ]
+    for summary in model.summaries:
+        lines.append(
+            f"  {summary.ruleset_id} v{summary.version} size={summary.account_size_usd} "
+            f"sha256={summary.sha256} conflicts={summary.conflicts} "
+            f"assumptions={summary.assumptions} "
+            f"material_not_modeled={summary.material_not_modeled}"
+        )
+    if model.total == 0:
+        lines.append("  (nothing to confirm: every selected ruleset is already verified)")
+    if model.skipped:
+        lines.append(f"Skipped (already verified): {len(model.skipped)}")
+        for summary in model.skipped:
+            lines.append(f"  {summary.ruleset_id} v{summary.version} sha256={summary.sha256}")
+    lines.append("")
+
+    if model.conflicts:
+        lines.append(f"Conflicts ({len(model.conflicts)} distinct):")
+        for block in model.conflicts:
+            lines.extend(_render_block(block, all_labels, sources))
+        lines.append("")
+
+    if model.assumptions:
+        lines.append(f"Assumptions to accept ({len(model.assumptions)} distinct):")
+        for entry in model.assumptions:
+            lines.append(f"  {entry.name} ({entry.kind})")
+            lines.append(f"    rationale: {entry.rationale}")
+            for touch_label, labels in entry.touches:
+                lines.append(f"    touches: {touch_label} -> {_scope_text(labels, all_labels)}")
+        lines.append("")
+
+    if model.material_not_modeled:
+        lines.append(f"Material not_modeled ({len(model.material_not_modeled)} distinct):")
+        for block in model.material_not_modeled:
+            lines.extend(_render_block(block, all_labels, sources))
+        lines.append("")
+
+    if model.phases:
+        lines.append("Rules by phase:")
+        for phase in model.phases:
+            lines.append(f"  Phase {phase.phase_id} - {_scope_text(phase.members, all_labels)}")
+            for field in phase.fields:
+                lines.extend(_render_field_lines(field, "    ", all_labels))
+            for block in phase.blocks:
+                lines.extend(_render_block(block, all_labels, sources, indent="    "))
+            lines.append("")
+
+    if model.immaterial_not_modeled:
+        lines.append(f"Immaterial not_modeled ({len(model.immaterial_not_modeled)} distinct):")
+        for block in model.immaterial_not_modeled:
+            lines.extend(_render_block(block, all_labels, sources))
+        lines.append("")
+
+    if model.context:
+        lines.append("Ruleset context:")
+        for field in model.context:
+            lines.extend(_render_field_lines(field, "  ", all_labels))
+            refs = _refs_in_fields([field])
+            if refs:
+                lines.extend(
+                    _render_quotes(
+                        refs,
+                        sources,
+                        "    ",
+                        memberships=_ref_memberships([field]),
+                        block_members=all_labels,
+                        all_labels=all_labels,
+                    )
+                )
+        lines.append("")
+
+    lines.append(f"Sources ({len(model.sources)} distinct):")
+    for source_entry in model.sources:
+        lines.append(f"  {source_entry.ref}")
+        for path, value in source_entry.fields:
+            lines.append(f"    {path}: {value}")
+
+    wrapped: list[str] = []
+    for line in lines:
+        wrapped.extend(_wrap_text_line(line))
+    return wrapped
 
 
 def review_lines(
@@ -413,112 +1147,8 @@ def review_lines(
     skipped: Iterable[PropRuleset] = (),
     digest: str | None = None,
 ) -> list[str]:
-    """The batch review (ADR-0118): every distinct item once, with the rulesets it applies to.
-
-    Read-only and pure: the same text is printed by ``--review`` and shown before confirmation.
-    It contains every rule / pass condition / fee / not_modeled / conflict item (compared on its
-    full content including phase, values, evidence, source and assumption), the full values of
-    each item and the ruleset context (instruments, commissions, reset), the per-ruleset summary,
-    and the skipped (already verified) rulesets.
-    """
-    pending = sorted(
-        rulesets, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
-    )
-    skipped_list = sorted(
-        skipped, key=lambda item: (item.ruleset_id, item.version, item.ruleset_sha256)
-    )
-    total = len(pending)
-    batch_digest_value = batch_digest(pending) if digest is None else digest
-    id_counts = Counter(ruleset.ruleset_id for ruleset in pending)
-    labels = {
-        id(ruleset): (
-            ruleset.ruleset_id
-            if id_counts[ruleset.ruleset_id] == 1
-            else f"{ruleset.ruleset_id} v{ruleset.version}"
-        )
-        for ruleset in pending
-    }
-    lines = [
-        f"batch review: {total} ruleset(s) to confirm",
-        f"batch digest: {batch_digest_value}",
-    ]
-    if skipped_list:
-        lines.append(f"skipped (already verified): {len(skipped_list)}")
-        for ruleset in skipped_list:
-            lines.append(f"  {ruleset.ruleset_id} v{ruleset.version} {ruleset.ruleset_sha256}")
-    lines.append("")
-    contexts: dict[str, tuple[list[str], list[str]]] = {}
-    rule_items: dict[str, tuple[list[str], list[str]]] = {}
-    not_modeled_items: dict[str, tuple[list[str], list[str]]] = {}
-    conflict_items: dict[str, tuple[list[str], list[str]]] = {}
-
-    def add(
-        store: dict[str, tuple[list[str], list[str]]],
-        key: str,
-        body: list[str],
-        label: str,
-    ) -> None:
-        if key not in store:
-            store[key] = (body, [label])
-        else:
-            body_ids = store[key][1]
-            if label not in body_ids:
-                body_ids.append(label)
-
-    for ruleset in pending:
-        label = labels[id(ruleset)]
-        key, body = _context_lines(ruleset)
-        add(contexts, key, body, label)
-        for phase in ruleset.phases:
-            for group, rules in (
-                ("rule", phase.rules),
-                ("pass condition", phase.pass_conditions),
-                ("fee", phase.fees),
-            ):
-                for rule in rules:
-                    key, body = _rule_item_lines(phase, group, rule)
-                    add(rule_items, key, body, label)
-        for entry in ruleset.not_modeled:
-            key, body = _not_modeled_item_lines(entry)
-            add(not_modeled_items, key, body, label)
-        for conflict in ruleset.conflicts:
-            key, body = _conflict_item_lines(conflict)
-            add(conflict_items, key, body, label)
-
-    for section, store in (
-        ("Ruleset context", contexts),
-        ("Rules, pass conditions and fees", rule_items),
-        ("Not modeled", not_modeled_items),
-        ("Conflicts", conflict_items),
-    ):
-        if not store:
-            continue
-        lines.append(f"{section}: {len(store)} distinct item(s)")
-        for body, ids in store.values():
-            lines.extend(body)
-            lines.append(f"    applies to: {_applies_label(ids, total)}")
-        lines.append("")
-    lines.append(f"Per ruleset ({total}):")
-    for ruleset in pending:
-        material = sum(1 for entry in ruleset.not_modeled if entry.materiality != "immaterial")
-        lines.append(
-            f"  {ruleset.ruleset_id} v{ruleset.version} size={ruleset.account_size_usd} "
-            f"sha256={ruleset.ruleset_sha256} conflicts={len(ruleset.conflicts)} "
-            f"assumptions={_assumption_count(ruleset)} material_not_modeled={material}"
-        )
-    if total == 0:
-        lines.append("  (nothing to confirm: every selected ruleset is already verified)")
-    return lines
-
-
-def batch_review_lines(
-    rulesets: Iterable[PropRuleset],
-    *,
-    skipped: Iterable[PropRuleset] = (),
-    digest: str | None = None,
-) -> list[str]:
-    """Alias of :func:`review_lines` for callers that name the batch explicitly."""
-    return review_lines(rulesets, skipped=skipped, digest=digest)
+    """The batch review (ADR-0118): grouped identities, variants, appendices, wrapped at 100."""
+    return render_review(build_review_model(rulesets, skipped=skipped, digest=digest))
 
 
 def confirm_batch(
@@ -545,18 +1175,27 @@ def confirm_batch(
     if not review_only:
         _require_tty(stream)
     plan = _load_batch(selected)
-    lines = review_lines(
+    model = build_review_model(
         (entry.ruleset for entry in plan.pending),
         skipped=(entry.ruleset for entry in plan.skipped),
         digest=plan.batch_digest,
     )
-    for line in lines:
+    for line in render_review(model):
         out.write(line + "\n")
     skipped_paths = tuple(entry.path for entry in plan.skipped)
     if review_only:
         return BatchResult(written=(), skipped=skipped_paths, batch_digest=plan.batch_digest)
     if not plan.pending:
         return BatchResult(written=(), skipped=skipped_paths, batch_digest=plan.batch_digest)
+
+    recap = (
+        f"recap: {model.total} ruleset(s), firm {model.firm or '(none)'}, "
+        f"{len(model.conflicts)} conflict(s), {len(model.assumptions)} assumption(s), "
+        f"{len(model.material_not_modeled)} material not_modeled item(s); "
+        f"batch digest {model.digest}"
+    )
+    for line in _wrap_text_line(recap):
+        out.write(line + "\n")
 
     def ask(prompt: str) -> str:
         if reader is not None:

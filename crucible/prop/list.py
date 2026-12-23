@@ -36,10 +36,6 @@ def ruleset_files(root: Path) -> list[Path]:
     )
 
 
-def _files(root: Path) -> list[Path]:
-    return ruleset_files(root)
-
-
 def list_document(root: str | Path | None = None, *, firm: str | None = None) -> dict[str, object]:
     base = default_root() if root is None else Path(root)
     if not base.is_dir():
@@ -49,7 +45,7 @@ def list_document(root: str | Path | None = None, *, firm: str | None = None) ->
         )
         raise ConfigurationError(msg)
     entries: list[dict[str, object]] = []
-    for path in _files(base):
+    for path in ruleset_files(base):
         if firm is not None and path.parent.name != firm:
             continue
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
