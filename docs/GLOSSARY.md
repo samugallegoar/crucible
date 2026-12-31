@@ -29,8 +29,8 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
   is deliberately conservative (no risk matching, no quantile).
 - **prop verdict** — the conservative reading of a prop evaluation (`crucible/prop/verdict.py`,
   C7e, ADR-0114): `some_evidence | not_conclusive | no_edge_detected` from the product vocabulary,
-  with blockers that cap it at `not_conclusive` and flags that are only reported. Every current
-  ruleset is unverified, so every current verdict is `not_conclusive`.
+  with blockers that cap it at `not_conclusive` and flags that are only reported. An unverified
+  ruleset is one of the blockers; most shipped rulesets are unverified (ADR-0107 section 2).
 - **holdout vault** — the declared, data-layer-locked period of the futures family (C6c,
   ADR-0105): Globex trade dates from 2025-01-01 for `ES, NQ, YM, RTY, NKD`, open-ended. A read whose
   `as_of` reaches its start (`data/vault.py::vault_start_ns`, the scheduled open of the first

@@ -590,8 +590,9 @@ Blockers (each caps the level at `not_conclusive`): `null_not_assessed`, `rulese
 `short_sample` flag), `not_above_null` (adjusted lower bound at or below the bar, or no interval),
 `stress_not_assessed` / `fragile_to_stress` (worst-corner point at or below the bar),
 `cuts_not_assessed` / `uneven_across_years` (a calendar-year cut with an upper bound at or below the
-bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). EVERY current ruleset
-is unverified, so every current evaluation is `not_conclusive`: C7's binding is visible, not implied.
+bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). An evaluation on an
+unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. Which
+rulesets are verified is in `rulesets/prop/INDEX.json` (ADR-0107 section 2).
 Flags (never blocking): `counterfactual_rules`, `cost_upper_bound`, `cash_unavailable`,
 `cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `fails_concentrated_eth`,
 `stress_flips`, `short_sample`. The wording never says a strategy passes, works or is recommended.

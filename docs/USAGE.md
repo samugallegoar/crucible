@@ -916,8 +916,9 @@ uv run crucible futures prop \
 - `some_evidence` only when NO blocker fires (see `docs/modules/prop.md` for the list);
 - `not_conclusive` otherwise.
 
-Every shipped ruleset is unverified, so every verdict today is `not_conclusive`. That is by design:
-C7 binds definitive verdicts to confirmed rules. The verdict never says a strategy passes, works or
+A verdict on an unverified ruleset is always `not_conclusive`. That is by design: C7 binds
+definitive verdicts to confirmed rules. Most shipped rulesets are unverified; `crucible prop list`
+shows which are verified, and a verified one can still be capped by any other blocker. The verdict never says a strategy passes, works or
 is recommended, and a blocker can only lower the level, never raise it.
 
 Render the one-page report:

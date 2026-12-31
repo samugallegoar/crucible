@@ -128,7 +128,8 @@ and a wording that never says a strategy works. It must be REUSED, not re-invent
 ## Consequences
 
 - Every prop evaluation now carries a verdict, and every one today is `not_conclusive` because the
-  rulesets are unverified: the binding rule is visible instead of implied.
+  rulesets are unverified: the binding rule is visible instead of implied. (Added 2026-12-30: 47
+  rulesets have since been confirmed, see ADR-0107 section 2.)
 - A researcher reads one page (`prop_report.md`) with the comparison, the labels, the stress, the
   cuts and the cash beside the verdict, instead of assembling them by hand.
 - The null reference is expensive (~60 x 70 s per firm file) and is measured once per ruleset,

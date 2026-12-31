@@ -804,7 +804,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-flex-100k.v1.yaml",
       "ruleset_id": "fundednext-futures-flex-100k",
       "ruleset_sha256": "359dc6e618cd75c56df2d0e131059f92961cf0cc7059466b35285f587ac9ca36",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -812,7 +812,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-flex-150k.v1.yaml",
       "ruleset_id": "fundednext-futures-flex-150k",
       "ruleset_sha256": "8e8b7f26c82a57c586c4d76281e45f342bc7e6c64103c0c393d0663a714a9ccd",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -820,7 +820,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-flex-50k.v1.yaml",
       "ruleset_id": "fundednext-futures-flex-50k",
       "ruleset_sha256": "bda2c55f27cb6fbd640678582dd4a712e3761cdb7fed4b0078a0ebd20a24d72c",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -900,7 +900,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-100k-dlloff-evaleod-fundedeod-cons30.v1.yaml",
       "ruleset_id": "lucid-luciddaily-100k-dlloff-evaleod-fundedeod-cons30",
       "ruleset_sha256": "703783c689b3f9d425f18d33f6afc778aa81a4fdf8b1801d62086f22fc1b66f0",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -908,7 +908,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-100k-dlloff-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-100k-dlloff-evalintraday-cons40",
       "ruleset_sha256": "16d2ef45f53dffea4a395e2ef573ae384214c8597a2dacea386fd956bfbc2573",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -916,7 +916,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-100k-dllon-evaleod-fundedintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-100k-dllon-evaleod-fundedintraday-cons40",
       "ruleset_sha256": "db26aa0f892d080ea18301268eaca69a0bace84fbfbbfb283fb9c59de68a8f67",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -924,7 +924,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-100k-dllon-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-100k-dllon-evalintraday-cons40",
       "ruleset_sha256": "af5dd8a9aac8b02615115a92b38cbe16bcfb5c685800afe3e7909230759e97da",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -932,7 +932,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-150k-dlloff-evaleod-fundedeod-cons30.v1.yaml",
       "ruleset_id": "lucid-luciddaily-150k-dlloff-evaleod-fundedeod-cons30",
       "ruleset_sha256": "1cda0b7dba04b47808786b7912a561fb9c9e9ca43cbf9942e89cccf8c54af339",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -940,7 +940,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-150k-dlloff-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-150k-dlloff-evalintraday-cons40",
       "ruleset_sha256": "5a734b81382182501c4ae8bb2e250f0d2a36d21bda9c367666c3dea2d98af3d1",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -948,7 +948,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-150k-dllon-evaleod-fundedintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-150k-dllon-evaleod-fundedintraday-cons40",
       "ruleset_sha256": "998f86464f88062f41adf5a2fa861e44928960cc10cb351cc761d018f8039a7b",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -956,7 +956,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-150k-dllon-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-150k-dllon-evalintraday-cons40",
       "ruleset_sha256": "b60ce0127ae76bb01792c6cf5ca015a8ab7f7b9553dc9dfffe2500e54d93184b",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -964,7 +964,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-25k-dlloff-evaleod-fundedeod-cons30.v1.yaml",
       "ruleset_id": "lucid-luciddaily-25k-dlloff-evaleod-fundedeod-cons30",
       "ruleset_sha256": "e785ec5917c67c3a7fecb4f6d02beda05d46dec91ca0065fcce571ba13a05ad4",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -972,7 +972,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-25k-dlloff-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-25k-dlloff-evalintraday-cons40",
       "ruleset_sha256": "39005696a862fd78261221c978b12f10b6a6ca0661cbb4acf5d2e8bde3efee88",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -980,7 +980,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-25k-dllon-evaleod-fundedintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-25k-dllon-evaleod-fundedintraday-cons40",
       "ruleset_sha256": "0de4838539a974af674f990cabe9717ee92ebad0392f7c81d324687b02a1d656",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -988,7 +988,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-25k-dllon-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-25k-dllon-evalintraday-cons40",
       "ruleset_sha256": "049c45482032d208bd4d0fb25ffd75042f651bebab8ffe938b5f5e536734cb29",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -996,7 +996,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-50k-dlloff-evaleod-fundedeod-cons30.v1.yaml",
       "ruleset_id": "lucid-luciddaily-50k-dlloff-evaleod-fundedeod-cons30",
       "ruleset_sha256": "8385927baa038f8788eeff9e01a2a61cdc6b64237c0622a20995ee953f4abb0b",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1004,7 +1004,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-50k-dlloff-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-50k-dlloff-evalintraday-cons40",
       "ruleset_sha256": "7b652d309448485e8e639d9b3560b1ef44dccfe0b621a30441a506131f022eae",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1012,7 +1012,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-50k-dllon-evaleod-fundedintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-50k-dllon-evaleod-fundedintraday-cons40",
       "ruleset_sha256": "733a9b84acee049611efc9d8e52446841f90d0ebbedcc52d1c9ef4bf5f9d5113",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1020,7 +1020,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddaily-50k-dllon-evalintraday-cons40.v1.yaml",
       "ruleset_id": "lucid-luciddaily-50k-dllon-evalintraday-cons40",
       "ruleset_sha256": "41dfaa438dfbe398b264423c54cfc775dcd6d3b7de9c7908a96b600aa49308ae",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1028,7 +1028,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddirect-100k.v1.yaml",
       "ruleset_id": "lucid-luciddirect-100k",
       "ruleset_sha256": "1c10f45d9eb9fc21afda3813133ad4f3728ee73fa260877fb2534db6c8f6ef05",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1036,7 +1036,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddirect-150k.v1.yaml",
       "ruleset_id": "lucid-luciddirect-150k",
       "ruleset_sha256": "33deecd7720890839230ace94833e4ae96b8c6349da6bb87dfaeaf7264e9aad7",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1044,7 +1044,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddirect-25k.v1.yaml",
       "ruleset_id": "lucid-luciddirect-25k",
       "ruleset_sha256": "138d2701767f966120b22cf2eabcedd2ab0c4c4be0c601f6acb0ffeb746c182e",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1052,7 +1052,7 @@
       "path": "rulesets/prop/lucid/lucid-luciddirect-50k.v1.yaml",
       "ruleset_id": "lucid-luciddirect-50k",
       "ruleset_sha256": "6920de81bf286968ac499c6b5b7566e7280ada958cee7bab6bbd5815b3ea04c2",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1060,7 +1060,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-100k-dll-off-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-100k-dll-off-cons40",
       "ruleset_sha256": "c0de3fadf1ac85acda90eac4addd5f4ba081213f8d41931bc848902355e32940",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1068,7 +1068,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-100k-dll-off-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-100k-dll-off-cons50",
       "ruleset_sha256": "18adeb59a062eac2af5d7fd1fb7fb8787b73ecd1f86e48baaaf70a23814dea62",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1076,7 +1076,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-100k-dll-on-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-100k-dll-on-cons40",
       "ruleset_sha256": "ab3b9007e67cd79dda35a88ae868c94886bea4abf4e90dda117a409ee24a634a",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1084,7 +1084,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-100k-dll-on-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-100k-dll-on-cons50",
       "ruleset_sha256": "20f01ec421886186cb76744e80843a56fafed792f7f11fc5ebb61de9aadc7b41",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1092,7 +1092,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-150k-dll-off-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-150k-dll-off-cons40",
       "ruleset_sha256": "d8a545d31bf594fa5af502f13a3624d0daad4677034b078087deb64b32e9e59c",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1100,7 +1100,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-150k-dll-off-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-150k-dll-off-cons50",
       "ruleset_sha256": "d4cc133d337341771b65445de4c2caa47fbdbda20e56c80949956f5b820477bc",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1108,7 +1108,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-150k-dll-on-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-150k-dll-on-cons40",
       "ruleset_sha256": "daef0039ec0889993aff98d7629a73d31defa25ad588ac68afe85524e11528ec",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1116,7 +1116,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-150k-dll-on-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-150k-dll-on-cons50",
       "ruleset_sha256": "98145cc180631391e59ad82245ecd187e1e9e86dd16ae54499d5098673906baa",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1124,7 +1124,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-25k-dll-off-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-25k-dll-off-cons40",
       "ruleset_sha256": "c886b242e2ac810628eda5ba1faea5ea65ec27b776dd707f7a3a07da3e7d908d",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1132,7 +1132,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-25k-dll-off-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-25k-dll-off-cons50",
       "ruleset_sha256": "fa713f5673543f94b8f25a3d82904850c8771c041389577ddeea8641ce1412d0",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1140,7 +1140,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-25k-dll-on-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-25k-dll-on-cons40",
       "ruleset_sha256": "0a7adfccddaf9d27ac8e8cee5ce18a63f4ca3870394337be16232e7ca85f6a70",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1148,7 +1148,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-25k-dll-on-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-25k-dll-on-cons50",
       "ruleset_sha256": "51d2f760dc36d5c8ba783d500804dfe437bdea7e9bb91eaf199d9a55ffba5f2f",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1156,7 +1156,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-50k-dll-off-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-50k-dll-off-cons40",
       "ruleset_sha256": "ca17320d43d4d2efdf08988a073ffe8b363ef42024b8437638f752c93524bec9",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1164,7 +1164,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-50k-dll-off-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-50k-dll-off-cons50",
       "ruleset_sha256": "3051d058ebd857061979ad34fec683b5e15b6637a7732765887372f5ef367a8e",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1172,7 +1172,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-50k-dll-on-cons40.v1.yaml",
       "ruleset_id": "lucid-lucidflex-50k-dll-on-cons40",
       "ruleset_sha256": "64ad4ca169aae6f638571bf0c0e52f7837b0871ae8cb51a794306e3b900edf0a",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1180,7 +1180,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidflex-50k-dll-on-cons50.v1.yaml",
       "ruleset_id": "lucid-lucidflex-50k-dll-on-cons50",
       "ruleset_sha256": "ffaed0e81e02484403d9b99ac8ccfa7a7596aec10e66907a2e98e9e29733525a",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1188,7 +1188,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-100k-dll-off.v1.yaml",
       "ruleset_id": "lucid-lucidpro-100k-dll-off",
       "ruleset_sha256": "9674cdbac1693be3a55af8686f515dfd6de801c62a49047099f3e90fed2a1837",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1196,7 +1196,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-100k-dll-on.v1.yaml",
       "ruleset_id": "lucid-lucidpro-100k-dll-on",
       "ruleset_sha256": "e019f36d4e0f67a3851ede987d473dafbbd9f858cbe7e931477f2bc0ae139b0d",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1204,7 +1204,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-150k-dll-off.v1.yaml",
       "ruleset_id": "lucid-lucidpro-150k-dll-off",
       "ruleset_sha256": "496d24a1d1d968d3368946d1477b52b15b10e936f7416713488b022946906420",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1212,7 +1212,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-150k-dll-on.v1.yaml",
       "ruleset_id": "lucid-lucidpro-150k-dll-on",
       "ruleset_sha256": "8fdc84fd93ece4c47a6dfa2b56deb5d3f2623eae7ee49c028b07045058a47d76",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1220,7 +1220,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-25k-dll-off.v1.yaml",
       "ruleset_id": "lucid-lucidpro-25k-dll-off",
       "ruleset_sha256": "119e4d71dbcb444441ae5b818dd6ec27bf1d8876c77c9b3a5bef898dc331a52f",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1228,7 +1228,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-25k-dll-on.v1.yaml",
       "ruleset_id": "lucid-lucidpro-25k-dll-on",
       "ruleset_sha256": "caa2b5e9628571e612de23ea0dd40fbe26b69219f44919fb7e6152a4ce28bb37",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1236,7 +1236,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-50k-dll-off.v1.yaml",
       "ruleset_id": "lucid-lucidpro-50k-dll-off",
       "ruleset_sha256": "17e9a9b855b6b9df6caf0d304bad405fa987b0a2fdc5b989b7a293e8bd9ea75c",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {
@@ -1244,7 +1244,7 @@
       "path": "rulesets/prop/lucid/lucid-lucidpro-50k-dll-on.v1.yaml",
       "ruleset_id": "lucid-lucidpro-50k-dll-on",
       "ruleset_sha256": "4982b15e5689d3ba7c887763f2c8008b69c81cc606e84003b075e1413074c06e",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 1
     },
     {

@@ -9,9 +9,9 @@ This module is that judgement, as a pure function:
 The strongest level is ``some_evidence``, and it is reachable only when NO blocker fires. Every
 blocker caps the level at ``not_conclusive``; ``no_edge_detected`` is a NEGATIVE result (the
 adjusted interval's upper bound is at or below the null bar) and is therefore never raised by a
-blocker. Today's rulesets are unverified, so ``ruleset_unverified`` holds for every file and no
-current evaluation reaches ``some_evidence`` -- by design (C7's binding: no definitive verdict
-while material rules are unmodelled or unverified).
+blocker. ``ruleset_unverified`` holds for every ruleset without a matching verification sidecar,
+so an evaluation on one never reaches ``some_evidence`` -- by design (C7's binding: no definitive
+verdict while material rules are unmodelled or unverified).
 
 The wording never says a strategy "passes", "works" or is "recommended". The strongest sentence is
 the fixed one below; everything else describes a caveat.

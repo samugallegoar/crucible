@@ -8,6 +8,15 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: 47 prop-firm rulesets are verified (one-off delegation, ADR-0107 section 2)
+- On 2026-12-30 the owner delegated the review and the `crucible prop confirm` step, once, to a
+  Claude Sonnet 5.6 agent. It confirmed all 44 `lucid` rulesets and the 3
+  `fundednext-futures-flex-*` rulesets; each new `*.verification.yaml` names the agent in
+  `confirmed_by`. The other 154 rulesets stay `unverified`, and the owner-only rule is unchanged.
+- No ruleset file or content hash changed. `rulesets/prop/INDEX.json` now reports the 47 as
+  `verified`. Results computed on them are no longer labelled `unverified_ruleset` and their prop
+  verdict no longer carries the `ruleset_unverified` blocker; every other blocker still applies.
+
 ### Added: batch mode for `crucible prop confirm` (ADR-0118)
 - **`crucible prop confirm`** now accepts a batch of one firm's rulesets: several `FILE`
   arguments or `--firm FIRM [--root DIR] [--exclude GLOB ...]` (a glob matching nothing, an empty

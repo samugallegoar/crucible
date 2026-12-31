@@ -82,6 +82,14 @@ every result carries the status.
   and `--review` to print it without a TTY and without writing. The TTY requirement and the
   owner-only rule are unchanged.
 
+**One-off exception (2026-12-30).** On 2026-12-30 the owner delegated the review and the
+`crucible prop confirm` step to a Claude Sonnet 5.6 agent, once. The agent read the cited public
+pages live and confirmed 47 files with the command above, from a terminal: all 44 `lucid` rulesets
+and the 3 `fundednext-futures-flex-*` rulesets. The `confirmed_by` of those 47 sidecars names the
+agent, not the owner, and the "rule ids the owner checked" in them were checked by the agent. The
+owner-only rule is unchanged for every other ruleset, every later version of these 47 and every
+future confirmation.
+
 ### 3. Vocabulary extensions
 
 The firms' official pages name rules that C7a's vocabulary cannot express exactly. Each new kind or
