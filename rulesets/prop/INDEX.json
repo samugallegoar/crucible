@@ -1305,11 +1305,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-builder-100k.v2.yaml",
+      "ruleset_id": "mffu-builder-100k",
+      "ruleset_sha256": "c9357bc79f83d6136afda29fa20b4655b88337b93d955cc69941426bcf23174f",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-builder-150k.v1.yaml",
       "ruleset_id": "mffu-builder-150k",
       "ruleset_sha256": "4aa24ba0642e58613641c866c86555e9b7572192c64ae23a9e9bf7b57c3885c3",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-builder-150k.v2.yaml",
+      "ruleset_id": "mffu-builder-150k",
+      "ruleset_sha256": "b9d4d6de230dcd3dfb5df793763b70b611f735b807c6f79646772f6c076ad321",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1321,11 +1337,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-builder-25k.v2.yaml",
+      "ruleset_id": "mffu-builder-25k",
+      "ruleset_sha256": "71846fe7407ffe5196ea8e9aa8a60a6376a70fdda678bee0d4d84fb23878e6c2",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-builder-50k-addon.v1.yaml",
       "ruleset_id": "mffu-builder-50k-addon",
       "ruleset_sha256": "5255d19ba43578a712306601f9530211e689b7917ec85217f8972e592951f8d9",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-builder-50k-addon.v2.yaml",
+      "ruleset_id": "mffu-builder-50k-addon",
+      "ruleset_sha256": "ee7da7bd585ee94c7af739ef7e901565b1fab1df4e13539f2b713f6627798751",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1337,11 +1369,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-builder-50k.v2.yaml",
+      "ruleset_id": "mffu-builder-50k",
+      "ruleset_sha256": "da4aefd2ca66a3da341eb6793810db5ea3b2d43f627ddc04ee060a635cf31d7c",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-pro-100k.v1.yaml",
       "ruleset_id": "mffu-pro-100k",
       "ruleset_sha256": "dd71f16534ad490ec1b02214d41fda46cc319c56f0cb40f3d10d500f5ab9795a",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-pro-100k.v2.yaml",
+      "ruleset_id": "mffu-pro-100k",
+      "ruleset_sha256": "2c84c48e643dc94262dba6039cbf31fe0787a59e26e73f2075c833b7de4087f5",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1353,11 +1401,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-pro-150k.v2.yaml",
+      "ruleset_id": "mffu-pro-150k",
+      "ruleset_sha256": "d9911e6af0d163766cbeed9241f53e9a254b23ca1787a411b01932c78c88a908",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-pro-50k-1day.v1.yaml",
       "ruleset_id": "mffu-pro-50k-1day",
       "ruleset_sha256": "cfe52b20a7b1959d5795be549c0ce38b3bef070a8c907fa495f1fc9946684d1a",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-pro-50k-1day.v2.yaml",
+      "ruleset_id": "mffu-pro-50k-1day",
+      "ruleset_sha256": "27595e1690fb838377e6a7f9ad6c535787d0a914e23886a650beee64b72b8daa",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1369,11 +1433,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-pro-50k.v2.yaml",
+      "ruleset_id": "mffu-pro-50k",
+      "ruleset_sha256": "01774b2627dabbe8fafbf150bb1a0e3f1213a0491ba3cc88291685e63b04b642",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-rapid-100k.v1.yaml",
       "ruleset_id": "mffu-rapid-100k",
       "ruleset_sha256": "8a9d2b2614b6de1f50380d88dbec53762db00f4a4bda435b9ab0fd14e4278ef6",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapid-100k.v2.yaml",
+      "ruleset_id": "mffu-rapid-100k",
+      "ruleset_sha256": "d18a92cf59267bdc654adb6eadbff09a3c91f46177837ece98c6dc9667acb9d5",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1385,11 +1465,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapid-150k.v2.yaml",
+      "ruleset_id": "mffu-rapid-150k",
+      "ruleset_sha256": "1595ade822461b9a58f13ae79afd31444d8fa04391a6b22c12ed82ec5e1159ea",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-rapid-25k.v1.yaml",
       "ruleset_id": "mffu-rapid-25k",
       "ruleset_sha256": "c8cd9a147d70ed7d398d08f4567b71d40f4131b2ab1cfddd36ebdbba24db8998",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapid-25k.v2.yaml",
+      "ruleset_id": "mffu-rapid-25k",
+      "ruleset_sha256": "f91b586174c11cb2962bb2b112529343d7c57f02074f71cc2ac9ac265435ac15",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1401,11 +1497,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapid-50k.v2.yaml",
+      "ruleset_id": "mffu-rapid-50k",
+      "ruleset_sha256": "a43fc668aba67dc418b33c09f2373ab9900c737e6ca87044643f870ebc7ffa7d",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-rapideod-25k-dll.v1.yaml",
       "ruleset_id": "mffu-rapideod-25k-dll",
       "ruleset_sha256": "5874ebf92a2502c9102db05791dcf20a2e0860b734e89b37f738f10e26440efb",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapideod-25k-dll.v2.yaml",
+      "ruleset_id": "mffu-rapideod-25k-dll",
+      "ruleset_sha256": "ee90611c4bdfda67855d3a216a36034bf586ab4975d09169654d2038b23ee355",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1417,11 +1529,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapideod-25k.v2.yaml",
+      "ruleset_id": "mffu-rapideod-25k",
+      "ruleset_sha256": "bf51ae2c9e305c94d5979fdcfd5143774877884407705b1a3677c8c6c28d2813",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-rapideod-50k-dll.v1.yaml",
       "ruleset_id": "mffu-rapideod-50k-dll",
       "ruleset_sha256": "3b0e635a2cf846059f7830eb328ca1374ec8e74922c8eac286f706405bb2b8b4",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapideod-50k-dll.v2.yaml",
+      "ruleset_id": "mffu-rapideod-50k-dll",
+      "ruleset_sha256": "ae71f2589e63cdf8a278efae7a85da9df44540b1555da5f2ceaaaf1fbc34c8fa",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1433,11 +1561,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-rapideod-50k.v2.yaml",
+      "ruleset_id": "mffu-rapideod-50k",
+      "ruleset_sha256": "073cf3c081cc4db57cc2424bfc8dcfcb24e1c03ef896589a02e7c3ae488d1cb7",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-studio001-10k.v1.yaml",
       "ruleset_id": "mffu-studio001-10k",
       "ruleset_sha256": "b9920ee60bc8797daf2e12981e7d621446ac48d567301c6fa122e845ccee4218",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-studio001-10k.v2.yaml",
+      "ruleset_id": "mffu-studio001-10k",
+      "ruleset_sha256": "b5a4a26113d35d2e757df4d7505191d3199a4b75b4f02943b13000be3b3cac56",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "mffu",
@@ -1449,11 +1593,27 @@
     },
     {
       "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-studio002-20k.v2.yaml",
+      "ruleset_id": "mffu-studio002-20k",
+      "ruleset_sha256": "2d179df8a4c50a5c2bbdc3fa2f2df69e6d719ab81a9f852f0b5dea61da1ad5d7",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-studio003-5k.v1.yaml",
       "ruleset_id": "mffu-studio003-5k",
       "ruleset_sha256": "99418e80125ca52fed2f24192ef58ce14197774faa21906c4294f454bf860602",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "mffu",
+      "path": "rulesets/prop/mffu/mffu-studio003-5k.v2.yaml",
+      "ruleset_id": "mffu-studio003-5k",
+      "ruleset_sha256": "84a2a9245362ae68226dd0ccdbf5daf902c6a2753bb3dd73f16e8c44ac781f4b",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
