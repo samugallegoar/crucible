@@ -549,7 +549,7 @@ def test_an_assumption_for_other_without_a_charge_name_is_refused(tmp_path: Path
 
 
 def test_every_ruleset_still_validates_and_has_its_recorded_verification_status() -> None:
-    """INDEX.json's 265 ruleset entries keep their hash and their recorded verification status.
+    """INDEX.json's 284 ruleset entries keep their hash and their recorded verification status.
 
     The lock is the repository's record of what has and has not been confirmed (ADR-0107
     section 1): every file (the 201 earlier rulesets plus the 26 Topstep v2, 6 FTMO v2, 20
@@ -573,7 +573,18 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     assumptions = [
         entry for entry in entries["entries"] if entry.get("kind") == COST_ASSUMPTION_ENTRY_KIND
     ]
-    assert len(rulesets) == 265
+    assert len(rulesets) == 284
+    assert (
+        sum(1 for entry in rulesets if entry["firm"] == "topstep" and entry.get("version") == 3)
+        == 6
+    )
+    assert (
+        sum(1 for entry in rulesets if entry["firm"] == "mffu" and entry.get("version") == 3) == 10
+    )
+    assert (
+        sum(1 for entry in rulesets if entry["firm"] == "fundednext" and entry.get("version") == 3)
+        == 3
+    )
     assert len(assumptions) == len(entries["entries"]) - len(rulesets)
     assert (
         sum(1 for entry in rulesets if entry["firm"] == "topstep" and entry.get("version") == 2)

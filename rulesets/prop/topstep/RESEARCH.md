@@ -1,8 +1,8 @@
 # Topstep — prop-firm research notes (C7b, `firm_slug: topstep`)
 
-52 ruleset files: 26 v2 files (`*.v2.yaml`, re-sourced 2026-12-30, **ADR-0119**) and the immutable
-26 v1 files they supersede. All are at **schema version 2** and all `unverified`: only the owner can
-confirm one (`crucible prop confirm`, interactive TTY). The v1 files were the first draft of this
+58 ruleset files: 26 v1 files, 26 v2 files (`*.v2.yaml`, re-sourced 2026-12-30, **ADR-0119**) and
+6 v3 files (`*.v3.yaml`, 2026-12-31 corrections; section 17). All are at **schema version 2** and
+all `unverified`: only the owner can confirm one (`crucible prop confirm`, interactive TTY). The v1 files were the first draft of this
 research pass; each was rewritten in place in schema 2 (no version number was reused because none
 had been committed with a content hash) and is never edited, renamed or deleted. See section 16
 for the v2 pass.
@@ -1254,3 +1254,81 @@ resolves, the image sha256 matches. The 201 previous content hashes and the 47 v
 unchanged; 26 new v2 entries join `INDEX.json` all `unverified`. The generator is
 `topstep/generate_v2_20261230.py` (private, never committed); it reads the immutable v1 files and
 aborts if any quotation or hash misses before writing a v2 file.
+
+## 17. v3 rulesets (2026-12-31, follows ADR-0119)
+
+The review of the 2026-12-31 v2 files found one Topstep correction on the six No Activation Fee
+Trading Combines with a Daily Loss Limit (`topstep-trading-combine-{50k,100k,150k}-no-activation-fee-daily-loss-limit`
+and their three `-consistency-payout-daily-loss-limit` partners): the pricing article publishes a
+recurring monthly discount for adding the DLL at purchase on the No Activation Fee path. Each is a new
+`<id>.v3.yaml`; the 26 v2, 26 v1 and the 18 confirmed Topstep v2 files are untouched. All v3 files
+are `unverified`; no sidecar and no `crucible prop confirm` ran.
+
+### 17.1 Snapshots saved for this pass
+
+Saved byte-for-byte under `D:\proyectos\crucible-notes\internal\prop_snapshots\topstep\` as new
+dated files `20261231_v3_*.html` (never overwriting earlier ones), fetched 2026-12-31 UTC with
+`generic-client/1.0`, 2.5 s between requests, no login/form/checkout/contact, all HTTP 200;
+manifest `20261231_v3_fetch_manifest.json`. The 16 URLs cited by the 8 unconfirmed Topstep files
+were fetched; the v3 promotion cites:
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261231_v3_hc_pricing-and-payment-questions.html` | https://help.topstep.com/en/articles/14289835-topstep-pricing-and-payment-questions | `c32ab9732ccff795c34584666fb2473bc9140fa0540f8afbec1bdfc328dd4c07` | 2026-12-31T19:07:20Z |
+
+The article states, under Responsible Trading Advantage: "There's now a Responsible Trading
+Advantage when you add a DLL at purchase for No Activation Fee Trading Combines, Express Funded
+Account Activations, and Back2Funded Reactivations.", "Discount is applied at checkout.", the
+table "$10 off → 50K $20 off → 100K $30 off → 150K", and "Discount recurs monthly." The list price
+table stays "50K $49/month $95/month 100K $99/month $149/month 150K $199/month $229/month".
+
+### 17.2 The correction
+
+- `combine_subscription` keeps the higher list price ($95 / $149 / $229) as `amount_usd` and
+  declares the monthly discount as the promotion `dll_monthly_discount_responsible_trading_advantage`
+  on `amount_usd` with `value` $85 / $129 / $199 (the $10 / $20 / $30 off), `ends_on: unknown`,
+  `starts_on` and `purchase_on_or_after` 2026-12-31 (the page states no offer start date; the
+  ruleset's observed date is used) and the same `requires` style as `dll_doubled_payout_cap`
+  (`account_purchase: new`, `dll_selected_at_purchase: 'true'`). The source quote carries the
+  Responsible Trading Advantage paragraph through "Discount recurs monthly." The description
+  states why the primary is the higher price: eligibility is never assumed (ADR-0107 promotion
+  amendment), so a run without a qualifying participant profile keeps the list price.
+- **Monthly fee kind.** v2 declared `combine_subscription` with `when: per_month` but
+  `fee_kind: evaluation`; `_fees` multiplies only `fee_kind: monthly` by the number of started
+  calendar months, so v2 charged the subscription once. v3 sets `fee_kind: monthly` so the engine
+  bills the subscription, and the promoted discount, for EVERY started calendar month (the page
+  calls it a monthly subscription). The engine needs no change: `resolve_promotions` replaces the
+  fee's `amount_usd` and `_fees` multiplies that promoted amount by the months. Three months
+  2026-01-08..2026-03-09 charge 3 x 95 = 285 (50K), 3 x 149 = 447 (100K) and 3 x 229 = 687 (150K)
+  without the discount, and 3 x 85 = 255 / 3 x 129 = 387 / 3 x 199 = 597 with it.
+
+### 17.3 v2 -> v3 value table (only these fields differ)
+
+| file(s) | field | v2 | v3 | direction |
+|---|---|---|---|---|
+| 6 No Activation Fee + DLL files | `evaluation.combine_subscription.fee_kind` | `evaluation` (charged once) | `monthly` (charged every started calendar month) | higher cost for a multi-month attempt; net cash lower than v2 for any attempt spanning two or more started months |
+| 6 files | `evaluation.combine_subscription.promotions` | absent | `dll_monthly_discount_responsible_trading_advantage`: $85 / $129 / $199 per month for 50K/100K/150K, requires new purchase + DLL at purchase | lowers the per-month fee by $10/$20/$30 only for a qualifying profile; the primary keeps the list price |
+| 6 files | `evaluation.combine_subscription.description` | no discount text | explains the monthly discount promotion and the higher primary list price | none |
+| 6 files | `as_of`, `effective_from` | 2026-12-30 | 2026-12-31 | none in a counterfactual run except the promotion's unknown-end window uses the ruleset date |
+
+### 17.4 Same-mistake search over the 8 unconfirmed Topstep files
+
+- The other 2 unconfirmed files are the Labs files (`topstep-labs-daily-payouts-plus-50k` and
+  `-static`): one-time fees $119 (EOD) / $149 (Static) match the Labs article; no discount is
+  published for those drops. Their funded EOD lock is `on: [hwm, first_payout]`; the evaluation
+  trailing rule publishes no lock threshold and the static funded phase has no drawdown rule by
+  design (critical `static_xfa_drawdown_post_payout_reset`). No missing trigger or undeclared
+  price found. The Labs page still says "Past drops are no longer on sale" in its vote section.
+- **Doubt on the 18 confirmed Topstep v2 files** (not edited): all 18 carry the same
+  `combine_subscription` with `when: per_month` and `fee_kind: evaluation`, so they are charged
+  one month instead of every started calendar month. Reported for the owner; confirmed files are
+  immutable in this pass.
+
+### 17.5 Verification of v3
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
+exits 0 on all 6 Topstep v3 files; `tests/unit/test_prop_v3_corrections.py` asserts the per-field
+diff and the hand-computed three-month fee runs with and without the discount (including the
+ineligible profile leaving the base price). The promotion is quoted against the
+`20261231_v3_hc_pricing-and-payment-questions.html` snapshot. No engine change and no golden
+fixture change.

@@ -8,6 +8,32 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: 19 version 3 prop rulesets correct the 2026-12-31 review findings (follows ADR-0119)
+- **19 new v3 files** (`rulesets/prop/{mffu,topstep,fundednext}/*.v3.yaml`, all `unverified`; the
+  265 v1/v2 ruleset files, the 86 verified files and their sidecars are untouched): MFFU Builder 5
+  (the funded drawdown lock adds the `hwm` trigger beside `first_payout`, with `at_offset_usd` =
+  the file's MLL + 100 and `locked_offset_usd` 100, quoting the Builder guide lock sentence and
+  the payout policy reset sentence); MFFU Signature 3 (quotes only the stable
+  no-daily-profit-cap sentence); MFFU Rapid EOD DLL 2 (declares the fee as the plain-plan price
+  assumption with its error direction); Topstep No Activation Fee + DLL 6 (declares the recurring
+  monthly DLL discount as a promotion on `combine_subscription` and changes `fee_kind` from
+  `evaluation` to `monthly` so the subscription and its discount bill every started calendar
+  month; verified with hand-computed three-month runs); FundedNext Rapid Daily 3 (drops the
+  Rapid Pro "every 3 days" assumption and quotes Rapid Daily's every-day sentence;
+  `min_days_since_last` stays 0). `INDEX.json` gains 19 entries (284 total; the verified set is
+  still exactly 86).
+- Docs/research: `rulesets/prop/mffu/RESEARCH.md` section 14, `rulesets/prop/topstep/RESEARCH.md`
+  section 17, `rulesets/prop/fundednext/RESEARCH.md` section 15 and `docs/COMPATIBILITY.md`; new
+  `tests/unit/test_prop_v3_corrections.py` (per-field v2 -> v3 diff, hand-computed A lock runs and
+  B three-month fee runs) and updated INDEX count assertions. No engine change, no golden fixture
+  changed, no example changed, no `*.verification.yaml` written and no `crucible prop confirm` run.
+- Same-mistake search over all 25 unconfirmed latest rulesets reported in the research sections:
+  the 18 confirmed Topstep v2 files carry the same `combine_subscription` `fee_kind: evaluation` /
+  `when: per_month` mismatch (out of scope, not edited); the Rapid EOD page's embedded product
+  config carries `moveMllToLockOnFirstPayout: true` while the MFFU Rapid EOD files lock on `[hwm]`
+  only (same locked +$100 level, hwm lock point = buffer); the Pro funded lock `[first_payout]`
+  matches its page FAQ.
+
 ### Changed: 39 more prop-firm rulesets are verified, 86 in all (second one-off delegation, ADR-0107 section 2)
 - On 2026-12-31 the owner delegated the review and the `crucible prop confirm` step for 58 version 2
   rulesets, once more, to a Claude Sonnet 5.6 agent, on the condition that only files matching that

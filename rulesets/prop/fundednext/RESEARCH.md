@@ -1,4 +1,4 @@
-# FundedNext Futures - ruleset research (fifteen rulesets, schema version 2)
+# FundedNext Futures - ruleset research (fifteen rulesets: 15 v1, 12 v2, 3 v3; schema version 2)
 
 - Firm slug: `fundednext`; files `rulesets/prop/fundednext/*.v1.yaml`, version 1 each, **schema
   version 2** (ADR-0107 sections 7-13). Migration of the v1 drafts, rewritten in place because they
@@ -2429,3 +2429,55 @@ inactivity pause entries, and the hand-computed funded payout runs for Direct, R
 Rapid Daily. The generator is `fundednext/generate_v2_20261231.py` in the private snapshots
 folder (never committed); it refuses to write if any quotation or hash misses. No examples or
 benches referenced a FundedNext ruleset file.
+
+## 15. v3 rulesets (2026-12-31, follows ADR-0119)
+
+The review of the 2026-12-31 v2 files found one FundedNext correction on the three Rapid Daily
+rulesets (`fundednext-futures-rapiddaily-25k`, `-50k`, `-100k`): the `funded_performance_reward`
+rule declared the assumption `reward_cadence_days_are_trading_days`, whose rationale quoted
+"Rewards can be withdrawn every 3 days". That sentence belongs to Rapid Pro, not Rapid Daily.
+New `<id>.v3.yaml` files remove that assumption; `min_days_since_last` stays 0. The 15 v1 files,
+the 12 v2 files and the 9 confirmed v2 FundedNext files are untouched. All 3 v3 files are
+`unverified`; no sidecar was written and no `crucible prop confirm` ran.
+
+### 15.1 Snapshots saved for this pass
+
+Saved byte-for-byte under `D:\proyectos\crucible-notes\internal\prop_snapshots\fundednext\` as new
+dated files `20261231_v3_fn_*.html` (never overwriting earlier ones), fetched 2026-12-31 UTC with
+`generic-client/1.0`, 2.5 s between requests, no login/form/checkout/contact, all HTTP 200;
+manifest `20261231_v3_fetch_manifest.json`. The 9 URLs cited by the 3 unconfirmed FundedNext files
+were fetched; v3 cites:
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261231_v3_fn_18568768-rapid-daily.html` | https://helpfutures.fundednext.com/en/articles/18568768-fundednext-futures-rapid-daily | `fe5417d9c89b018b79b269c87bcc42b59049b3ca889a3150185870b73e639009` | 2026-12-31T19:08:16Z |
+
+The page says: "Because there's no Consistency Rule and no fixed waiting period , you can request a
+Performance Reward every day , as long as your EOD balance is at or above the buffer level and
+you've earned at least $500 profit in the current cycle." and earlier "Frequency: as often as
+every day , since no minimum trading days are required". The v3 payout rule adds that sentence as
+a supporting source and removes the false assumption.
+
+### 15.2 v2 -> v3 value table (only these fields differ)
+
+| file(s) | field | v2 | v3 | direction |
+|---|---|---|---|---|
+| `fundednext-futures-rapiddaily-{25k,50k,100k}` | `funded_performance_reward.assumptions` | two assumptions including `reward_cadence_days_are_trading_days` (Rapid Pro's "every 3 days") | one assumption: `mll_resets_to_initial_plus_100_after_a_payout` | none: the numerical `min_days_since_last` stays 0 in both |
+| all 3 | `funded_performance_reward.supporting_sources` | absent | the Rapid Daily "every day" sentence with the new snapshot | none: quote/evidence only |
+
+### 15.3 Same-mistake search over the 3 unconfirmed FundedNext files
+
+The only unconfirmed FundedNext latest files are these three Rapid Daily files (9 confirmed v2 and
+the 3 verified Flex v1 files are out of scope). Checked all three: no lock has a missing trigger
+(challenge locks on `[hwm]` and funded on `[hwm, first_payout]` with the declared lock level), no
+other quote or assumption attributes another plan's rule (the `mll_resets_to_initial_plus_100_after_a_payout`
+assumption cites Flex/Direct pages only as the named analogy for its declared reading), and the
+prices and first-purchase promotions match the account-prices rows already re-sourced in v2. No
+other finding.
+
+### 15.4 Verification of v3
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
+exits 0 on all 3 FundedNext v3 files; `tests/unit/test_prop_v3_corrections.py` asserts the
+per-field diff, the absence of the Rapid Pro assumption and the quoted sentence. No engine change
+and no golden fixture change.
