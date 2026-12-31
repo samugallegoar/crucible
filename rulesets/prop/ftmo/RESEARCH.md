@@ -888,3 +888,208 @@ January).
 
 The Pro product line and the other sizes were not re-run: no decision changes a value that differs
 across sizes or plans, and the packet's open questions were about declarations.
+
+## 17. v2 rulesets (2026-12-30, follows ADR-0119)
+
+The six v1 files are immutable and untouched; every v2 file is a new `<ruleset_id>.v2.yaml` with
+`version: 2`, `as_of`/`effective_from: 2026-12-30`, today's quotes, today's snapshot hashes and
+`retrieved_at`. All remain `unverified`; no sidecar exists. No engine change was needed: every
+changed rule fits the existing schema and evaluators (`consistency` with `applies_to: payout` and
+`action: block_payout`, `inactivity`). The pages are the authority; where the review's summary
+differed from the page text, the page governs and it is said here.
+
+### 17.1 Snapshots saved for this pass
+
+Saved byte-for-byte under `D:/proyectos/crucible-notes/internal/prop_snapshots/ftmo/`, new dated
+files (never overwriting an earlier one). Fetched 2026-12-31 UTC (local date of the pass
+2026-12-30) with a generic client name only, no login, form, checkout or contact, sequential with a
+3-second delay after reading `robots.txt` (`User-agent: * / Disallow:`); the generator
+`fetch_ftmo_20261230.py` and the manifest `20261230_fetch_manifest.json` are in that private folder
+and are not committed. The ten cited public pages were re-fetched; the comparison table, landing
+page, news FAQ, platforms FAQ and account-specifications FAQ were cross-checks and are not
+attributed in the six files. Every HTTP status was 200.
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261230_tor.html` | https://ftmo.com/en/futures/trading-objectives-and-rules/ | `c2d423167c5f5d2158bb7161795e18f582594a2d93993ba259dcc9471dd25c29` | 2026-12-31T04:30:29Z |
+| `20261230_forbidden.html` | https://ftmo.com/en/futures/forbidden-trading-practices/ | `c4e1af86d3810e276f6513e524f9ac9529b238717d4c20afc8353ffe51b0d645` | 2026-12-31T04:30:42Z |
+| `20261230_faq_instruments.html` | https://ftmo.com/en/futures/faq/which-instruments-can-i-trade-with-ftmo-futures | `65f4cc4372718ac3f615970b0f6f7d06835a0a5355774a424732bdda76307670` | 2026-12-31T04:30:46Z |
+| `20261230_faq_overnight.html` | https://ftmo.com/en/futures/faq/ftr-can-i-hold-positions-overnight-or-over-the-weekend | `0b8eb7ef56b0d9d0d9e9fe1804cdce35824f924b51c5e5a4e5f43fd53daddcde` | 2026-12-31T04:30:49Z |
+| `20261230_howitworks.html` | https://ftmo.com/en/futures/how-it-works/ | `054586e4826ff8e3c22450262260280159f42c7855b2950465583bfc8bc6cfb6` | 2026-12-31T04:30:36Z |
+| `20261230_comparison.html` | https://ftmo.com/en/futures/comparison-table/ | `9ab0f99eb04368ca47a1af1dbeafa3a3547ea7606404f50f0e6a9226a5f1b825` | 2026-12-31T04:30:32Z (cross-check only) |
+| `20261230_futures.html` | https://ftmo.com/en/futures/ | `855b55f6e39a8dabe480164f95efe018f7becddf99fbb52cb62f6046255661cf` | 2026-12-31T04:30:39Z (cross-check only) |
+| `20261230_faq_news.html` | https://ftmo.com/en/futures/faq/ftr-can-i-trade-news | `f21316547e2c8cd52d25bf56560806666c79b3b5ffc0187b0fe6bded25c32181` | 2026-12-31T04:30:52Z (cross-check only) |
+| `20261230_faq_platforms.html` | https://ftmo.com/en/futures/faq/ftr-which-platforms-can-i-use-for-trading | `8cfa32d6394fcf480d2e12886846ceaf3ee9bbeaa08a218e4d22b950ebd45af1` | 2026-12-31T04:30:55Z (cross-check only) |
+| `20261230_faq_account_specs.html` | https://ftmo.com/en/futures/faq/ftr-what-are-the-account-specifications | `bccdf4e822818ce54b49893e4ff844a545afa6b6a74ead87e5ea64de13e1fda6` | 2026-12-31T04:30:59Z (cross-check only) |
+
+The comparison table cross-check agrees on every evaluation value (profit target 3,000 / 6,000 /
+9,000; max drawdown 2,000 / 3,000 / 4,500 Growth and 3,000 / 4,500 / 6,000 Pro; daily loss none on
+Growth and 1,000 / 1,500 / 2,000 Hard on Pro; consistency `<= 40%` / `<= 50%`; max contracts 5 /
+10 / 15; monthly 119 / 169 / 229 and 139 / 199 / 269; reset 109 / 159 / 219 and 129 / 189 / 259)
+and on the Sim-Funded values (max drawdown; daily loss 1,000 / 2,000 / 3,000 Soft Growth and
+1,000 / 1,500 / 2,000 Hard Pro; the new Sim-Funded `Consistency Rule <= 40% / <= 50%` row;
+withdrawable 50% / 100%; payout caps 2,500 / 3,000 / 4,000 and 5,000 / 6,000 / 8,000; 3 concurrent
+accounts; 90/10 ratio; $20 minimum; min new profit 50% of the requested amount; news trading
+allowed; no activation fee). The landing page adds the card "No Qualifying Days".
+
+### 17.2 Changes in the six v2 files
+
+1. **The Sim-Funded payout gate is the Consistency Rule (`funded_consistency`).** Today's TOR
+   Sim-Funded panel `sim-funded-consistency-rule` says: "On a Sim-Funded Account, the Consistency
+   Rule decides when you can request a payout. Your single most profitable trading day (the Best
+   Day ) must not represent more than 40% of your total profit since your last payout, or since the
+   account started if you haven't had one. Both are measured at the end of the trading day. The
+   total profit is the cumulative sum of closed profits and losses across all trading days.
+   Exceeding the limit is not a rule breach: keep trading until your Best Day is 40% or less of
+   that total. After each payout the calculation starts again." (Pro: 50%.) Modelled as
+   `kind: consistency`, `applies_to: payout`, `action: block_payout`, `window:
+   since_last_payout` (both the Best Day and the total profit are since the last payout, or since
+   the account started before the first one), `comparison: <=` ("must not represent more than"
+   admits exactly 40% / 50%, the same reading as `eval_consistency`), `max_day_share` 0.4 Growth /
+   0.5 Pro. It sits in the funded phase's `rules` (not `pass_conditions`: it gates a payout, not
+   the pass).
+2. **The qualifying-days gate is removed.** The old `sim-funded-payout-eligibility` panel ("4
+   trading days ... $150 per Qualifying Day", Pro 5 days and per-size amounts) is gone from today's
+   TOR page; the comparison table's Sim-Funded section has no Payout Eligibility row; the landing
+   page says "No Qualifying Days". `funded_payout.min_profitable_days` goes 4 / 5 -> `0` and
+   `min_day_profit_usd` 150 / 300 / 450 (Growth) and 200 / 300 / 500 (Pro) -> `'0'`.
+3. **The request-cadence gate is removed.** v1's `min_days_since_last` (4 Growth / 5 Pro) rested
+   on the how-it-works sentence "every 5 days on Pro, every 4 on Growth" (and the "4 trading days
+   within the payout cycle" wording). Both sentences are gone from today's how-it-works and TOR
+   pages: no cited page states a minimum number of days between payout requests any more, so
+   `min_days_since_last` goes 4 / 5 -> `0`. No other page (`/futures/`, comparison, FAQ pages)
+   states a cadence either.
+4. **Every other `funded_payout` field re-read today and kept:**
+   - minimum: "The minimum amount available for payout is $20 ." -> `min_usd: '20'` (unchanged);
+   - cap: "The Payout Cap is $2,500 per request." (3,000 / 4,000 Growth; 5,000 / 6,000 / 8,000 Pro)
+     -> `max_usd` unchanged;
+   - ratio / split: "FTMO Futures operates on a 90/10 ratio . You may withdraw 90% of the amount you
+     requested for withdrawal..." -> `split: '0.9'` unchanged;
+   - withdrawable share: "You may request to withdraw up to 50% of your Profit above the Initial
+     Simulated Capital." (Pro 100%) -> `max_share_of_withdrawable: '0.5'` / `'1'` unchanged;
+   - buffer: the Sim-Funded panels subtract only "Profit above the Initial Simulated Capital"; the
+     one-time buffer/Safety Net belongs to the Live Funded account only, so `buffer_usd: '0'`
+     unchanged;
+   - min new profit: "To submit a payout request, at least 50% of the requested amount must
+     represent new profit generated during the current payout cycle, not carried-over profit from
+     prior cycles." -> `min_new_profit_share_of_request: '0.5'` unchanged; this sentence is now the
+     rule's own `source` (the removed eligibility panel used to carry that attribution);
+   - threshold after payout: the Max Drawdown panel says the limit "locks permanently at that figure
+     for the remaining life of the account" and says nothing about a payout moving it, so
+     `threshold_after_payout: unchanged` stays;
+   - profit after payout: the cap/withdrawable examples say "The remaining $1,500/$3,000 stays in
+     your account and, if applicable Payout conditions are fulfilled, can be included in your next
+     payout request." The withdrawable amount stays profit above the Initial Simulated Capital and
+     the consistency window is the only calculation that restarts. The cap-panel example sentence
+     is added as a fifth `supporting_source` on `funded_payout`, and the description says the
+     unwithdrawn profit stays for later requests;
+   - `min_profit_since_last_usd: '0'` unchanged; today's page still states no positive net-profit
+     gate beyond the consistency share, the $20 minimum and the 50% new-profit share (owner decision
+     F17 of 2026-11-27).
+5. **What the page says at zero or negative total profit: nothing.** The consistency text defines
+   the share as Best Day / total profit since the last payout and does not name a zero or negative
+   total. The engine's `consistency_ok` treats a total of zero or less as not satisfied (payout
+   blocked); declared as the `provisional_conservative` assumption
+   `funded_consistency_share_undefined_at_non_positive_total` on `funded_consistency`. With no
+   profit above the Initial Simulated Capital there is also no withdrawable amount above the $20
+   minimum, so the payout is blocked either way. Flagged as an ambiguity.
+6. **Inactivity is 30 calendar days, not 30 + 30 (`funded_inactivity`).** Today's forbidden-page
+   sentence under Account Access and Personal Use is: "Sim funded accounts require ongoing trading
+   activity. Accounts on which no simulated trade has been opened for 30 consecutive calendar days
+   may be closed." `max_gap` goes 60 -> 30. "May be closed" is discretionary; the restrictive
+   reading closes the account (`action: fail`), declared as `provisional_conservative` assumption
+   `inactivity_may_be_closed_after_thirty_calendar_days`. The old `inactivity_warning_30_days`
+   `not_modeled` entry is removed because today's page describes no warning. **Scope:** the
+   sentence begins "Sim funded accounts require ongoing trading activity"; the following "Accounts"
+   refers to those Sim-Funded accounts, so no evaluation inactivity rule is added (that would be a
+   new model of a rule the page does not state for the evaluation). **Boundary and fill count:**
+   the engine's `Inactivity` increments the gap at the start of each rule day and breaches when
+   `gap > max_gap`, so with `max_gap: 30` a 29-day and a 30-day gap survive and the account fails
+   at the start of the 31st calendar day after the last fill, once 30 full calendar days have
+   elapsed (the first causal check after the 30th day; the 30th day has not ended before it). The
+   page counts a "simulated trade has been opened"; the engine resets inactivity on ANY non-roll
+   fill (an opening or a closing fill; roll legs are excluded). With `flat_by` forcing a flat
+   account before each rule-day close, a day with a fill necessarily includes an opening fill, so
+   the difference cannot bind on these six files; it is stated in the rule description.
+7. **NKD is removed.** Today's instruments FAQ lists 29 instruments: 18 mini (E-mini) and 11 micro
+   (GC, SI, HG, PL, CL, NG, NQ, ES, YM, RTY, 6E, 6J, 6B, 6A, 6C, 6S, 6N, E7; micros MNQ, MES,
+   MGC, MYM, M2K, M6E, MBT, MET, MCL, M6A, M6B). NKD is in neither table (the old page listed
+   "NKD Nikkei/USD"). `NKD` is removed from `instruments` and from
+   `commissions.per_side_usd`; the 8 remaining equity-index roots (ES, NQ, YM, RTY + MES, MNQ,
+   MYM, M2K) keep the v1 weights and the $0.50 mini / $0.20 micro per-side commissions. The
+   metals, energy, FX and crypto roots remain outside the simulated runs' tick universe, the same
+   scope call as v1 (F19).
+8. **Evaluation and shared values re-checked, unchanged:** profit target 3,000 / 6,000 / 9,000;
+   evaluation max drawdown 2,000 / 3,000 / 4,500 Growth and 3,000 / 4,500 / 6,000 Pro with the
+   lock at the initial capital; evaluation daily loss none Growth and 1,000 / 1,500 / 2,000 Hard
+   Pro; evaluation consistency 40% Growth / 50% Pro (`<=`); max contracts 5 / 10 / 15; monthly fee
+   $119 / $169 / $229 Growth and $139 / $199 / $269 Pro; reset fee $109 / $159 / $219 Growth and
+   $129 / $189 / $259 Pro; no activation fee; Sim-Funded max drawdown and daily loss
+   (1,000 / 2,000 / 3,000 Soft Growth; 1,000 / 1,500 / 2,000 Hard Pro); scaling-plan milestones and
+   contracts; the session-relative `flat_by` (50 minutes before the session close); the three
+   compliance rules; `commissions.components` (`exchange`/`nfa` excluded, `clearing`/`other`
+   unknown) and the four `not_modeled` material entries. No rule value on those pages moved.
+
+### 17.3 v1 -> v2 value table (every rule value that differs)
+
+| value | v1 | v2 | files |
+|---|---|---|---|
+| `instruments` | 9 equity-index roots incl. `NKD` | 8 roots, `NKD` removed | all 6 |
+| `commissions.per_side_usd` | includes `NKD: '0.50'` | `NKD` removed | all 6 |
+| `sim_funded.funded_consistency` | absent | new: `max_day_share` 0.4 Growth / 0.5 Pro, `applies_to: payout`, `window: since_last_payout`, `comparison: <=`, `action: block_payout` | all 6 (40% Growth, 50% Pro) |
+| `funded_payout.min_days_since_last` | 4 Growth / 5 Pro | 0 | all 6 |
+| `funded_payout.min_profitable_days` | 4 Growth / 5 Pro | 0 | all 6 |
+| `funded_payout.min_day_profit_usd` | 150 / 300 / 450 Growth; 200 / 300 / 500 Pro | 0 | all 6 |
+| `funded_inactivity.max_gap` | 60 calendar days | 30 calendar days | all 6 |
+| `not_modeled` | 4 material + 6 immaterial (incl. `inactivity_warning_30_days`) | 4 material + 5 immaterial (warning entry removed) | all 6 |
+| `as_of` / `effective_from` | 2026-11-22 | 2026-12-30 | all 6 |
+| attribution quotes / `snapshot_sha256` / `retrieved_at` | 2026-11-22 snapshots | 20261230 snapshots and today's quotes (incl. the new funded consistency, inactivity and payout quotes) | all 6 |
+
+How each change could move a funded result (direction only, no claim without a run):
+
+- **New funded consistency gate (40% / 50%):** v1 had no funded consistency, so the new condition
+  can only BLOCK payouts v1 would have allowed (a Best Day above the share keeps the payout
+  blocked until profit grows); payout count and payout total can be weakly lower, account survival
+  is unchanged because exceeding it is not a breach.
+- **Qualifying-days gate removed:** v1 required 4/5 profitable days; removing it can only ALLOW
+  payout requests earlier / with fewer profitable days than v1 blocked, so payout count and total
+  can be weakly higher. Its combined direction with the new consistency gate is strategy-dependent:
+  the page states no ordering between the two changes.
+- **Request-cadence gate removed:** v1 blocked a second request inside 4/5 trading days; removing
+  it can only allow more frequent requests, so payout count and total can be weakly higher.
+- **Inactivity 60 -> 30 days:** more funded accounts close for a 30-day gap, so funded survival
+  and payouts can be weakly lower (and an account that closes cannot pay later).
+- **NKD removed:** strategies that traded NKD can no longer use it; results are only comparable on
+  the remaining 8 roots, and any NKD contribution is outside the v2 ruleset (no general direction
+  for a strategy that does not trade NKD).
+- **Source-only changes** (`as_of`, quotes, hashes, assumptions, 5th supporting source): no rule
+  effect.
+
+### 17.4 Assumptions, conflicts and verification
+
+Assumptions added in v2 (both `provisional_conservative`): the non-positive total-profit reading
+on `funded_consistency` (section 17.2 item 5) and the discretionary "may be closed" 30-day
+inactivity reading on `funded_inactivity` (item 6). The v1 assumptions (`eval_flat_by` and
+`funded_flat_by` session-relative readings, `no_minimum_net_profit_since_the_last_payout` owner
+decision, `unfair_advantage_automation_ban_is_a_material_condition` owner decision) are kept;
+`inactivity_closes_on_the_sixtieth_calendar_day` is replaced by the 30-day assumption.
+`conflicts: []` on all six (no page contradicts another; the qualifying-days removal is an absence,
+not a conflict). No inert field and no sensitivity scenario was added.
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/
+prop_snapshots/ftmo` exits 0 on all six: **34 attributions on a Growth file and 35 on a Pro file,
+0 synthetic, 0 images, every quote and every hash verified** over the 20261230 snapshots. New
+`ruleset_sha256` (also in `INDEX.json`):
+
+| file | `ruleset_sha256` |
+|---|---|
+| `ftmo-futures-growth-50k.v2.yaml` | `1b8503cc7ecf0d4c2fbe4540c998f30df21a83aaaaf05153fb297c6c3b29f448` |
+| `ftmo-futures-growth-100k.v2.yaml` | `632e40ec4437dc2526b9e42c5791b40f693b23234497f90feef1fbd9fbe8ab68` |
+| `ftmo-futures-growth-150k.v2.yaml` | `2b3aed4ec62387ef57f7d439a92cc749d31b61b9dcb7e9f2355b43d87152740a` |
+| `ftmo-futures-pro-50k.v2.yaml` | `478532ccdbb660c70381eeddb0f76b6b633268fa439a49bcca7f887b93dc8657` |
+| `ftmo-futures-pro-100k.v2.yaml` | `b6901b5582f53ba50af125ef127faea7ff8ee48547969bf906f45b409f72d22f` |
+| `ftmo-futures-pro-150k.v2.yaml` | `e05d2e9ac8588ab43ff418ceb795b0d8890c1b123186b7e9edf0d81b51816cf4` |
+
+The six v1 hashes are unchanged, the 47 verified rulesets (Lucid 44 + FundedNext Flex 3) are
+unchanged, and `INDEX.json` gains 6 new unverified v2 entries (233 ruleset entries in total). No
+golden fixture changed; no `prop confirm` was run and no sidecar was written.

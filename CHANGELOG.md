@@ -8,6 +8,26 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: the 6 FTMO Futures rulesets gain v2 files (follows ADR-0119)
+- **6 FTMO v2 files** (`rulesets/prop/ftmo/ftmo-futures-{growth,pro}-{50k,100k,150k}.v2.yaml`):
+  the Sim-Funded payout gate becomes the per-payout-cycle Consistency Rule
+  (`funded_consistency`: `applies_to: payout`, `action: block_payout`, `window:
+  since_last_payout`, `comparison: <=`, 40% Growth / 50% Pro); the qualifying-days and
+  request-cadence gates are removed (`min_profitable_days: 0`, `min_day_profit_usd: '0'`,
+  `min_days_since_last: 0`) because today's pages no longer state them; `funded_inactivity` goes
+  from 60 to 30 calendar days with a `provisional_conservative` "may be closed" assumption and
+  the `inactivity_warning_30_days` `not_modeled` entry is removed; NKD is removed from
+  `instruments` and `commissions.per_side_usd` (8 equity-index roots remain); evaluation targets,
+  drawdown, consistency, contracts, fees, Sim-Funded drawdown/daily loss/scaling, payout
+  cap/share/split/minimum/new-profit share and the commissions are unchanged. All six v2 files
+  stay unverified; the six v1 files are untouched.
+- **Docs/tests:** `rulesets/prop/ftmo/RESEARCH.md` section 17 (20261230 snapshots, v1 -> v2 value
+  table, assumptions and the zero/negative-profit reading), `tests/unit/test_prop_ftmo_v2.py`
+  (data plus hand-computed funded consistency/payout and 29/30/31-day inactivity runs), the INDEX
+  count (`233` ruleset entries; the verified set is still exactly 47), `docs/COMPATIBILITY.md`.
+- **No engine change and no golden fixture changed.** The new rules use the existing consistency
+  and inactivity evaluators; v1 hashes and all 47 verified rulesets are unchanged.
+
 ### Changed: the 26 Topstep rulesets gain v2 files (ADR-0119)
 - **24 Trading Combine v2 files** (`rulesets/prop/topstep/*.v2.yaml`): the funded phase's Tier 1
   news micro cap becomes the balance-keyed `cap_ladder` from the Express Funded Accounts table
