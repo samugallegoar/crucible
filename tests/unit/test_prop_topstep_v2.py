@@ -3,8 +3,8 @@
 These are data assertions on the shipped v2 files: the 24 Trading Combine funded Tier 1 micro
 ladders, the evaluation flat caps, the strict flat-by wording, the new scaling/promotion quotes,
 the 2 Labs files re-sourced from the help article (EOD $119, Static $149), the Labs Tier 1 lower
-candidate assumptions, the daily-payout timing conflict and the availability gap. The v1 files
-stay untouched and are checked by the INDEX lock test.
+candidate assumptions, the daily-payout intraday-request not_modeled entry and the availability
+gap. The v1 files stay untouched and are checked by the INDEX lock test.
 """
 
 from __future__ import annotations
@@ -149,16 +149,35 @@ def test_the_labs_files_source_the_help_article_and_declare_their_assumptions(
     payout = _rule(ruleset, "funded", "payout_daily")
     assert payout.min_profitable_days == 1
     assert payout.min_day_profit_usd == Decimal("0.01")
-    assert payout.request_timing == "after_1600_ct"
+    assert "request_timing" not in payout.model_dump()
+    raw = path.read_text(encoding="utf-8")
+    assert "request_timing" not in raw
+    assert "labs_daily_payout_timing" not in raw
+    assert "request_timing" not in type(payout).model_fields
     conflicts = {conflict.conflict_id: conflict for conflict in ruleset.conflicts}
+    assert set(conflicts) == {"labs_daily_payout_minimum"}
     assert conflicts["labs_daily_payout_minimum"].selected_value == "250"
-    timing = conflicts["labs_daily_payout_timing"]
-    assert timing.rule_id == "payout_daily"
-    assert timing.field == "request_timing"
-    assert timing.selected_value == "after_1600_ct"
-    assert [alt.value for alt in timing.alternatives] == ["intraday"]
     scenario_ids = [item.scenario_id for item in scenarios(ruleset)]
-    assert "labs_daily_payout_timing#0" in scenario_ids
+    assert scenario_ids == ["primary", "labs_daily_payout_minimum#0"]
+
+    intraday = [
+        entry for entry in ruleset.not_modeled if entry.rule == "labs_daily_payout_intraday_request"
+    ]
+    assert len(intraday) == 1
+    timing_entry = intraday[0]
+    assert timing_entry.materiality == "material"
+    assert "Request a Payout intraday" in timing_entry.description
+    assert "4:00 PM CT is when your profits for the day are locked in" in (timing_entry.description)
+    assert "17:00 CT" in timing_entry.description
+    assert "unknown" in timing_entry.description
+    assert "Request a Payout intraday" in timing_entry.source.quote
+    support = [
+        source
+        for source in payout.supporting_sources
+        if "4:00 PM CT is when your profits for the day are locked in" in source.quote
+    ]
+    assert len(support) == 1
+    assert support[0].snapshot_sha256 == timing_entry.source.snapshot_sha256
 
     availability = [
         entry for entry in ruleset.not_modeled if entry.rule == "labs_drop_availability"

@@ -394,16 +394,16 @@ class VerificationRecord(BaseModel):
 def _without_absent_optional_fields(value: object) -> object:
     """Drop an optional field that was not declared, so the absent form keeps its canonical hash.
 
-    ``news_restriction.cap_ladder`` is an additive optional field (ADR-0119): a ruleset that does
-    not declare it must keep the exact content hash it had before the field existed, so a
-    ``cap_ladder`` of ``None`` never enters the canonical content. Every other field is kept as
-    dumped (including its historical nulls).
+    ``news_restriction.cap_ladder`` is the only optional field the helper drops (ADR-0119): a
+    ruleset that does not declare it must keep the exact content hash it had before the field
+    existed, so a ``cap_ladder`` of ``None`` never enters the canonical content. Every other
+    field is kept as dumped (including its historical nulls).
     """
     if isinstance(value, dict):
         return {
             key: _without_absent_optional_fields(item)
             for key, item in value.items()
-            if not (key in {"cap_ladder", "request_timing"} and item is None)
+            if not (key == "cap_ladder" and item is None)
         }
     if isinstance(value, list):
         return [_without_absent_optional_fields(item) for item in value]

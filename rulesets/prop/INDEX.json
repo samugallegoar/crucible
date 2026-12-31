@@ -1419,7 +1419,7 @@
       "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-labs-daily-payouts-plus-50k-static.v2.yaml",
       "ruleset_id": "topstep-labs-daily-payouts-plus-50k-static",
-      "ruleset_sha256": "5d7165eb97790b8bde1aedf0624c82842da399e5657755f00601b63e5a0fdc06",
+      "ruleset_sha256": "fcbd6fc63d95a5f32e7fcd47af3e15e6d35eece9a75db7d5edff76b342410395",
       "verification": "unverified",
       "version": 2
     },
@@ -1435,7 +1435,7 @@
       "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-labs-daily-payouts-plus-50k.v2.yaml",
       "ruleset_id": "topstep-labs-daily-payouts-plus-50k",
-      "ruleset_sha256": "4bfbd4149c396cf08ca8535475e5c0526635470f50077b2724dc4dea86d55f34",
+      "ruleset_sha256": "039eeae6972995ed180771ee9ba9d57599314057cf3228ddb21bf2e8eeb2b401",
       "verification": "unverified",
       "version": 2
     },

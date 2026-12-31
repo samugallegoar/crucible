@@ -32,10 +32,11 @@ negative balance takes the floor rung; a balance that rises inside a day cannot 
 the next rule-day. The `News` evaluator keeps `limit`/`next_limit` in the overlay snapshot like
 `ScalingPlan`, and the ADR-0116 fast and reference paths give identical results (tested).
 
-**2. The absent field keeps every existing hash.** `PropRuleset.ruleset_sha256` drops a
-`cap_ladder` that is `None` before canonicalising, so the 201 rulesets that do not declare it keep
-their historical content hash; every other field (including historical nulls) is unchanged. A
-declared ladder is part of the content and moves the hash. The confirm review flattens
+**2. The absent `cap_ladder` keeps every existing hash.** `PropRuleset.ruleset_sha256` drops
+exactly one optional field before canonicalising: a `cap_ladder` that is `None`. Thus the 201
+rulesets that do not declare it keep their historical content hash; every other field (including
+historical nulls) is unchanged. A declared ladder is part of the content and moves the hash. The
+confirm review flattens
 `cap_ladder.<n>.min_balance_usd` / `max_contracts` and a mutation of any rung changes the text;
 `prop validate --json` reports every rule's fields and its readable report prints the ladder.
 
@@ -66,10 +67,12 @@ every removed-page-only value is replaced from the help article (EOD price $119,
 consistency 55%, 5 mini/50 micro, profit targets $3,000/$4,000, static/trailing wording) or, for
 the DLL soft-lock behaviour, from the firm's Daily Loss Limit article. The Labs Tier 1 caps take
 the lower candidate cap (2 micros from the `$50K Static` Combine row) as named assumptions, with
-the funded cap a ladder capped at 2 micros; the daily payout timing contradiction is declared as
-`labs_daily_payout_timing` with the FAQ's after-4:00-PM-CT reading primary (`after_1600_ct`) and
-intraday as sensitivity, the new net-positive-day gate is `min_profitable_days: 1`, and whether
-the drop is still sold is recorded as the immaterial `labs_drop_availability` not_modeled entry.
+the funded cap a ladder capped at 2 micros; the page's contradiction on intraday payout requests
+is declared as the material `labs_daily_payout_intraday_request` not_modeled entry — the engine
+evaluates payouts only at the rule-day close (17:00 CT), which satisfies the after-4:00-PM-CT
+reading, while intraday requests are not simulated and their effect on results is unknown — the
+new net-positive-day gate is `min_profitable_days: 1`, and whether the drop is still sold is
+recorded as the immaterial `labs_drop_availability` not_modeled entry.
 
 ## Alternatives considered
 
@@ -97,10 +100,11 @@ the drop is still sold is recorded as the immaterial `labs_drop_availability` no
 - **Pick the $50K Standard 3-micro row for the Labs Tier 1 cap.** Rejected: the page does not
   name the Labs drop, and the $50K Static row gives 2 micros; the lower candidate is the
   conservative reading.
-- **Model the intraday daily-payout text as the primary reading.** Rejected: the FAQ's 4:00 PM
-  CT lock is more restrictive; the overlay evaluates payouts at the rule-day close (17:00 CT),
-  which is after that lock, so the primary is both the conservative reading and what the engine
-  computes.
+- **Declare the intraday daily-payout text as a conflict with a sensitivity scenario.** Rejected:
+  the overlay evaluates payouts only at the rule-day close (17:00 CT), which satisfies the
+  after-4:00-PM-CT text, so an intraday alternative would produce the same numbers as the primary
+  by construction and claim a robustness the engine does not have; the contradiction is recorded
+  as the material `labs_daily_payout_intraday_request` not_modeled entry instead.
 
 ## Consequences
 

@@ -1221,14 +1221,17 @@ Tier 1 news caps for the Labs files (page does not name the Labs drop):
   declared under `labs_tier1_cap_funded_ladder_lower_candidate` (provisional_conservative).
   `xfa_scaling_plan_ladder` itself is still `not_modeled`; no scaling-plan rule is extrapolated.
 
-Payout timing conflict and net-positive day:
-- The same help page says both "Request a Payout intraday as soon as you're eligible, without
-  waiting for the 4PM CT session lock" (Daily Payout details) and, in the FAQ, "4:00 PM CT is when
-  your profits for the day are locked in. You can request a daily Payout after 4:00 PM CT on profits
-  made earlier that day..." Declared as conflict `labs_daily_payout_timing` on
-  `payout_daily.request_timing`, selecting the more restrictive `after_1600_ct`; `intraday` is
-  sensitivity scenario `labs_daily_payout_timing#0`. The overlay evaluates payouts at the rule-day
-  close (17:00 CT), after the 4:00 PM CT lock.
+Payout intraday-request `not_modeled` and net-positive day:
+- The same help page contradicts itself on payout timing: the Daily Payout details say "Request a
+  Payout intraday as soon as you're eligible, without waiting for the 4PM CT session lock", while
+  the FAQ says "4:00 PM CT is when your profits for the day are locked in. You can request a daily
+  Payout after 4:00 PM CT on profits made earlier that day, as long as you meet the other
+  requirements. If you request before 4:00 PM CT, only profits made the day before or earlier
+  apply." The engine evaluates payouts only at the rule-day close (17:00 CT), which satisfies the
+  after-4:00-PM-CT reading; intraday requests are not simulated and their effect on results is
+  unknown. Declared as the material `not_modeled` entry `labs_daily_payout_intraday_request` with
+  both quotes (the intraday statement on the entry, the FAQ statement in `payout_daily`'s
+  `supporting_sources`); there is no conflict or sensitivity scenario for payout timing.
 - New requirement: "For your next Payout, you'll need a new net-positive trading day based on
   closed trades since your last Payout." Modelled as `min_profitable_days: 1` with
   `min_day_profit_usd: 0.01` in the `since_last_payout` window (the $0.01 net-profit gate stays).

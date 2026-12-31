@@ -12,7 +12,7 @@
 # excess; the Trading Combine maximum is never the XFA limit.
 # verification.status is unverified: only the owner can confirm a ruleset.
 # v2 (2026-12-30, ADR-0119): re-sourced from the 20261230 snapshots; values unchanged except the
-# funded Tier 1 news micro cap ladder, the Labs EOD fee, the Labs Tier 1 news caps and the payout conflict.
+# funded Tier 1 news micro cap ladder, the Labs EOD fee, the Labs Tier 1 news caps and the payout intraday-request not_modeled entry.
 schema_version: 2
 ruleset_id: topstep-labs-daily-payouts-plus-50k-static
 version: 2
@@ -119,37 +119,6 @@ conflicts:
     labs_daily_payout_minimum#0, with both sources, both quotes and both snapshots kept. The two payout
     paths keep their own minima: $250 on the Daily Payout path, $125 on the 5 Winning Days path, and the
     $250 is never used on the 5 Winning Days path. Nothing here is verified.'
-  applicability_checked: true
-- conflict_id: labs_daily_payout_timing
-  rule_id: payout_daily
-  field: request_timing
-  selected_value: after_1600_ct
-  alternatives:
-  - value: intraday
-    source:
-      url: https://help.topstep.com/en/articles/15520357-topstep-labs
-      quote: Request a Payout intraday as soon as you’re eligible, without waiting for the 4PM CT session
-        lock.
-      snapshot_sha256: 6e04b632b4f67553fdc86a324bd0d2765138e1684f69e3dcf5ed6b6dece22db4
-      retrieved_at: '2026-12-31T03:29:26Z'
-      section: Daily Payout details
-      synthetic: false
-  selected_source:
-    url: https://help.topstep.com/en/articles/15520357-topstep-labs
-    quote: 4:00 PM CT is when your profits for the day are locked in. You can request a daily Payout after
-      4:00 PM CT on profits made earlier that day, as long as you meet the other requirements. If you
-      request before 4:00 PM CT, only profits made the day before or earlier apply.
-    snapshot_sha256: 6e04b632b4f67553fdc86a324bd0d2765138e1684f69e3dcf5ed6b6dece22db4
-    retrieved_at: '2026-12-31T03:29:26Z'
-    section: 'FAQ — $50K Daily Payouts+ Trading Combine: Can I take a daily Payout on profit I just made?'
-    synthetic: false
-  rationale: 'The same Labs help article contradicts itself on when a daily Payout may be requested: the
-    Daily Payout details say ''Request a Payout intraday as soon as you''re eligible, without waiting
-    for the 4PM CT session lock'', while the FAQ says profits are locked in at 4:00 PM CT and a request
-    after 4:00 PM CT uses profits made earlier that day (before 4:00 PM CT only the day before or earlier
-    applies). The more restrictive reading is the FAQ''s after-4:00-PM-CT lock, selected as after_1600_ct;
-    the engine evaluates payouts at the rule-day close (17:00 CT), which is after that lock. The intraday
-    reading stays available as sensitivity scenario labs_daily_payout_timing#0. Nothing here is verified.'
   applicability_checked: true
 verification:
   status: unverified
@@ -765,15 +734,11 @@ phases:
       Payout.''), declared as min_profitable_days 1 with min_day_profit_usd 0.01 in the since_last_payout
       window. The $250 minimum is the Labs help article''s own figure and contradicts the firm-wide $125
       minimum, so the conflict labs_daily_payout_minimum records both sources and selects the more restrictive
-      $250. The 90/10 profit split is the same on both paths. The daily payout timing is contradictory
-      on the same page: the daily details say ''Request a Payout intraday as soon as you''re eligible,
-      without waiting for the 4PM CT session lock'' while the FAQ says ''4:00 PM CT is when your profits
-      for the day are locked in. You can request a daily Payout after 4:00 PM CT on profits made earlier
-      that day...''; the conflict labs_daily_payout_timing selects the more restrictive after-4:00-PM-CT
-      reading (request_timing after_1600_ct). The overlay evaluates payouts at the rule-day''s close (17:00
-      CT), after the 4:00 PM CT session lock; the intraday alternative is recorded as a sensitivity scenario.
-      The 5 Winning Days path below is a separate path with its own $125 minimum: this path''s $250 is
-      never used there.'
+      $250. The 90/10 profit split is the same on both paths. Payout timing is not part of this rule:
+      the overlay evaluates a payout at the rule-day''s close (17:00 CT), which satisfies the
+      after-4:00-PM-CT reading, and the same page''s intraday-request statement is declared as the
+      material not_modeled entry labs_daily_payout_intraday_request below. The 5 Winning Days path below
+      is a separate path with its own $125 minimum: this path''s $250 is never used there.'
     min_days_since_last: 0
     min_profitable_days: 1
     min_traded_days: 0
@@ -796,9 +761,17 @@ phases:
       section: Choose your Payout path — Daily Payout and 5 Winning Days columns
       synthetic: false
     evidence: official_quote
+    supporting_sources:
+    - url: https://help.topstep.com/en/articles/15520357-topstep-labs
+      quote: 4:00 PM CT is when your profits for the day are locked in. You can request a daily Payout
+        after 4:00 PM CT on profits made earlier that day, as long as you meet the other requirements.
+        If you request before 4:00 PM CT, only profits made the day before or earlier apply.
+      snapshot_sha256: 6e04b632b4f67553fdc86a324bd0d2765138e1684f69e3dcf5ed6b6dece22db4
+      retrieved_at: '2026-12-31T03:29:26Z'
+      section: 'FAQ — $50K Daily Payouts+ Trading Combine: Can I take a daily Payout on profit I just made?'
+      synthetic: false
     payout_group: labs_xfa_payout_paths
     min_profit_since_last_usd: '0.01'
-    request_timing: after_1600_ct
   - kind: payout
     rule_id: payout_five_winning_days
     description: '5 Winning Days path: five winning days of at least $150 net P&L since the last payout
@@ -1113,6 +1086,28 @@ not_modeled:
     quote: After first Payout, MLL sets to $0
     section: 'Phase 2: Express Funded Account (XFA) table (Static column)'
     synthetic: false
+- rule: labs_daily_payout_intraday_request
+  description: 'Material. The same Labs help article contradicts itself on when a daily Payout may
+    be requested: the Daily Payout details say ''Request a Payout intraday as soon as you''re
+    eligible, without waiting for the 4PM CT session lock'', while the FAQ says ''4:00 PM CT is when
+    your profits for the day are locked in. You can request a daily Payout after 4:00 PM CT on
+    profits made earlier that day, as long as you meet the other requirements. If you request before
+    4:00 PM CT, only profits made the day before or earlier apply.'' The engine evaluates payouts only
+    at the rule-day''s close (17:00 CT), which satisfies the after-4:00-PM-CT reading; intraday
+    requests are not simulated and their effect on results is unknown. It stays material until an
+    audit of the evaluated universe, dates and sizes shows intraday requests could not have changed
+    any result.'
+  materiality: material
+  source:
+    url: https://help.topstep.com/en/articles/15520357-topstep-labs
+    quote: Request a Payout intraday as soon as you’re eligible, without waiting for the 4PM CT session
+      lock.
+    snapshot_sha256: 6e04b632b4f67553fdc86a324bd0d2765138e1684f69e3dcf5ed6b6dece22db4
+    retrieved_at: '2026-12-31T03:29:26Z'
+    section: Daily Payout details
+    synthetic: false
+  becomes_immaterial_if: an audit of the evaluated universe, dates and sizes shows intraday payout
+    requests could not have changed any result
 - rule: labs_drop_availability
   description: 'Immaterial product-availability fact, not a trading rule. Whether the $50K Daily Payouts+
     Trading Combine (drops #010 EOD / #011 Static) is still sold is unknown: the Labs help article still

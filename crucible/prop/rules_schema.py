@@ -1133,21 +1133,6 @@ class PayoutRule(_Rule):
     set_threshold_to: str | None = None
     """The explicit level ``threshold_after_payout: set_threshold`` sets: ``start``,
     ``start_plus_usd:<x>`` or ``zero_balance_offset:<x>`` (parsed by ``threshold_level``)."""
-    request_timing: Literal["after_1600_ct", "intraday"] | None = None
-    """When the request is allowed: after the 4:00 PM CT session lock (the conservative
-    reading) or intraday as soon as eligible. The overlay evaluates payouts at the rule-day's
-    close, which is after 16:00 CT; the field exists so a contradiction between two statements of
-    one page can be declared as a conflict and a sensitivity scenario (ADR-0119).
-
-    ``None`` (absent) is omitted from every dump so the canonical hash and a historical
-    ruleset's bytes are unchanged when the optional field was never declared."""
-
-    @model_serializer(mode="wrap")
-    def _omit_absent_request_timing(self, handler: object) -> object:
-        data = handler(self)  # type: ignore[operator]
-        if isinstance(data, dict) and data.get("request_timing") is None:
-            data.pop("request_timing", None)
-        return data
 
     @model_validator(mode="after")
     def _amounts(self) -> PayoutRule:

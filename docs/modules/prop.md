@@ -357,7 +357,7 @@ threshold: the fill pays the bar's open (or close) spread and slippage plus
 | `flat_by` | `time`+`tz` **or** `minutes_before_session_end`, `reopen`, `consequence` | a forced-flat clock; the session-relative form follows the CME early close |
 | `min_trading_days` | `days`, `unit: trading_days\|winning_days\|calendar_days\|trade_dates`, `day_counts_if` | pass condition |
 | `consistency` | `max_day_share`, `measure`, `applies_to`, `window`, `numerator_window`, `denominator_window`, `comparison` | the best day's share of total profit, with the two windows declared separately; `<=` admits a share equal to the limit, `<` refuses it |
-| `payout` | `min_days_since_last`, `min_profitable_days`, `min_traded_days`, `min_day_profit_usd`, `window`, `buffer_usd`, `split`, `min_usd`, `max_usd: number\|unlimited\|unknown`, `max_usd_by_payout`, `max_pct_of_balance`, `max_share_of_withdrawable`, `min_new_profit_share_of_request`, `min_profit_since_last_usd`, `cycle_goal_usd`, `first_payout_after_calendar_days`, `payout_group`, `max_payouts`, `threshold_after_payout`, `set_threshold_to`, `request_timing: after_1600_ct\|intraday` (optional, ADR-0119) | a withdrawal from a funded phase at the close; `request_timing` records the timing a same-page conflict resolves (`after_1600_ct` primary; the overlay always evaluates at the rule-day close, which is after 16:00 CT) |
+| `payout` | `min_days_since_last`, `min_profitable_days`, `min_traded_days`, `min_day_profit_usd`, `window`, `buffer_usd`, `split`, `min_usd`, `max_usd: number\|unlimited\|unknown`, `max_usd_by_payout`, `max_pct_of_balance`, `max_share_of_withdrawable`, `min_new_profit_share_of_request`, `min_profit_since_last_usd`, `cycle_goal_usd`, `first_payout_after_calendar_days`, `payout_group`, `max_payouts`, `threshold_after_payout`, `set_threshold_to` | a withdrawal from a funded phase at the close |
 | `time_limit` | `max_calendar_days` or `max_trading_days` | a phase without a pass times out |
 | `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when` | attempt cost accounting only |
 | `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` | the per-day profit ceiling |
@@ -757,11 +757,6 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   validate yet (a declaration this engine now requires is missing) as `pending_migration`, without
   a hash, so both keep working while the firm files catch up. `crucible prop validate <file>` is the
   command that refuses, and its message names the missing field.
-- `payout.request_timing` (`after_1600_ct` or `intraday`) exists so a same-page contradiction on
-  when a payout may be requested is declared as a conflict (`labs_daily_payout_timing` in the
-  Topstep Labs files) and has a sensitivity scenario; the overlay evaluates a `payout` only at the
-  rule-day close (17:00 CT), after 16:00 CT, so the intraday sensitivity scenario does not move
-  the evaluation time. Absent `request_timing` is omitted from every dump and the canonical hash.
 - With several contract limits (`max_contracts`, `scaling_plan` and a `news_restriction`
   `cap_ladder`/`cap_contracts` inside its window), the smallest limit applies and a rejection in
   any of them wins over a clip.

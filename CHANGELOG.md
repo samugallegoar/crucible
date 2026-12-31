@@ -22,18 +22,20 @@ kind of change is recorded).
   article: the EOD one-time fee changes to $119 (Static stays $149) and the DLL soft-lock wording
   comes from the Daily Loss Limit article. Tier 1 caps use the lower candidate (2 micros from the
   `$50K Static` Combine row) as declared assumptions (evaluation flat 0.2; funded ladder floor
-  0.1, 2 micros above $2,000). New conflict `labs_daily_payout_timing` selects the FAQ's
-  after-4:00-PM-CT reading (`after_1600_ct`) over the intraday text; the new net-positive-day gate
-  is `min_profitable_days: 1`; `labs_drop_availability` records in `not_modeled` that whether the
+  0.1, 2 micros above $2,000). The page's contradiction on intraday-vs-after-4:00-PM-CT payout
+  requests is a material `not_modeled` entry `labs_daily_payout_intraday_request` (the engine
+  evaluates payouts only at the rule-day close, 17:00 CT, so intraday requests are not simulated
+  and their effect on results is unknown); the new net-positive-day gate is
+  `min_profitable_days: 1`; `labs_drop_availability` records in `not_modeled` that whether the
   drop is still sold is unknown. Both files stay unverified.
 - **Docs/tests/examples:** `rulesets/prop/topstep/RESEARCH.md` section 16 (new snapshots, value
-  table, assumptions/conflicts and removed-page-only values), docs/COMPATIBILITY, ADR-0119,
-  `tests/unit/test_prop_topstep_v2.py`, the INDEX count (`227` ruleset entries; the verified set
-  is still exactly 47), and the current-rule example commands now use the v2 file (bench tests
-  that reproduce old numbers stay on v1).
-- **No golden fixture changed.** The engine gained `PayoutRule.request_timing` (optional, omitted
-  when absent, like `cap_ladder`) so the Labs contradiction is expressible as a conflict without
-  changing any historical content hash or artifact bytes.
+  table, assumptions/conflicts/not_modeled and removed-page-only values), docs/COMPATIBILITY,
+  ADR-0119, `tests/unit/test_prop_topstep_v2.py`, the INDEX count (`227` ruleset entries; the
+  verified set is still exactly 47), and the current-rule example commands now use the v2 file
+  (bench tests that reproduce old numbers stay on v1).
+- **No golden fixture changed.** The only engine schema addition in this PR is the optional
+  `news_restriction.cap_ladder` (omitted when absent), which changes no historical content hash or
+  artifact bytes.
 
 ### Added: superseded ruleset versions are derived, listed and kept out of confirmation (ADR-0119)
 - **`crucible prop list`** (text and JSON) derives `superseded`/`superseded_by` per
