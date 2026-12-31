@@ -2256,3 +2256,166 @@ conflicts:
 
 - [ ] `mll_lock_point_challenge`: {on: [hwm], at_offset_usd: 2100, locked_offset_usd: 100} selected over {on: [hwm], at_offset_usd: 100, locked_threshold_usd: 48100}
 - [ ] `mll_lock_point_funded`: {on: [hwm], at_offset_usd: 2100, locked_offset_usd: 100} selected over {on: [hwm], at_offset_usd: 100, locked_threshold_usd: 48100}
+
+## 14. v2 rulesets (2026-12-31, follows ADR-0119)
+
+The 12 Direct, Rapid Pro (including the three DLL Add-On variants) and Rapid Daily rulesets gain new
+`<ruleset_id>.v2.yaml` files. The three `fundednext-futures-flex-*` files are verified and stay at
+v1: no v2 flex file exists, no flex sidecar is touched, and the two flex pages fetched today agree
+with every v1 flex value (targets 2,500/5,000/8,000; MLL 1,500/2,500/4,000 locking at
+$50,100/$100,100/$150,100; contracts 3/5/8; 40% Challenge consistency; 5 Benchmark Days of
+$200/$200/$250, $500 cycle minimum, $250 minimum, 50% capped at $1,500/$2,500/$4,000, 95% share,
+5 rewards; fees and reset fees). The 15 v1 files are immutable and untouched; all 12 v2 files stay
+`unverified`; no sidecar exists and no `crucible prop confirm` was run. No engine change and no
+golden fixture changed.
+
+### 14.1 Snapshots saved for this pass
+
+Saved byte-for-byte under the same private folder as new dated files (never overwriting an earlier
+one), fetched 2026-12-31 UTC with a generic client name only, no login, form, checkout or contact,
+after reading each host's `robots.txt` (the help host's crawl-delay 1 s was honoured with 2 s
+between requests). The 4 removed Rapid Pro / Rapid Daily articles answered **HTTP 404**; their error
+bodies are saved and recorded in `20261231_fetch_manifest.json`, are not cited by any file, and
+F1's replacement articles are cited instead. The 14 pages that answered 200:
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261231_fn_what-is-forbidden.html` | https://fundednext.com/general-rules/futures/what-is-forbidden | `52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754` | 2026-12-31T06:04:44Z |
+| `20261231_fn_trading-platforms.html` | https://fundednext.com/general-rules/futures/trading-platforms | `a25840ee6e83812a0149d64579a28edcf0d480b6ae55e846d9ae628f01a431e4` | 2026-12-31T06:04:48Z |
+| `20261231_fn_trading-objectives.html` | https://fundednext.com/general-rules/futures/trading-objectives | `f45e7d230eb959b3aa13aab9dcc108072af8ab5ee661d101ab44c6468d29e315` | 2026-12-31T06:04:50Z |
+| `20261231_fn_symbols.html` | https://fundednext.com/general-rules/futures/symbols-and-conditions | `5852e376c7b504769bf52ffc7d600f03759baed550251638a8d0eb0e6fe1faef` | 2026-12-31T06:04:53Z |
+| `20261231_fn_17228852-reset-fees.html` | https://helpfutures.fundednext.com/en/articles/17228852-what-are-the-reset-conditions-and-fees-at-fundednext-futures | `cc25b0a7371d416d1e46149142b6876a61354783bdf7b6a5b18aa0acaf913b2b` | 2026-12-31T06:04:55Z |
+| `20261231_fn_17228935-inactivity.html` | https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures | `9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e` | 2026-12-31T06:04:58Z |
+| `20261231_fn_17230292-dll-mll.html` | https://helpfutures.fundednext.com/en/articles/17230292-daily-loss-limit-and-maximum-loss-limit-at-fundednext-futures | `5053a3fd8a8fbf6e6b12b6ba9a9f6e647070b8fd2cf7d3c13c773d298c5843b1` | 2026-12-31T06:05:00Z |
+| `20261231_fn_17230203-commissions.html` | https://helpfutures.fundednext.com/en/articles/17230203-how-do-commissions-work-in-futures-trading | `3bea7ebc477bbce5d73cc6e7f7088f1dcc14e5559cb34983155e4557ef974198` | 2026-12-31T06:05:03Z |
+| `20261231_fn_17228899-account-prices.html` | https://helpfutures.fundednext.com/en/articles/17228899-what-are-the-available-account-sizes-and-their-prices-in-fundednext-futures | `de3d1aae6c7378ab725facf17b7ec85ce97e84ed062a741c81bdeaa5dd4344b4` | 2026-12-31T06:05:06Z |
+| `20261231_fn_17430065-direct-rules.html` | https://helpfutures.fundednext.com/en/articles/17430065-fundednext-futures-direct-account-all-rules | `c29265810c619df88d85232a61cf6ff8cc2fd9461061011568d7d471b25eb752` | 2026-12-31T06:05:08Z |
+| `20261231_fn_17229829-flex-challenge.html` | https://helpfutures.fundednext.com/en/articles/17229829-fundednext-futures-flex-challenge-all-rules | `58b203a917687a9f1c4e20daa3c03cedea78a1dec0adb6763fc455a46665b908` | 2026-12-31T06:05:10Z |
+| `20261231_fn_17229848-flex-funded.html` | https://helpfutures.fundednext.com/en/articles/17229848-fundednext-futures-flex-fundednext-account-all-rules | `d0372f5b8b1ca487fac7ec92bb2c024f56cfeb99aeda3dfd47ea3e85cdd28709` | 2026-12-31T06:05:13Z |
+| `20261231_fn_18568699-rapid-pro.html` | https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro | `2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b` | 2026-12-31T06:05:15Z |
+| `20261231_fn_18568768-rapid-daily.html` | https://helpfutures.fundednext.com/en/articles/18568768-fundednext-futures-rapid-daily | `0059b13e8b2c584238a1e84bb3aa6a03033b88e535efe68e2ea7928449a696d8` | 2026-12-31T06:05:18Z |
+
+The four old Rapid Pro / Rapid Daily articles (`17229677`, `17229713`, `17229762`, `17229779`)
+returned 404 at 06:05:20Z-06:05:27Z; the saved 404 bodies are recorded in the manifest and their
+hashes (`5396e6f3...`, `93b24118...`, `984ba708...`, `1640173a...`) are not cited. The two
+replacement articles are the single Rapid Pro and Rapid Daily articles, each covering both the
+Challenge and FundedNext Account sections; every old attribution was re-sourced to them. The
+symbols page was fetched only to re-check the instrument list, and the two flex pages only to
+verify the three verified files did not change.
+
+### 14.2 Changes in the 12 v2 files
+
+1. **Removed Rapid Pro / Daily articles re-sourced (9 files, F1).** Every attribution that cited
+   17229677, 17229713, 17229762 or 17229779 now cites
+   `https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro` or
+   `https://helpfutures.fundednext.com/en/articles/18568768-fundednext-futures-rapid-daily`, with
+   today's quote, hash and `retrieved_at`; the two price-promotion quotes are re-extracted from the
+   new table layout (the old text is gone). Every value those articles stated is stated by the
+   replacement article: no value had to be dropped or turned into an assumption. The challenge
+   and funded lock conflicts (`mll_lock_point_challenge`, `mll_lock_point_funded`) keep their
+   values and quotes from the replacement article's Challenge and FundedNext sections.
+2. **Base prices (F2, F3).** The columns of the account-prices article are **Base Price / First
+   Purchase / Recurring Purchase**; the Direct rules page prints the same three columns and the
+   same numbers. Today's pages agree on:
+   - Direct 50K / 100K / 150K: Base Price $249.99 / $516.99 / $666.99; First Purchase
+     $129.99 / $269.99 / $349.99; Recurring Purchase $149.99 / $309.99 / $399.99. v1's base was
+     the old account-prices list price ($284.99 / $584.99 / $754.99) and the first-purchase
+     promotion was $144.99 / $309.99 / $399.99. The v2 base is the list price (the highest
+     published price) and the First Purchase remains a `promotion` whose value moves to
+     $129.99 / $269.99 / $349.99.
+   - Rapid Pro and Rapid Daily 25K / 50K / 100K: Base Price now equals the plan page's Original
+     Price and the reset article's Current Price: $125.99 / $299.99 / $483.99. The v1 base was
+     $159.98 / $299.99 / $499.98 (the old account-prices page printed $159.98 and $499.98 for
+     25K/100K while the plan pages and reset article said $125.99 and $483.99; now all pages
+     agree). The 50K base is unchanged ($299.99). The first-purchase promotions (64.99 / 149.99
+     / 249.99) and recurring prices (74.99 / 174.99 / 289.99 Pro; 74.99 / 179.99 / 289.99 Daily)
+     are unchanged.
+   - Rapid Pro with DLL Add-On 25K / 50K / 100K: base $105.99 / $259.99 / $433.99 (reset
+     article Current Price), first $44.99 / $109.99 / $199.99 and recurring $54.99 / $134.99 /
+     $239.99 (account-prices and the Rapid Pro article's Add-On table) are unchanged. Reset fees
+     are unchanged (`72.99 / 172.99 / 287.99` Rapid Pro and Rapid Daily sizes; `52.99 / 132.99 /
+     237.99` the DLL Add-On variants; none on Direct).
+3. **Inactivity pause recorded (F4, all 12).** The inactivity article adds: "The inactivity rule is
+   temporarily paused for all FundedNext Futures Accounts from December 22, 2026, to January 4,
+   2027 . Inactivity monitoring will resume on January 5, 2027 ." The normal inactivity rule is
+   kept unchanged (30 consecutive calendar days for Challenge/FundedNext, 7 for Direct) and the
+   temporary pause is recorded as the immaterial `not_modeled` entry `inactivity_pause_december_2026`
+   with that quote. The engine has no calendar-window suspension; a counterfactual historical run
+   uses data strictly before 2025-01-01 and cannot reach the pause window, so the entry is
+   immaterial in this engine (`becomes_immaterial_if` names dates in the pause window).
+4. **Direct inactivity wording disagreement (3 Direct files).** Today's Direct Account page and
+   Trading Objectives page say the Direct account must record at least one trade per week (Monday
+   through Friday) and a week without a trade breaches for inactivity, while the inactivity article
+   still says Direct Accounts are breached after "7 consecutive calendar days of no trades." The
+   explicit 7-day inactivity rule remains primary (`funded_inactivity`, 7 calendar days); the
+   Monday-Friday weekly requirement cannot be expressed exactly (no calendar-week rule kind; a
+   rolling `activity_requirement` window is not a Monday-Friday week, and a `conflict` scenario
+   can only replace a field on an existing rule, not swap rule kind), so it is recorded as the
+   material `not_modeled` entry `direct_inactivity_trading_week_requirement` with the Direct
+   page's quote and reported as an unresolved page disagreement. It is not an inert conflict.
+5. **Everything else re-verified unchanged (all 12).** Targets 1,500/3,000/5,000 (Rapid Pro/Daily;
+   no target on Direct); Maximum Loss Limits 1,000/2,000/2,500 (Rapid) and 2,000/3,500/5,000
+   (Direct) with the locks at the initial balance + $100; daily loss limits 500/1,000/1,250
+   (Rapid Daily both phases and Rapid Pro Add-On both phases) and Direct 1,000/2,000/3,000 (soft
+   `soft_lock_until_reset`); contracts 2/4/6 (Rapid) and 3/6/8 (Direct); 40% funded consistency
+   (Rapid Pro) and 20% perpetual cycle consistency (Direct); buffers 0 (Rapid Pro), 1,100/2,100/
+   2,600 above start (Rapid Daily: $26,100/$52,100/$102,600 EOD levels) and 2,100/3,600/5,100
+   (Direct); minimums $250 (Rapid) / $800/$1,500/$2,000 (Direct); 90% reward share; caps
+   600/850, 1,000/1,250, 2,000/2,500 (Rapid Pro and Rapid Daily, 1-3 vs 4-5 payouts) and
+   1,200/2,000/2,500 (Direct); 5 payouts; $500 minimum cycle profit (Rapid); commissions NQ
+   $2.88 all-in with the same three components and ES/MES/MNQ still a material `not_modeled` gap;
+   the four equity-index roots ES/NQ/MES/MNQ unchanged (the symbols page still names no NKD);
+   no news restriction rule; no copy/account-sharing changes; all other `not_modeled` entries
+   kept.
+
+### 14.3 v1 -> v2 value table (every rule value that differs)
+
+| file(s) | field | v1 | v2 | source of the change | direction of a funded-result move |
+|---|---|---|---|---|---|
+| `fundednext-futures-direct-50k`, `-100k`, `-150k` | `account_purchase_fee.amount_usd` | 284.99 / 584.99 / 754.99 | 249.99 / 516.99 / 666.99 | account-prices Base Price and Direct rules page agree today | Lower fixed purchase cost: net cash weakly higher by 35 / 68 / 88 USD per attempt; no funded trading rule changes |
+| `fundednext-futures-direct-50k`, `-100k`, `-150k` | `account_purchase_fee.promotions[0].value` | 144.99 / 309.99 / 399.99 | 129.99 / 269.99 / 349.99 | account-prices First Purchase column (same as Direct page) | Lower first-purchase price for a qualifying new-account run: net cash weakly higher by 15 / 40 / 50 USD; no rule change |
+| `fundednext-futures-rapidpro-25k`, `-100k`, `fundednext-futures-rapiddaily-25k`, `-100k` | `challenge_entry_fee.amount_usd` | 159.98 / 499.98 | 125.99 / 483.99 | account-prices Base Price now equals plan Original Price and reset Current Price | Lower fixed purchase cost: net cash weakly higher by 33.99 / 15.99 USD; no funded trading rule changes |
+| `fundednext-futures-direct-{50k,100k,150k}` | `not_modeled.direct_inactivity_trading_week_requirement` | absent | material, with the Direct page quote | Direct page / Trading Objectives vs inactivity article | Potential optimistic survival: a funded Direct account could survive a Monday-Friday week with no trade that the weekly wording breaches; no rule added |
+| all 12 | `not_modeled.inactivity_pause_december_2026` | absent | immaterial, with the inactivity-article quote | new temporary pause sentence | None in this engine (runs use data strictly before 2025-01-01; no attempt reaches 22 Dec 2026-4 Jan 2027) |
+| all 12 | attribution URLs / quotes / `snapshot_sha256` / `retrieved_at`, `not_modeled` pause quote | 2026-11-22/24 snapshots | 20261231 snapshots; Rapid pages 18568699/18568768 | today's pages | None: source-only |
+| all 12 | `as_of`, `effective_from`, `version` | 2026-11-22, v1 | 2026-12-31, v2 | today's version | None |
+
+No other rule value differs from v1: targets, MLL/locks, daily loss limits, contracts,
+consistency shares, buffers, minima, maxima, splits, payout caps and ladder, `max_payouts`,
+minimum cycle profit, cadence, reset fees, add-on prices, commissions, instruments, compliance
+and all other `not_modeled` entries are unchanged (per-field diff; every source re-hashed).
+
+### 14.4 Conflicts, assumptions and not_modeled added or changed
+
+- **Kept:** `mll_lock_point_challenge` and `mll_lock_point_funded` on the 9 Rapid Pro / Rapid
+  Daily files (selected initial balance + $100 vs the page's "balance reaches the lock point"
+  note) with values unchanged and quotes/hashes refreshed from the replacement articles; the
+  v1 assumptions (`mll_lock_level_is_initial_plus_100`, `dll_plan_mapping_is_per_plan`,
+  `deactivation_is_modelled_as_a_fail`, `unspecified_target_frequency_is_eod`,
+  `reward_cadence_days_are_trading_days`, `mll_resets_to_initial_plus_100_after_a_payout`,
+  `cycle_balance_denominator_is_confirmed`) and `conflicts` on Direct (none) unchanged.
+- **Added `not_modeled.inactivity_pause_december_2026`** (all 12, immaterial, source quote above).
+- **Added `not_modeled.direct_inactivity_trading_week_requirement`** (3 Direct files, material).
+  The two official pages disagree on the Direct inactivity mechanism (7 consecutive calendar days
+  in the inactivity article vs at least one trade per Monday-Friday trading week on the Direct
+  page and Trading Objectives). The numeric 7-day rule stays primary because it is the only
+  expressible reading; the weekly rule is not modelled and is flagged for the owner as an
+  unresolved conflict that the current rule vocabulary cannot express as a sensitivity scenario.
+- **No other assumption or conflict added.** The price differences are resolved by taking the
+  highest published list price (the pages now agree on it) with the first-purchase discount as a
+  `promotion`; no promotion was invented for a checkout coupon.
+
+### 14.5 Verification of v2
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots/fundednext`
+exits 0 on all 12 v2 files: **441 attributions, 0 synthetic, 0 images, 0 mismatches** - every quote
+is in its own snapshot bytes (tags stripped second pass), every hash resolves and every
+`retrieved_at` matches the 20261231 manifest. The 201 pre-existing ruleset hashes and the 47
+verified files are unchanged (Lucid 44 + FundedNext Flex 3); 12 new unverified v2 entries join
+`INDEX.json` (265 ruleset entries total). `tests/unit/test_prop_fundednext_v2.py` pins the typed
+values, the fees at purchase/reset/add-on, the confirm `--firm fundednext --review` selection
+(12 v2 selected, 3 Flex skipped, 12 v1 superseded left out), the Direct weekly wording and
+inactivity pause entries, and the hand-computed funded payout runs for Direct, Rapid Pro and
+Rapid Daily. The generator is `fundednext/generate_v2_20261231.py` in the private snapshots
+folder (never committed); it refuses to write if any quotation or hash misses. No examples or
+benches referenced a FundedNext ruleset file.

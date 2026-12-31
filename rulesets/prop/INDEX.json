@@ -833,6 +833,14 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-direct-100k.v2.yaml",
+      "ruleset_id": "fundednext-futures-direct-100k",
+      "ruleset_sha256": "5bfad774e69f015cfad50e78d0d6b1a87ba0933c60953456f6a7e4d6814faa8a",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-direct-150k.v1.yaml",
       "ruleset_id": "fundednext-futures-direct-150k",
       "ruleset_sha256": "3de2f2a04a1152eb8e798fb265c9327ef4e6d2e00004cd5ed85512998c3d6c5e",
@@ -841,11 +849,27 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-direct-150k.v2.yaml",
+      "ruleset_id": "fundednext-futures-direct-150k",
+      "ruleset_sha256": "2b2b8c1b199132fbd49ce37feedffdc4fc2cf212f17b0aaff00d39da56e583d8",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-direct-50k.v1.yaml",
       "ruleset_id": "fundednext-futures-direct-50k",
       "ruleset_sha256": "7e9f59384900a0bf10205ffd0d1a66b6f794a060fbb490e752546cd6bfb1ca0e",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-direct-50k.v2.yaml",
+      "ruleset_id": "fundednext-futures-direct-50k",
+      "ruleset_sha256": "d60caaa446c13988d989cf6c55072e16e4ba1637f975b9f54e704c8727e9d8ca",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "fundednext",
@@ -881,11 +905,27 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-100k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapiddaily-100k",
+      "ruleset_sha256": "745ff583232a24b4cea94854a6f74004801c618672efbe23a770384f322e5bcd",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-25k.v1.yaml",
       "ruleset_id": "fundednext-futures-rapiddaily-25k",
       "ruleset_sha256": "028a042302112b7adfdff21eabdc24a04ad2c79b76dc7f51996796da36507b79",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-25k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapiddaily-25k",
+      "ruleset_sha256": "a36d12fd976bc1656de433bf8c33b08fd7c5ef25d494bf4a22be6b7dd79ff50b",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "fundednext",
@@ -897,11 +937,27 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-50k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapiddaily-50k",
+      "ruleset_sha256": "99679c75c73ad8eb256c214b28bbb60277cfcd0e490d1b5d56f4654f3066957a",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-100k-dlladdon.v1.yaml",
       "ruleset_id": "fundednext-futures-rapidpro-100k-dlladdon",
       "ruleset_sha256": "ea611e6e2daf73be716f0a2b6d4463bfcd6ec490b755dcaead9be1f0424bdf57",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-100k-dlladdon.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-100k-dlladdon",
+      "ruleset_sha256": "a752e7071434df46d338dc9f9915115c615442cc351d4087ead87b1223dd6b6d",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "fundednext",
@@ -913,11 +969,27 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-100k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-100k",
+      "ruleset_sha256": "361b4a15bec9f0752bc8ccbbbc586afde70324a6d7cf9a538a7cab2961f323ca",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-25k-dlladdon.v1.yaml",
       "ruleset_id": "fundednext-futures-rapidpro-25k-dlladdon",
       "ruleset_sha256": "a34ee2cd9fbf6a20f4eebc31ccdd98a334e363be49683d5be718a6510205c353",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-25k-dlladdon.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-25k-dlladdon",
+      "ruleset_sha256": "b13a02ab615004f4b2af8a781597ae8f20fca8901917302c6114038cc6316b2f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "fundednext",
@@ -929,6 +1001,14 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-25k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-25k",
+      "ruleset_sha256": "fa1147b86b42e1b12c76270c0738812d40781ad60c759b922876025329d17594",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-50k-dlladdon.v1.yaml",
       "ruleset_id": "fundednext-futures-rapidpro-50k-dlladdon",
       "ruleset_sha256": "d8123483ed1aa85a9a5ca28362e77f6331b98b9b6a7ef01f5ef24aae77d7ba38",
@@ -937,11 +1017,27 @@
     },
     {
       "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-50k-dlladdon.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-50k-dlladdon",
+      "ruleset_sha256": "c6a97c31f6e7b307010a11e5f1cb02232d126ec91b805e95472068cd3bbcfafc",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-50k.v1.yaml",
       "ruleset_id": "fundednext-futures-rapidpro-50k",
       "ruleset_sha256": "7a81e9dbae24fc5d510f6cebcea8b88d90baba0bc3f8f40166dd4c5ead6a025e",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "fundednext",
+      "path": "rulesets/prop/fundednext/fundednext-futures-rapidpro-50k.v2.yaml",
+      "ruleset_id": "fundednext-futures-rapidpro-50k",
+      "ruleset_sha256": "258fec12f9f820363408b253ca2e41cb79b55156666846514a8f716ee7e5ea9f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "lucid",

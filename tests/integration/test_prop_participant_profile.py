@@ -548,15 +548,16 @@ def test_an_assumption_for_other_without_a_charge_name_is_refused(tmp_path: Path
 
 
 def test_every_ruleset_still_validates_and_has_its_recorded_verification_status() -> None:
-    """INDEX.json's 253 ruleset entries keep their hash and their recorded verification status.
+    """INDEX.json's 265 ruleset entries keep their hash and their recorded verification status.
 
     The lock is the repository's record of what has and has not been confirmed (ADR-0107
-    section 1): every file (the 201 earlier rulesets plus the 26 Topstep v2, 6 FTMO v2 and 20
-    MFFU v2 files of ADR-0119 and its follow-ups) must still load to the SAME content hash and
-    the SAME verification value the index states. Exactly the same 47 files of the one-off
-    delegated confirmation of 2026-12-30 (ADR-0107 section 2: all of Lucid and the FundedNext
-    Flex plans) are verified, each by the agent it names; every other file, including all 26
-    Topstep, 6 FTMO and 20 MFFU v2 files, stays unverified. The one
+    section 1): every file (the 201 earlier rulesets plus the 26 Topstep v2, 6 FTMO v2, 20
+    MFFU v2 and 12 FundedNext v2 files of ADR-0119 and its follow-ups) must still load to the
+    SAME content hash and the SAME verification value the index states. Exactly the same 47
+    files of the one-off delegated confirmation of 2026-12-30 (ADR-0107 section 2: all of
+    Lucid and the FundedNext Flex plans) are verified, each by the agent it names; every other
+    file, including all 26 Topstep, 6 FTMO, 20 MFFU and 12 FundedNext v2 files, stays
+    unverified. The one
     non-ruleset entry is the versioned upper-bound cost file (kind ``cost_assumption``), which
     carries a name and a sha256 and has no firm, version or verification to keep (ADR-0107,
     2026-11-23 owner decision).
@@ -572,7 +573,7 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     assumptions = [
         entry for entry in entries["entries"] if entry.get("kind") == COST_ASSUMPTION_ENTRY_KIND
     ]
-    assert len(rulesets) == 253
+    assert len(rulesets) == 265
     assert len(assumptions) == len(entries["entries"]) - len(rulesets)
     assert (
         sum(1 for entry in rulesets if entry["firm"] == "topstep" and entry.get("version") == 2)
@@ -583,6 +584,10 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     )
     assert (
         sum(1 for entry in rulesets if entry["firm"] == "mffu" and entry.get("version") == 2) == 20
+    )
+    assert (
+        sum(1 for entry in rulesets if entry["firm"] == "fundednext" and entry.get("version") == 2)
+        == 12
     )
     confirmed = 0
     for entry in rulesets:

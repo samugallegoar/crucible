@@ -1,0 +1,819 @@
+# FundedNext Futures / Futures Rapid Pro / $25,000 - schema version 2
+# verification.status is unverified: only the owner confirms a ruleset (ADR-0106, ADR-0107 s2).
+# v2 (2026-12-31, follows ADR-0119): re-sourced from the 20261231 snapshots; prices and the
+# inactivity pause / Direct weekly wording updated; the v1 file is untouched.
+schema_version: 2
+ruleset_id: fundednext-futures-rapidpro-25k
+version: 2
+firm: FundedNext
+program: Futures Rapid Pro
+account_size_usd: '25000'
+platform: Tradovate / NinjaTrader / TradingView
+addons: []
+jurisdiction: null
+as_of: '2026-12-31'
+effective_from: '2026-12-31'
+effective_to: null
+instruments:
+- root: ES
+  contract_weight: '1'
+- root: NQ
+  contract_weight: '1'
+- root: MES
+  contract_weight: '0.1'
+- root: MNQ
+  contract_weight: '0.1'
+reset:
+  time: '17:00:00'
+  tz: America/Chicago
+commissions:
+  status: known
+  components:
+    exchange:
+      status: included
+      evidence: official_quote
+      text: 'The all-in rate has three components: Commission — the fee charged by the broker for executing
+        the trade. Exchange & NFA Fee — charged by the exchange and the National Futures Association.
+        This fee doesn''t vary between brokerage firms, but does vary between different futures contracts
+        . Clearing Fee — charged by the clearing firm (also known as an FCM).'
+    clearing:
+      status: included
+      evidence: official_quote
+      text: 'The all-in rate has three components: Commission — the fee charged by the broker for executing
+        the trade. Exchange & NFA Fee — charged by the exchange and the National Futures Association.
+        This fee doesn''t vary between brokerage firms, but does vary between different futures contracts
+        . Clearing Fee — charged by the clearing firm (also known as an FCM).'
+    nfa:
+      status: included
+      evidence: official_quote
+      text: 'The all-in rate has three components: Commission — the fee charged by the broker for executing
+        the trade. Exchange & NFA Fee — charged by the exchange and the National Futures Association.
+        This fee doesn''t vary between brokerage firms, but does vary between different futures contracts
+        . Clearing Fee — charged by the clearing firm (also known as an FCM).'
+    other:
+      status: unknown
+      evidence: not_stated
+      text: the all-in rate names three components (commission, exchange & NFA fee, clearing fee) and
+        no other per-side charge
+  per_side_usd:
+    NQ: '2.88'
+  platform: null
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/17230203-how-do-commissions-work-in-futures-trading
+    quote: 'The all-in rate has three components: Commission — the fee charged by the broker for executing
+      the trade. Exchange & NFA Fee — charged by the exchange and the National Futures Association. This
+      fee doesn''t vary between brokerage firms, but does vary between different futures contracts . Clearing
+      Fee — charged by the clearing firm (also known as an FCM). This can vary between brokerage firms
+      , but doesn''t vary between futures contracts. You can look up the fees and commissions for a specific
+      instrument on your platform''s pricing page — simply search for the instrument to view its associated
+      "Commission/Fees." For example, NinjaTrader''s rates are available on the NinjaTrader Commissions
+      page . How do I calculate the commission per trade? Because every trade has two sides — an entry
+      (open) and an exit (close) — commissions and fees are charged twice . So always double the per-side
+      rate to get your full cost: Commission per trade = Number of Contracts × All-in Rate × 2 Example
+      You place a Buy trade of 3 contracts on the E-mini Nasdaq-100 (NQ), where the all-in rate is $2.88
+      per contract: 3 contracts × $2.88 × 2 = $17.28 So your total commission for opening and closing
+      this trade would be $17.28 .'
+    snapshot_sha256: 3bea7ebc477bbce5d73cc6e7f7088f1dcc14e5559cb34983155e4557ef974198
+    retrieved_at: '2026-12-31T06:05:03Z'
+    section: What makes up the all-in rate?
+    synthetic: false
+conflicts:
+- conflict_id: mll_lock_point_challenge
+  rule_id: challenge_max_loss_limit
+  field: lock
+  selected_value:
+    'on':
+    - hwm
+    at_offset_usd: '1100'
+    locked_offset_usd: '100'
+  alternatives:
+  - value:
+      'on':
+      - hwm
+      at_offset_usd: '100'
+      locked_threshold_usd: '24100'
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: It stops trailing and locks once your balance reaches the lock point for your size ($25,100
+        / $50,100 / $100,100).
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      section: Important notes
+      synthetic: false
+  selected_source:
+    url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+    quote: The Maximum Loss Limit (MLL) is the total amount you can lose before your account is permanently
+      breached . It follows a Trailing End-of-Day (EOD) system, updating once per day based on your highest
+      balance that day. Account Size Maximum Loss Limit MLL Locks At $25,000 $1,000 $25,100
+    snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+    retrieved_at: '2026-12-31T06:05:15Z'
+    synthetic: false
+    section: What is the Maximum Loss Limit in the Rapid Pro Challenge?
+  rationale: The table column 'MLL Locks At' gives the level the Maximum Loss Limit freezes at ($25,100),
+    which is the reading the firm-wide loss-limit article states (it locks at the initial balance plus
+    $100) and the one the first-withdrawal reset repeats; the same page's note says the lock happens when
+    the BALANCE reaches $25,100, which would freeze the floor at $24,100. Both passages cover the same
+    firm, plan, size and phase, so they are a genuine conflict; the higher, trader-restrictive floor is
+    selected and the other reading is a sensitivity scenario.
+  applicability_checked: true
+- conflict_id: mll_lock_point_funded
+  rule_id: funded_max_loss_limit
+  field: lock
+  selected_value:
+    'on':
+    - hwm
+    - first_payout
+    at_offset_usd: '1100'
+    locked_offset_usd: '100'
+  alternatives:
+  - value:
+      'on':
+      - hwm
+      at_offset_usd: '100'
+      locked_threshold_usd: '24100'
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: It stops trailing and locks once your balance reaches the lock point for your size ($25,100
+        / $50,100 / $100,100).
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      section: Important notes
+      synthetic: false
+  selected_source:
+    url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+    quote: 'The Maximum Loss Limit (MLL) continues to apply on your funded account, using the same Trailing
+      End-of-Day (EOD) system as the Challenge: Account Size Maximum Loss Limit MLL Locks At $25,000 $1,000
+      $25,100'
+    snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+    retrieved_at: '2026-12-31T06:05:15Z'
+    section: What is the Maximum Loss Limit on the Rapid Pro FundedNext Account?
+    synthetic: false
+  rationale: The table column 'MLL Locks At' gives the level the Maximum Loss Limit freezes at ($25,100),
+    which is the reading the firm-wide loss-limit article states (it locks at the initial balance plus
+    $100) and the one the first-withdrawal reset repeats; the same page's note says the lock happens when
+    the BALANCE reaches $25,100, which would freeze the floor at $24,100. Both passages cover the same
+    firm, plan, size and phase, so they are a genuine conflict; the higher, trader-restrictive floor is
+    selected and the other reading is a sensitivity scenario.
+  applicability_checked: true
+verification:
+  status: unverified
+phases:
+- phase_id: challenge
+  kind: evaluation
+  starting_balance_usd: '25000'
+  rules:
+  - kind: trailing_drawdown
+    rule_id: challenge_max_loss_limit
+    description: Trailing end-of-day Maximum Loss Limit of $1,000 marked on the highest end-of-day balance
+      and tested against equity at any point intrabar (a floating loss breaches instantly). The threshold
+      freezes at the initial balance plus $100 ($25,100) once the trailing level reaches it, i.e. once
+      the end-of-day balance reaches $26,100.
+    amount_usd: '1000'
+    mode: eod
+    evaluated: intraday
+    basis: equity
+    hwm_basis: balance
+    comparison: <=
+    action: fail
+    lock:
+      'on':
+      - hwm
+      at_offset_usd: '1100'
+      locked_offset_usd: '100'
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: The Maximum Loss Limit (MLL) is the total amount you can lose before your account is permanently
+        breached . It follows a Trailing End-of-Day (EOD) system, updating once per day based on your
+        highest balance that day. Account Size Maximum Loss Limit MLL Locks At $25,000 $1,000 $25,100
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      synthetic: false
+      section: What is the Maximum Loss Limit in the Rapid Pro Challenge?
+    evidence: conflict_resolution
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/17230292-daily-loss-limit-and-maximum-loss-limit-at-fundednext-futures
+      quote: It updates once per day at the end of the trading day (05:00 PM CT) — not in real time. Once
+        it reaches your initial balance , it locks and no longer increases. (For Flex, Rapid Pro & Daily,
+        and Direct Account it locks at initial balance + $100.)
+      snapshot_sha256: 5053a3fd8a8fbf6e6b12b6ba9a9f6e647070b8fd2cf7d3c13c773d298c5843b1
+      retrieved_at: '2026-12-31T06:05:00Z'
+      section: Part 2 — The Maximum Loss Limit (MLL)
+      synthetic: false
+    assumptions:
+    - name: mll_lock_level_is_initial_plus_100
+      assumption_kind: owner_decision
+      rationale: The conflict keeps the table column 'MLL Locks At' (the lock point, the initial balance
+        + $100) as the primary reading and the page's 'balance reaches the lock point' note as the sensitivity
+        scenario. The owner review of 2026-11-24 confirmed the level reading (F12), delegated to the coordinator
+        2026-11-24; the firm-wide loss-limit article states the same level in words, and that sentence
+        is now a supporting source.
+  - kind: max_contracts
+    rule_id: challenge_contract_limit
+    description: 2 e-mini or 20 micro e-mini contracts, fixed at account creation, with the firm's 1:10
+      e-mini to micro ratio; an order above the limit is clipped at admission.
+    limit: '2'
+    comparison: <=
+    action: clip
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: Your contract limit is the maximum number of contracts you can hold at once. It's fixed at
+        account creation and does not increase with profit. Account Size Maximum Contracts $25,000 2 e-mini
+        / 20 micro e-mini
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      synthetic: false
+      section: What are the contract limits in the Rapid Pro Challenge?
+    evidence: official_quote
+  - kind: flat_by
+    rule_id: challenge_flat_by
+    description: Flat by 15:10 America/Chicago, when the system closes open positions automatically; the
+      session reopens at 17:00 CT.
+    time: '15:10:00'
+    tz: America/Chicago
+    reopen: '17:00:00'
+    comparison: '>='
+    action: auto_liquidate
+    source:
+      url: https://fundednext.com/general-rules/futures/trading-platforms
+      quote: Trading runs every day from ⁦5:00⁩ PM CT to ⁦3:10⁩ PM CT the following day. The market stays
+        closed from ⁦3:10⁩ PM CT to ⁦5:00⁩ PM CT. Any open positions at ⁦3:10⁩ PM CT are closed automatically
+        by the system.
+      snapshot_sha256: a25840ee6e83812a0149d64579a28edcf0d480b6ae55e846d9ae628f01a431e4
+      retrieved_at: '2026-12-31T06:04:48Z'
+      synthetic: false
+      section: 2 Market Hours
+    evidence: official_quote
+  - kind: compliance
+    rule_id: challenge_compliance_copy_and_group_trading
+    description: Unauthorized copying and coordinated group trading are prohibited in both phases; copying
+      between accounts all registered to the trader is the stated exception, which a single simulated
+      account cannot use. A strategy that copies or joins a group is not practically eligible.
+    restriction: copy_and_group_trading
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://fundednext.com/general-rules/futures/what-is-forbidden
+      quote: 'Copy & Group Trading Unauthorized copying or coordinated group trading. Exception: copying
+        between accounts all registered to you.'
+      snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+      retrieved_at: '2026-12-31T06:04:44Z'
+      section: 1 Prohibited Strategies
+      synthetic: false
+    evidence: official_quote
+  - kind: compliance
+    rule_id: challenge_compliance_account_sharing
+    description: Letting another person trade the account, or trading someone else's, is prohibited; a
+      mechanical single-account attempt cannot do it, so it changes no result and is recorded so the surface
+      is complete.
+    restriction: account_sharing
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: immaterial
+    comparison: '>='
+    action: block
+    source:
+      url: https://fundednext.com/general-rules/futures/what-is-forbidden
+      quote: Account Sharing Letting another person trade your account, or trading someone else's.
+      snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+      retrieved_at: '2026-12-31T06:04:44Z'
+      section: 1 Prohibited Strategies
+      synthetic: false
+    evidence: official_quote
+  - kind: inactivity
+    rule_id: challenge_inactivity
+    description: 30 consecutive calendar days without a trade breach and deactivate the account; the count
+      runs from the purchase and resets with every trade. The page counts the day at 16:01 CT and this
+      rule observes the rule-day close, which is the nearest declared observation point.
+    max_gap: 30
+    unit: calendar_days
+    rolling_window: true
+    observed: eod
+    comparison: '>='
+    action: fail
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures
+      quote: 'Challenge Accounts: Marked as breached and deactivated after 30 consecutive calendar days
+        of no trades.'
+      snapshot_sha256: 9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e
+      retrieved_at: '2026-12-31T06:04:58Z'
+      section: How is the inactivity counted?
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures
+      quote: Inactivity count starts if no trade is placed by 04:01:00 PM CT after purchase on the same
+        day, It counts calendar days including weekends , and the timer resets when at least one trade
+        is placed .
+      snapshot_sha256: 9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e
+      retrieved_at: '2026-12-31T06:04:58Z'
+      section: TL;DR
+      synthetic: false
+    assumptions:
+    - name: deactivation_is_modelled_as_a_fail
+      assumption_kind: owner_decision
+      rationale: 'The page distinguishes a Challenge account ''marked as breached'' from a FundedNext
+        account ''marked as inactive and deactivated''. Both end the account, so both are modelled as
+        action: fail; the owner review of 2026-11-24 confirmed it (F17), delegated to the coordinator
+        2026-11-24.'
+  pass_conditions:
+  - kind: profit_target
+    rule_id: challenge_profit_target
+    description: Reach $1,500 of profit, tested at the rule-day close on the closed balance. The pages
+      define the target on closed-position P&L but not when it is tested; a pass condition is evaluated
+      at the end of the trade date, so the trader passes no earlier than the close and a later same-day
+      breach still counts. No page requires a flat book at the pass.
+    amount_usd: '1500'
+    basis: balance
+    evaluated: eod
+    comparison: '>='
+    action: promote_phase
+    require_flat: false
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: 'The Profit Target and Maximum Loss Limit for each are: Account Size Profit Target Maximum
+        Loss Limit $25,000 $1,500 $1,000'
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      synthetic: false
+      section: What are the available account sizes in the Rapid Pro Challenge?
+    evidence: assumption
+    assumption:
+      name: unspecified_target_frequency_is_eod
+      assumption_kind: owner_decision
+      rationale: The profit target is quoted on closed-position P&L, but no page says when it is tested.
+        The intraday default belongs to failure thresholds, where it makes enforcement stricter; for a
+        pass condition the conservative reading is the end of the trade date on the closed balance, because
+        the trader then passes no earlier than the close and a later same-day breach still counts against
+        the attempt. The same silence covers require_flat, which stays false because the target is defined
+        on closed positions. The owner review of 2026-11-24 confirmed the end-of-day observation of the
+        quoted target (F13), delegated to the coordinator 2026-11-24.
+  max_calendar_days: null
+  max_trading_days: null
+  fees:
+  - kind: fee
+    rule_id: challenge_entry_fee
+    description: One-time $125.99 Challenge fee for the Rapid Pro 25K account, charged at start.
+    fee_kind: evaluation
+    amount_usd: '125.99'
+    when: at_start
+    comparison: '>='
+    action: charge
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/17228899-what-are-the-available-account-sizes-and-their-prices-in-fundednext-futures
+      quote: 'Rapid Pro: Account Size Base Price First Purchase Recurring Purchase $25K $125.99 $64.99
+        $74.99 $50K $299.99 $149.99 $174.99 $100K $483.99 $249.99 $289.99'
+      snapshot_sha256: de3d1aae6c7378ab725facf17b7ec85ce97e84ed062a741c81bdeaa5dd4344b4
+      retrieved_at: '2026-12-31T06:05:06Z'
+      synthetic: false
+      section: 2. Rapid Pro and Daily Challenge
+    evidence: official_quote
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/17228852-what-are-the-reset-conditions-and-fees-at-fundednext-futures
+      quote: Reset Fees for FundedNext Futures Challenge Reset fees vary by Challenge type and size. Model
+        Current Price Reset Price Flex 50K $141.99 $82.99 Flex 100K $273.99 $157.99 Flex 150K $490.99
+        $284.99 Rapid Pro 25K $125.99 $72.99 Rapid Pro 50K $299.99 $172.99 Rapid Pro 100K $483.99 $287.99
+        Rapid Pro with Add-On 25K $105.99 $52.99 Rapid Pro with Add-On 50K $259.99 $132.99 Rapid Pro with
+        Add-On 100K $433.99 $237.99 Rapid Daily 25K $125.99 $72.99 Rapid Daily 50K $299.99 $177.99 Rapid
+        Daily 100K $483.99 $287.99
+      snapshot_sha256: cc25b0a7371d416d1e46149142b6876a61354783bdf7b6a5b18aa0acaf913b2b
+      retrieved_at: '2026-12-31T06:04:55Z'
+      section: Reset Fees for FundedNext Futures Challenge
+      synthetic: false
+    promotions:
+    - id: rapidpro_25k_first_purchase_discount
+      field: amount_usd
+      value: '64.99'
+      starts_on: '2026-11-22'
+      ends_on: unknown
+      requires:
+        account_purchase: new
+        purchase_ordinal: '1'
+      source:
+        url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+        quote: 'Rapid Pro First Purchase & Recurring Purchases: Account Size Original Price Discounted
+          Price (47% Off) Discounted Price (40% Off) $25,000 $125.99 $64.99 $74.99 $50,000 $299.99 $149.99
+          $174.99 $100,000 $483.99 $249.99 $289.99'
+        snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+        retrieved_at: '2026-12-31T06:05:15Z'
+        section: What is the pricing of the Rapid Pro Challenge?
+        synthetic: false
+  - kind: fee
+    rule_id: challenge_reset_fee
+    description: Resetting the Challenge costs 72.99 USD and restarts the account from the initial balance;
+      charged per reset purchased, never inside the trading ledger.
+    fee_kind: reset
+    amount_usd: '72.99'
+    when: on_reset
+    comparison: '>='
+    action: charge
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/17228852-what-are-the-reset-conditions-and-fees-at-fundednext-futures
+      quote: 'Reset fees vary by Challenge type and size. What happens when I reset my account? When you
+        reset your Challenge, you will receive a new Challenge with everything starting from the beginning
+        , as if you are beginning fresh: Your balance returns to the initial amount.​ Your trading metrics
+        are reset. Your loss limit is refreshed. Note: If you had your previous Challenge connected to
+        a trade copier or trading journal, that connection will no longer be active. You will need to
+        reconnect using your New Account Name before you resume trading. This applies to any third-party
+        platform or tool that references your Tradovate Account Name. Reset Fees for FundedNext Futures
+        Challenge Reset fees vary by Challenge type and size. Model Current Price Reset Price Flex 50K
+        $141.99 $82.99 Flex 100K $273.99 $157.99 Flex 150K $490.99 $284.99 Rapid Pro 25K $125.99 $72.99'
+      snapshot_sha256: cc25b0a7371d416d1e46149142b6876a61354783bdf7b6a5b18aa0acaf913b2b
+      retrieved_at: '2026-12-31T06:04:55Z'
+      section: Reset Fees for FundedNext Futures Challenge
+      synthetic: false
+    evidence: official_quote
+- phase_id: fundednext_account
+  kind: funded
+  starting_balance_usd: '25000'
+  rules:
+  - kind: trailing_drawdown
+    rule_id: funded_max_loss_limit
+    description: Trailing end-of-day Maximum Loss Limit of $1,000 marked on the highest end-of-day balance
+      and tested against equity at any point intrabar (a floating loss breaches instantly). The threshold
+      freezes at the initial balance plus $100 ($25,100) once the trailing level reaches it, i.e. once
+      the end-of-day balance reaches $26,100.
+    amount_usd: '1000'
+    mode: eod
+    evaluated: intraday
+    basis: equity
+    hwm_basis: balance
+    comparison: <=
+    action: fail
+    lock:
+      'on':
+      - hwm
+      - first_payout
+      at_offset_usd: '1100'
+      locked_offset_usd: '100'
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: 'The Maximum Loss Limit (MLL) continues to apply on your funded account, using the same Trailing
+        End-of-Day (EOD) system as the Challenge: Account Size Maximum Loss Limit MLL Locks At $25,000
+        $1,000 $25,100'
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      section: What is the Maximum Loss Limit on the Rapid Pro FundedNext Account?
+      synthetic: false
+    evidence: conflict_resolution
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/17230292-daily-loss-limit-and-maximum-loss-limit-at-fundednext-futures
+      quote: It updates once per day at the end of the trading day (05:00 PM CT) — not in real time. Once
+        it reaches your initial balance , it locks and no longer increases. (For Flex, Rapid Pro & Daily,
+        and Direct Account it locks at initial balance + $100.)
+      snapshot_sha256: 5053a3fd8a8fbf6e6b12b6ba9a9f6e647070b8fd2cf7d3c13c773d298c5843b1
+      retrieved_at: '2026-12-31T06:05:00Z'
+      section: Part 2 — The Maximum Loss Limit (MLL)
+      synthetic: false
+    assumptions:
+    - name: mll_lock_level_is_initial_plus_100
+      assumption_kind: owner_decision
+      rationale: The conflict keeps the table column 'MLL Locks At' (the lock point, the initial balance
+        + $100) as the primary reading and the page's 'balance reaches the lock point' note as the sensitivity
+        scenario. The owner review of 2026-11-24 confirmed the level reading (F12), delegated to the coordinator
+        2026-11-24; the firm-wide loss-limit article states the same level in words, and that sentence
+        is now a supporting source.
+  - kind: max_contracts
+    rule_id: funded_contract_limit
+    description: 2 e-mini or 20 micro e-mini contracts, fixed at account creation, with the firm's 1:10
+      e-mini to micro ratio; an order above the limit is clipped at admission.
+    limit: '2'
+    comparison: <=
+    action: clip
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: 'Rapid Pro applies the same limits on the FundedNext Account as during the Challenge: Account
+        Size Maximum Contracts $25,000 2 e-mini / 20 micro e-mini'
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      synthetic: false
+      section: What are the contract limits on the Rapid Pro FundedNext Account?
+    evidence: official_quote
+  - kind: flat_by
+    rule_id: funded_flat_by
+    description: Flat by 15:10 America/Chicago, when the system closes open positions automatically; the
+      session reopens at 17:00 CT.
+    time: '15:10:00'
+    tz: America/Chicago
+    reopen: '17:00:00'
+    comparison: '>='
+    action: auto_liquidate
+    source:
+      url: https://fundednext.com/general-rules/futures/trading-platforms
+      quote: Trading runs every day from ⁦5:00⁩ PM CT to ⁦3:10⁩ PM CT the following day. The market stays
+        closed from ⁦3:10⁩ PM CT to ⁦5:00⁩ PM CT. Any open positions at ⁦3:10⁩ PM CT are closed automatically
+        by the system.
+      snapshot_sha256: a25840ee6e83812a0149d64579a28edcf0d480b6ae55e846d9ae628f01a431e4
+      retrieved_at: '2026-12-31T06:04:48Z'
+      synthetic: false
+      section: 2 Market Hours
+    evidence: official_quote
+  - kind: consistency
+    rule_id: funded_consistency
+    description: 'The best single rule-day''s profit may not exceed 40% of the profit in the current payout
+      cycle: the page compares the highest day with total profit and does not say whether the total is
+      all-time or per cycle, so the cycle window (more restrictive) is used. The page says only ''total
+      profit''; the review of 2026-11-24 chose the current payout cycle, the more restrictive of the two
+      windows that sentence supports and the one the payout criteria''s ''current cycle'' column states
+      (F2).'
+    max_day_share: '0.4'
+    measure: best_day_profit/total_profit
+    applies_to: payout
+    window: since_last_payout
+    comparison: <=
+    action: block_payout
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: Unlike the Challenge Phase, the Rapid Pro FundedNext Account applies a 40% Consistency Rule
+        . If your highest profit in a single day is more than 40% of your total profit, you'll need to
+        keep trading until your results become more consistent. There's no fixed number of days — it depends
+        on your performance — but it takes at least 3 days to satisfy the rule. Once your highest profit
+        day is 40% or less of total profit, you become eligible to withdraw.
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      synthetic: false
+      section: Is there a Consistency Rule on the Rapid Pro FundedNext Account?
+    evidence: official_quote
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: 'Before each withdrawal, you must meet the criteria for your account size: Criteria $25K
+        Account $50K Account $100K Account Consistency Rule 40% 40% 40% Minimum Profit (current cycle)
+        $500 $500 $500'
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      section: How much can I withdraw, and how often, from the Rapid Pro FundedNext Account?
+      synthetic: false
+  - kind: payout
+    rule_id: funded_performance_reward
+    description: A Performance Reward needs $500 of profit since the last withdrawal and the 40% consistency
+      gate, has a $250 minimum at a 90% reward share, and pays up to $600 for the first three rewards
+      and $850 from the fourth; after the fifth reward the account concludes. The page states a reward
+      every 3 days without naming the unit; payout.min_days_since_last counts trading days, so the model
+      requires that many trading days since the previous withdrawal.
+    min_days_since_last: 3
+    min_profitable_days: 0
+    min_traded_days: 0
+    min_day_profit_usd: '0'
+    window: since_last_payout
+    buffer_usd: '0'
+    split: '0.90'
+    min_usd: '250'
+    max_usd: '600'
+    max_usd_by_payout:
+    - '600'
+    - '600'
+    - '600'
+    - '850'
+    - '850'
+    min_profit_since_last_usd: '500'
+    max_payouts: 5
+    comparison: '>='
+    action: withdraw
+    threshold_after_payout: lock_on_first_payout
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+      quote: 'Before each withdrawal, you must meet the criteria for your account size: Criteria $25K
+        Account $50K Account $100K Account Consistency Rule 40% 40% 40% Minimum Profit (current cycle)
+        $500 $500 $500 Minimum Withdrawal $250 $250 $250 Maximum Withdrawal Varies by withdrawal cycle
+        (see below) Varies by withdrawal cycle (see below) Varies by withdrawal cycle (see below) Reward
+        Share 90% 90% 90% Rewards can be withdrawn every 3 days once these criteria are met. 🔗 See: Is
+        there any consistency rule to be followed in the FundedNext Futures Challenge & FundedNext Account?
+        How much can I withdraw, and how often, from the Rapid Pro FundedNext Account? The minimum withdrawal
+        is $250 for every payout. Your maximum withdrawal depends on which payout cycle you’re on and
+        your account size — the cap increases from your 4th withdrawal onward : $25K Rapid Pro Account:
+        Withdrawals Minimum Maximum 1 to 3 $250 $600 4 to 5 $250 $850 $50K Rapid Pro Account: Withdrawals
+        Minimum Maximum 1 to 3 $250 $1,000 4 to 5 $250 $1,250 $100K Rapid Pro Account: Withdrawals Minimum
+        Maximum 1 to 3 $250 $2,000 4 to 5 $250 $2,500'
+      snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+      retrieved_at: '2026-12-31T06:05:15Z'
+      section: How much can I withdraw, and how often, from the Rapid Pro FundedNext Account?
+      synthetic: false
+    evidence: official_quote
+    assumptions:
+    - name: reward_cadence_days_are_trading_days
+      assumption_kind: provisional_conservative
+      rationale: 'The page says ''Rewards can be withdrawn every 3 days'' and names no unit. Trading days
+        are the more restrictive reading (a span of 3 trading days is at least 3 calendar days), so min_days_since_last:
+        3 counts trading days; provisional because the page is silent (F10), delegated to the coordinator
+        2026-11-24.'
+    - name: mll_resets_to_initial_plus_100_after_a_payout
+      assumption_kind: provisional_conservative
+      rationale: 'This plan''s funded page names the only lock trigger as the balance reaching the lock
+        point and says nothing about what a withdrawal does to the Maximum Loss Limit, so the reading
+        is assumed: the first payout locks the threshold at the initial balance + $100, mirroring the
+        firm''s Flex and Direct pages (''Your first withdrawal resets the MLL to your account initial
+        balance + $100''). It is the more restrictive reading, because it raises the floor the moment
+        a reward is taken (F11), delegated to the coordinator 2026-11-24.'
+  - kind: compliance
+    rule_id: funded_compliance_copy_and_group_trading
+    description: Unauthorized copying and coordinated group trading are prohibited in both phases; copying
+      between accounts all registered to the trader is the stated exception, which a single simulated
+      account cannot use. A strategy that copies or joins a group is not practically eligible.
+    restriction: copy_and_group_trading
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://fundednext.com/general-rules/futures/what-is-forbidden
+      quote: 'Copy & Group Trading Unauthorized copying or coordinated group trading. Exception: copying
+        between accounts all registered to you.'
+      snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+      retrieved_at: '2026-12-31T06:04:44Z'
+      section: 1 Prohibited Strategies
+      synthetic: false
+    evidence: official_quote
+  - kind: compliance
+    rule_id: funded_compliance_account_sharing
+    description: Letting another person trade the account, or trading someone else's, is prohibited; a
+      mechanical single-account attempt cannot do it, so it changes no result and is recorded so the surface
+      is complete.
+    restriction: account_sharing
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: immaterial
+    comparison: '>='
+    action: block
+    source:
+      url: https://fundednext.com/general-rules/futures/what-is-forbidden
+      quote: Account Sharing Letting another person trade your account, or trading someone else's.
+      snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+      retrieved_at: '2026-12-31T06:04:44Z'
+      section: 1 Prohibited Strategies
+      synthetic: false
+    evidence: official_quote
+  - kind: inactivity
+    rule_id: funded_inactivity
+    description: 30 consecutive calendar days without a trade breach and deactivate the account; the count
+      runs from the purchase and resets with every trade. The page counts the day at 16:01 CT and this
+      rule observes the rule-day close, which is the nearest declared observation point.
+    max_gap: 30
+    unit: calendar_days
+    rolling_window: true
+    observed: eod
+    comparison: '>='
+    action: fail
+    source:
+      url: https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures
+      quote: 'FundedNext Accounts: Marked as inactive and deactivated after 30 consecutive calendar days
+        of no trades.'
+      snapshot_sha256: 9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e
+      retrieved_at: '2026-12-31T06:04:58Z'
+      section: How is the inactivity counted?
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures
+      quote: Inactivity count starts if no trade is placed by 04:01:00 PM CT after purchase on the same
+        day, It counts calendar days including weekends , and the timer resets when at least one trade
+        is placed .
+      snapshot_sha256: 9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e
+      retrieved_at: '2026-12-31T06:04:58Z'
+      section: TL;DR
+      synthetic: false
+    assumptions:
+    - name: deactivation_is_modelled_as_a_fail
+      assumption_kind: owner_decision
+      rationale: 'The page distinguishes a Challenge account ''marked as breached'' from a FundedNext
+        account ''marked as inactive and deactivated''. Both end the account, so both are modelled as
+        action: fail; the owner review of 2026-11-24 confirmed it (F17), delegated to the coordinator
+        2026-11-24.'
+  pass_conditions: []
+  max_calendar_days: null
+  max_trading_days: null
+  fees: []
+not_modeled:
+- rule: cme_price_limit_2pct_entry_ban
+  description: No new position may be opened within 2% of the CME daily price limit; there is no entry-distance
+    rule kind and the ruleset carries no price-limit series, so an entry in that band is filled here.
+  materiality: material
+  source:
+    url: https://fundednext.com/general-rules/futures/what-is-forbidden
+    quote: Price Limit Trading Opening trades when price is within ⁦2%⁩ of the CME daily limit.
+    snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+    retrieved_at: '2026-12-31T06:04:44Z'
+    section: 1 Prohibited Strategies
+    synthetic: false
+- rule: commission_table_not_published_per_root
+  description: 'The firm publishes one all-in rate as an example (NQ, 2.88 USD per side) and defers every
+    other instrument to each platform''s own pricing page, so ES, MES and MNQ have no known per-side commission
+    and the firm''s platform list (Tradovate, NinjaTrader, TradingView) is not separated into per-platform
+    tables. A run on an unpublished root has no known commission: its cost-dependent statistics stay unavailable
+    unless a named cost assumption is supplied.'
+  materiality: material
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/17230203-how-do-commissions-work-in-futures-trading
+    quote: You can look up the fees and commissions for a specific instrument on your platform's pricing
+      page — simply search for the instrument to view its associated "Commission/Fees." For example, NinjaTrader's
+      rates are available on the NinjaTrader Commissions page .
+    snapshot_sha256: 3bea7ebc477bbce5d73cc6e7f7088f1dcc14e5559cb34983155e4557ef974198
+    retrieved_at: '2026-12-31T06:05:03Z'
+    section: What makes up the all-in rate?
+    synthetic: false
+- rule: cross_account_hedging
+  description: Reverse hedges between accounts and hedging across highly correlated instruments are prohibited
+    in both phases. A single simulated account cannot show a cross-account or a correlated hedge, and
+    no rule kind screens for one, so a hedged strategy is reported as practically eligible when the firm
+    would refuse it. No single simulated account can show one, so the entry is immaterial here and names
+    the fact that would make it bind (F5); the owner review of 2026-11-24 ruled the materiality immaterial,
+    delegated to the coordinator 2026-11-24.
+  materiality: immaterial
+  becomes_immaterial_if: becomes material if several accounts, copy trading or coordinated strategies
+    are simulated
+  source:
+    url: https://fundednext.com/general-rules/futures/what-is-forbidden
+    quote: Reverse Hedge Opposite positions across accounts to guarantee a win. Hedging with Correlated
+      Instruments Hedging across highly correlated instruments to artificially reduce risk.
+    snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+    retrieved_at: '2026-12-31T06:04:44Z'
+    section: 1 Prohibited Strategies
+    synthetic: false
+- rule: prohibited_strategy_clauses
+  description: Exploiting platform errors, account rolling and flipping, multi-order spam, slow-feed or
+    latency advantage, spoofing, order-book layering, bracket, grid and wash strategies and trading gapped
+    or illiquid markets are prohibited in both phases. These clauses are qualitative; a single simulated
+    account cannot be screened for them, so a strategy that uses one is still reported as practically
+    eligible.
+  materiality: material
+  source:
+    url: https://fundednext.com/general-rules/futures/what-is-forbidden
+    quote: Any practice that exploits simulated conditions, threatens platform stability, or undermines
+      fair evaluation. Applies in both Challenge and FundedNext Account Phases.
+    snapshot_sha256: 52114e57aa683b5e20465dda15f054b21aee57f2c93ecd3e5044ab5bb04c4754
+    retrieved_at: '2026-12-31T06:04:44Z'
+    section: 1 Prohibited Strategies
+    synthetic: false
+- rule: sub_minute_holding_and_micro_scalping
+  description: 'Trades closed within 10 seconds are measured as a share of the cycle''s recorded profit:
+    30% draws a warning, and at 40% a Challenge holds advancement while a funded account deducts that
+    share of the profit. No rule kind measures a trade''s holding time, so a sub-minute strategy is neither
+    held nor deducted here and can pass that the firm would penalise.'
+  materiality: material
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+    quote: 'Micro-scalping is opening and closing trades within 10 seconds to capture small, rapid price
+      movements. FundedNext Futures monitors a Micro-Scalping threshold across all account types. On your
+      FundedNext Account : The Micro-Scalping percentage is the share of your total recorded profit from
+      trades closed within 10 seconds, evaluated per cycle . Only profitable trades count — you can close
+      losing trades any time without affecting this rule. At 30% , you receive a compliance warning (no
+      deduction). At 40% or above , the Micro-Scalping portion of your profit for that cycle is deducted
+      in full . Your account is never terminated for micro-scalping, and future micro-scalping profit
+      is subject to the same ongoing deduction.'
+    snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+    retrieved_at: '2026-12-31T06:05:15Z'
+    section: What is the Micro-Scalping policy for the Rapid Pro FundedNext Account?
+    synthetic: false
+- rule: excess_contract_penalty
+  description: 'Above the contract limit only the excess contracts are violations: their profit is deducted
+    while their losses still count; max_contracts clips the order at admission instead, which keeps the
+    excess contracts out of the book entirely. The owner review of 2026-11-24 confirmed the materiality
+    stays immaterial (F24), delegated to the coordinator 2026-11-24.'
+  materiality: immaterial
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+    quote: 'If you exceed the limit, only the excess contracts are violations: profit from them is deducted
+      , and losses still count.'
+    snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+    retrieved_at: '2026-12-31T06:05:15Z'
+    section: What are the contract limits on the Rapid Pro FundedNext Account?
+    synthetic: false
+- rule: reward_request_same_day_trade_rule
+  description: A trade placed on the same day removes the transfer-to-wallet option for that day, so a
+    request must be made on a day with no new trade; the payout rule evaluates at every rule-day close
+    regardless of that day's trading, so a payout can be taken a day earlier than the firm would allow.
+    The owner review of 2026-11-24 confirmed the materiality stays immaterial (F24), delegated to the
+    coordinator 2026-11-24.
+  materiality: immaterial
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/18568699-fundednext-futures-rapid-pro
+    quote: 'Please note: placing a trade on the same day removes the transfer-to-wallet option for that
+      day. So if you intend to request your Performance Reward, do it on a day when you haven''t opened
+      a new trade — otherwise you''ll need to wait until the next eligible day to transfer.'
+    snapshot_sha256: 2e3c31cffe5b52e16ac4305763f43708b06155034bd6ca5014de30d2a52bf22b
+    retrieved_at: '2026-12-31T06:05:15Z'
+    section: How do I request my Performance Reward from the Rapid Pro FundedNext Account?
+    synthetic: false
+- rule: inactivity_pause_december_2026
+  description: Immaterial. The inactivity article says the inactivity rule is temporarily paused for all
+    FundedNext Futures Accounts from December 22, 2026, to January 4, 2027, with monitoring resuming on
+    January 5, 2027; the engine has no calendar-window suspension and keeps the normal inactivity rule.
+    A counterfactual historical run is on data strictly before 2025-01-01, so no simulated attempt reaches
+    the pause window; a run whose dates fall in the window would suppress a breach the firm pauses and
+    is not represented here.
+  materiality: immaterial
+  becomes_immaterial_if: becomes material if an attempt is simulated on dates from 2026-12-22 to 2027-01-04
+  source:
+    url: https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures
+    quote: The inactivity rule is temporarily paused for all FundedNext Futures Accounts from December
+      22, 2026, to January 4, 2027 . Inactivity monitoring will resume on January 5, 2027 .
+    snapshot_sha256: 9b660a6f1f10c4807b22f8506b6aed48825456538c9c65de7412590ed2f7e36e
+    retrieved_at: '2026-12-31T06:04:58Z'
+    section: Note
+    synthetic: false

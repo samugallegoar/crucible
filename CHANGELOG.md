@@ -8,6 +8,36 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: the 12 FundedNext Futures rulesets gain v2 files (follows ADR-0119)
+- **12 FundedNext v2 files** (`rulesets/prop/fundednext/*.v2.yaml`, all unverified; the 15 v1
+  files untouched and the 3 verified Flex files stay at v1 with no v2 and no sidecar change):
+  every attribution of the 9 Rapid Pro / Rapid Daily files is re-sourced from the four removed
+  help articles (17229677, 17229713, 17229762, 17229779 — all 404 today) to the two replacement
+  articles (18568699 Rapid Pro, 18568768 Rapid Daily), with today's quotes, hashes and
+  `retrieved_at`; no value only the removed pages stated had to be dropped. Prices move to the
+  now-agreed account-prices rows: Direct list price 249.99 / 516.99 / 666.99 with first-purchase
+  promotion 129.99 / 269.99 / 349.99 (was 284.99 / 584.99 / 754.99 and 144.99 / 309.99 /
+  399.99), and Rapid Pro / Rapid Daily 25K and 100K list price 125.99 / 483.99 (was 159.98 /
+  499.98; 50K stays 299.99, the three DLL Add-On bundles stay 105.99 / 259.99 / 433.99 and every
+  reset fee, add-on first/recurring price and other trading rule agrees with today's pages). The
+  temporary inactivity pause (22 December 2026 to 4 January 2027) is recorded as an immaterial
+  `not_modeled` entry (`inactivity_pause_december_2026`) while the normal 30/7-day rule stays.
+  The Direct page's one-trade-per-Monday-Friday-week wording is recorded as the material
+  `not_modeled` entry `direct_inactivity_trading_week_requirement` beside the 7-calendar-day
+  inactivity rule from the inactivity article (unresolved page disagreement, flagged; not an
+  inert conflict scenario). Every other value — targets, MLL/locks, DLL, contracts, consistency,
+  buffers, minima/maxima, split, caps, 5 payouts, cycle minimum, cadence, commissions,
+  instruments (no NKD), compliance — is unchanged.
+- **Docs/tests:** `rulesets/prop/fundednext/RESEARCH.md` section 14 (20261231 snapshots, the
+  v1 -> v2 value table, the assumptions/conflicts/not_modeled decisions, and the Flex
+  verification), `tests/unit/test_prop_fundednext_v2.py` (typed values, fees at purchase/reset/
+  add-on, `confirm --firm fundednext --review` selection, and hand-computed funded payout runs
+  for Direct, Rapid Pro and Rapid Daily), the INDEX count (`265` ruleset entries; the verified
+  set is still exactly 47), `docs/COMPATIBILITY.md`.
+- **No engine change and no golden fixture changed.** All 201 v1 hashes and all 47 verified
+  rulesets are unchanged; the 12 new v2 entries join `INDEX.json` unverified. No example or
+  bench referenced a FundedNext ruleset file.
+
 ### Changed: the 20 MyFundedFutures rulesets gain v2 files (follows ADR-0119)
 - **20 MFFU v2 files** (`rulesets/prop/mffu/*.v2.yaml`, all unverified; v1 untouched): NKD is
   removed from the instruments, the per-side commissions and the instrument-list quote (the live
