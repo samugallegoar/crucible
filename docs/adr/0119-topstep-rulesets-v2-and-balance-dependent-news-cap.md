@@ -39,6 +39,18 @@ declared ladder is part of the content and moves the hash. The confirm review fl
 `cap_ladder.<n>.min_balance_usd` / `max_contracts` and a mutation of any rung changes the text;
 `prop validate --json` reports every rule's fields and its readable report prints the ladder.
 
+**3. Superseded versions.** A ruleset is superseded when another file declares the same
+`(firm, ruleset_id)` with a higher `version`; it is DERIVED from the files, never written in the
+YAML. `crucible prop list` (text and JSON) reports `superseded`/`superseded_by`; `prop confirm
+--firm` selects only the latest version of each id and prints the superseded files it left out;
+naming a superseded FILE explicitly is refused with an actionable message naming the latest file
+and the `--firm` alternative. An evaluation on a superseded file still runs (an account may have
+been bought under the old rules) and its result says so visibly: `summary.json` and
+`manifest.json` gain a `superseded` block ONLY when the file is superseded (naming the newer
+version and file), so a current-version artifact keeps its exact bytes and every golden fixture is
+untouched; the CLI prints a `superseded:` line, `prop_report.md` labels it, and old summaries stay
+loadable because `schema_version` does not move.
+
 ## Alternatives considered
 
 - **Make `cap_contracts` a list of balance tiers on the existing rule.** Rejected: it would write
@@ -46,9 +58,20 @@ declared ladder is part of the content and moves the hash. The confirm review fl
   floor semantics.
 - **Change `ruleset_sha256` to `exclude_none=True` globally.** Rejected: the historical hashes
   include existing null fields, so every hash would move and the INDEX lock would break.
+- **Write the superseded marker into the YAML or INDEX.** Rejected: it is derived data that would
+  go stale; `prop list`, `confirm` and the evaluation compute it from the version numbers in the
+  files.
+- **Rename/delete the v1 files when v2 lands.** Rejected: v1 is immutable data and an evaluation
+  made under v1 must stay reproducible.
+- **Bump the prop evaluation `schema_version` for the superseded notice.** Rejected as too large
+  for a visibility-only additive block; the block is written only when superseded, like the
+  stress/cuts blocks, and old summaries load unchanged.
 
 ## Consequences
 
 - The engine reads balance-dependent news caps with the same semantics as the XFA scaling plan;
   no firm value is hardcoded.
 - The 201 existing ruleset hashes and the 47 verified files are unchanged.
+- `prop confirm --firm` asks for one version per id, and an explicit old file is refused rather
+  than silently confirmed.
+- A superseded evaluation carries a visible `superseded` block naming the newer version/file.

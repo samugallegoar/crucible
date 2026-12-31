@@ -8,6 +8,24 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: superseded ruleset versions are derived, listed and kept out of confirmation (ADR-0119)
+- **`crucible prop list`** (text and JSON) derives `superseded`/`superseded_by` per
+  `(firm, ruleset_id)` from the versions in the files (never written in the YAML); text appends
+  `superseded by vN`. `crucible prop confirm --firm` selects only the latest version of each id
+  and prints the superseded files it left out (`Left out (superseded): ... path -> latest (vN)`);
+  `--json` reports `left_out`. Naming a superseded FILE explicitly (single or batch) is refused
+  with an actionable message naming the latest file and the `--firm` alternative.
+- **An evaluation on a superseded file** still runs; its `summary.json` and `manifest.json` gain a
+  `superseded` block only in that case (newer version/file named), the CLI prints a `superseded:`
+  line and `prop_report.md` labels it. No `schema_version` bump, no current-version artifact byte
+  changes, no golden change, and results already computed on v1 stay loadable.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` (derived list fields, latest-only
+  selection and left-out print, explicit superseded refusal, latest accepted) and
+  `tests/integration/test_futures_prop.py` (a superseded evaluation still runs and says so, a
+  current version has no block).
+- **Docs:** ADR-0119 (extended), `docs/modules/prop.md`, `docs/modules/cli.md`,
+  `docs/modules/mcp_server.md`, `docs/COMPATIBILITY.md`.
+
 ### Added: a balance-dependent news contract cap (ADR-0119)
 - **`news_restriction.cap_ladder`**: an optional `ScalingStep` ladder for `effect: contract_cap`,
   sharing the `min_balance_usd` rung reader and boundary semantics of a balance-keyed

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from crucible.core.errors import ConfigurationError
 from crucible.prop.confirm import (
     batch_digest,
     confirm_batch,
+    confirm_ruleset,
     manifest_lines,
     prepare_batch,
     review_lines,
@@ -1115,6 +1117,79 @@ def test_cli_review_needs_no_tty_and_writes_nothing(
     assert "batch review: firm SyntheticFirm A, 2 ruleset(s)" in out
     assert "no rulesets selected" not in out
     assert not list(tmp_path.rglob("*.verification.yaml"))
+
+
+# ------------------------------------------------------------------ superseded versions (ADR-0119)
+
+
+def test_prop_list_derives_superseded_by_from_the_versions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """v1 is shown as superseded by v2; the newest version is not; nothing is written in YAML."""
+    from crucible.prop.list import list_document
+
+    root = tmp_path / "prop"
+    firm = root / "syntheticfirm"
+    v1 = _write_ruleset(firm, _ruleset("alpha", version=1))
+    _write_ruleset(firm, _ruleset("alpha", version=2))
+    _write_ruleset(firm, _ruleset("beta", version=1))
+    document = list_document(root)
+    by_name = {str(row["path"]): row for row in document["rulesets"]}
+    assert by_name[f"syntheticfirm/{v1.name}"]["superseded"] is True
+    assert by_name[f"syntheticfirm/{v1.name}"]["superseded_by"] == 2
+    assert by_name["syntheticfirm/alpha.v2.yaml"]["superseded"] is False
+    assert by_name["syntheticfirm/alpha.v2.yaml"]["superseded_by"] is None
+    assert by_name["syntheticfirm/beta.v1.yaml"]["superseded"] is False
+    # the YAML itself carries no superseded field: it is derived only
+    assert "superseded" not in v1.read_text(encoding="utf-8")
+
+    assert main(["prop", "list", "--firm", "syntheticfirm", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "alpha v1" in out
+    assert "superseded by v2" in out
+    assert "beta v1" in out
+
+
+def test_confirm_firm_selects_the_latest_version_and_prints_what_it_left_out(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "prop"
+    firm = root / "syntheticfirm"
+    alpha_v1 = _write_ruleset(firm, _ruleset("alpha", version=1))
+    alpha_v2 = _write_ruleset(firm, _ruleset("alpha", version=2))
+    beta_v1 = _write_ruleset(firm, _ruleset("beta", version=1))
+    out = StringIO()
+    plan = prepare_batch(firm="syntheticfirm", root=root)
+    assert [entry.path for entry in plan.pending] == [alpha_v2, beta_v1]
+    assert [item.path for item in plan.left_out] == [alpha_v1]
+    assert plan.left_out[0].superseded_by == alpha_v2
+    assert plan.left_out[0].superseded_by_version == 2
+
+    result = confirm_batch(firm="syntheticfirm", root=root, stdout=out, review_only=True)
+    text = out.getvalue()
+    assert "#1 alpha v2" in text
+    assert "beta v1" in text
+    assert "alpha v1" not in text
+    assert "Left out (superseded): 1 file(s)" in text
+    assert f"{alpha_v1} -> {alpha_v2} (v2)" in text
+    assert result.left_out == (alpha_v1,)
+
+
+def test_naming_a_superseded_file_explicitly_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "prop"
+    firm = root / "syntheticfirm"
+    alpha_v1 = _write_ruleset(firm, _ruleset("alpha", version=1))
+    alpha_v2 = _write_ruleset(firm, _ruleset("alpha", version=2))
+    out = StringIO()
+    with pytest.raises(ConfigurationError, match="superseded by"):
+        confirm_batch([alpha_v1], stdout=out, review_only=True)
+    with pytest.raises(ConfigurationError, match="superseded by"):
+        prepare_batch([alpha_v1])
+    with pytest.raises(ConfigurationError, match="firm syntheticfirm"):
+        confirm_ruleset(alpha_v1, stdin=_TTY(), stdout=out)
+    # the latest version is accepted
+    review = confirm_batch([alpha_v2], stdout=StringIO(), review_only=True)
+    assert review.written == ()
 
 
 def test_mcp_server_exposes_no_confirm_tool() -> None:

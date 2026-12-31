@@ -80,7 +80,14 @@ from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 _MONEY = Annotated[Decimal, Field(decimal_places=6)]
 _MONEY_GE0 = Annotated[Decimal, Field(ge=0, decimal_places=6)]
@@ -1290,6 +1297,19 @@ class NewsRestrictionRule(_Rule):
             )
             raise ValueError(msg)
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_cap_ladder(self, handler: object) -> object:
+        """An absent ``cap_ladder`` is not serialized at all (ADR-0119).
+
+        Keeping the key out of every dump keeps a historical ruleset's ``ruleset.yaml`` bytes
+        (and therefore an artifact's results digest) identical when the optional field was never
+        declared; a declared ladder is serialized like every other field.
+        """
+        data = handler(self)  # type: ignore[operator]
+        if isinstance(data, dict) and data.get("cap_ladder") is None:
+            data.pop("cap_ladder", None)
+        return data
 
     @property
     def effective_effect(self) -> Literal["block", "contract_cap"]:

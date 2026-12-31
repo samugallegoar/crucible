@@ -319,7 +319,9 @@ evaluation).
   prints the same document; a v1 file is refused with a migration message.
 - **`crucible prop list [--firm F] [--root R] [--json]`** lists every ruleset under
   `rulesets/prop`: id, version, content hash, evidence counts, conflicts, unmodeled rules by
-  materiality and verification status. A v1 file is `pending_migration`, never a crash.
+  materiality and verification status, plus `superseded`/`superseded_by` (derived from the file
+  versions; text appends `superseded by vN`; ADR-0119). A v1 file is `pending_migration`, never a
+  crash.
 - **`crucible prop confirm <ruleset.yaml>`** is the OWNER's verification step: it refuses without
   an interactive TTY (like `vault set-admin`), prints every rule with its evidence, quotation,
   URL, conflicts and assumptions, asks the owner to type the first 12 hex of `ruleset_sha256` and
@@ -331,7 +333,10 @@ evaluation).
   verified rulesets, prints a short recap, asks for the exact count and the first 12 hex of the
   batch digest, reloads every file before writing one ordinary sidecar per ruleset, and `--review`
   prints that same review with no TTY and writes nothing. `--json` reports the written sidecars,
-  the skipped ones and the batch digest. It is never exposed over MCP.
+  the skipped ones, the left-out superseded files and the batch digest. `--firm` selects only the
+  latest version of each `ruleset_id` and prints the superseded files it left out; naming a
+  superseded file explicitly is refused with an actionable message (ADR-0119). It is never
+  exposed over MCP.
 - **`crucible schema --kind prop-ruleset`** prints the JSON Schema of a ruleset file and
   **`crucible schema --kind prop-attempt`** the JSON Schema of an attempt result (outcome, phases,
   breach, buffer, fees, payouts, coverage, estimate status, practical eligibility).

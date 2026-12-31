@@ -1907,6 +1907,51 @@ def test_a_ruleset_for_another_root_is_refused(store: Path, artifacts: Path) -> 
         )
 
 
+def test_a_superseded_ruleset_still_runs_and_the_result_says_so(
+    store: Path, tmp_path: Path
+) -> None:
+    """A v1 evaluation still runs, and its summary/manifest/report carry the superseded notice."""
+    from crucible.prop.report import prop_report
+
+    base = ruleset([DRAWDOWN], [TARGET])
+    folder = tmp_path / "rules"
+    v1_file = write_ruleset(folder / f"{base.ruleset_id}.v1.yaml", base)
+    v2_file = write_ruleset(
+        folder / f"{base.ruleset_id}.v2.yaml", base.model_copy(update={"version": 2})
+    )
+    old = run_prop_evaluation(
+        config(),
+        ruleset_path=v1_file,
+        horizon_trading_days=5,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "old",
+        overwrite=True,
+    )
+    block = old.summary["superseded"]
+    assert isinstance(block, dict)
+    assert block["version"] == 1
+    assert block["superseded_by_version"] == 2
+    assert block["superseded_by_file"] == v2_file.name
+    manifest = json.loads((old.evaluation_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["superseded"] == block
+    assert "Superseded: v1 is superseded by" in prop_report(old.summary, manifest)
+
+    current = run_prop_evaluation(
+        config(),
+        ruleset_path=v2_file,
+        horizon_trading_days=5,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "new",
+        overwrite=True,
+    )
+    assert "superseded" not in current.summary
+    # an already-computed summary is readable JSON in both cases
+    loaded = json.loads((old.evaluation_dir / "summary.json").read_text(encoding="utf-8"))
+    assert loaded["superseded"]["superseded_by_version"] == 2
+
+
 def test_the_store_is_not_written_to(store: Path, artifacts: Path) -> None:
     """An evaluation reads the store and writes only under its artifacts root."""
     before = {

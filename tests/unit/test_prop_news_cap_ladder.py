@@ -287,8 +287,7 @@ def test_the_cap_ladder_is_absent_from_the_content_hash_when_it_is_not_declared(
     assert flat.ruleset_sha256 != with_ladder.ruleset_sha256
     raw = flat.model_dump(mode="json")
     first_rule = raw["phases"][0]["rules"][0]
-    assert "cap_ladder" in first_rule
-    assert first_rule["cap_ladder"] is None
+    assert "cap_ladder" not in first_rule
     # writing and reloading the flat form keeps the same hash
     path = tmp_path / "flat.yaml"
     path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")

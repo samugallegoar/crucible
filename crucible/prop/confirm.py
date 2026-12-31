@@ -33,7 +33,14 @@ from pydantic import BaseModel
 
 from crucible.core.canonical import canonical_json
 from crucible.core.errors import ConfigurationError, CrucibleError
-from crucible.prop.list import default_root, ruleset_files
+from crucible.prop.list import (
+    SupersededFile,
+    default_root,
+    file_identity,
+    latest_selection,
+    ruleset_files,
+    superseded_by_path,
+)
 from crucible.prop.rules_schema import Assumption, Attribution
 from crucible.prop.ruleset import (
     PropRuleset,
@@ -164,6 +171,7 @@ def confirm_ruleset(
     _require_tty(stream)
     ruleset_path = Path(path)
     ruleset = load_ruleset(ruleset_path)
+    _refuse_if_superseded(ruleset_path, ruleset.ruleset_id, ruleset.version)
     if ruleset.verified:
         raise ConfigurationError(
             f"ruleset {ruleset.ruleset_id} v{ruleset.version} is already verified by "
@@ -206,6 +214,7 @@ class BatchPlan:
     pending: tuple[BatchEntry, ...]
     skipped: tuple[BatchEntry, ...]
     batch_digest: str
+    left_out: tuple[SupersededFile, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -215,6 +224,22 @@ class BatchResult:
     written: tuple[Path, ...]
     skipped: tuple[Path, ...]
     batch_digest: str
+    left_out: tuple[Path, ...] = ()
+
+
+def _superseded_message(path: Path, ruleset_id: str, version: int, info: SupersededFile) -> str:
+    return (
+        f"ruleset file {path} ({ruleset_id} v{version}) is superseded by "
+        f"{info.superseded_by} (v{info.superseded_by_version}): name the latest version "
+        f"explicitly, or use `crucible prop confirm --firm {path.parent.name}` to select the "
+        "latest version of every ruleset id (v1 files are immutable and stay on disk)"
+    )
+
+
+def _refuse_if_superseded(path: Path, ruleset_id: str, version: int) -> None:
+    info = superseded_by_path(path, ruleset_id, version)
+    if info is not None:
+        raise ConfigurationError(_superseded_message(path, ruleset_id, version, info))
 
 
 def batch_digest(rulesets: Iterable[PropRuleset]) -> str:
@@ -225,14 +250,14 @@ def batch_digest(rulesets: Iterable[PropRuleset]) -> str:
     return hashlib.sha256(canonical_json(rows).encode("utf-8")).hexdigest()
 
 
-def select_batch_files(
+def select_batch(
     paths: Iterable[str | Path] | None = None,
     *,
     firm: str | None = None,
     root: str | Path | None = None,
     excludes: Sequence[str] = (),
-) -> tuple[Path, ...]:
-    """The ruleset files selected by FILE arguments or by ``--firm`` (one firm's batch)."""
+) -> tuple[tuple[Path, ...], tuple[SupersededFile, ...]]:
+    """The selected files and the superseded files left out of a one-firm batch (ADR-0119)."""
     listed = [Path(path) for path in (paths or ())]
     if listed and firm is not None:
         msg = (
@@ -240,6 +265,7 @@ def select_batch_files(
             "(ADR-0118)"
         )
         raise ConfigurationError(msg)
+    left_out: list[SupersededFile] = []
     if firm is None:
         if root is not None:
             msg = "--root selects under --firm: pass --firm FIRM with --root DIR"
@@ -251,6 +277,12 @@ def select_batch_files(
             )
             raise ConfigurationError(msg)
         candidates = listed
+        for path in candidates:
+            identity = file_identity(path)
+            if identity is None:
+                continue
+            ruleset_id, version, _firm = identity
+            _refuse_if_superseded(path, ruleset_id, version)
     else:
         base = default_root() if root is None else Path(root)
         if not base.is_dir():
@@ -267,6 +299,7 @@ def select_batch_files(
                 f"firm {firm!r} has no ruleset files under {base}; firm directories are {available}"
             )
             raise ConfigurationError(msg)
+        candidates, left_out = latest_selection(candidates)
     seen: set[Path] = set()
     unique: list[Path] = []
     for path in candidates:
@@ -290,10 +323,22 @@ def select_batch_files(
     if not selected:
         msg = "the selection is empty after --exclude; a batch needs at least one ruleset"
         raise ConfigurationError(msg)
-    return tuple(selected)
+    return tuple(selected), tuple(left_out)
 
 
-def _load_batch(paths: Sequence[Path]) -> BatchPlan:
+def select_batch_files(
+    paths: Iterable[str | Path] | None = None,
+    *,
+    firm: str | None = None,
+    root: str | Path | None = None,
+    excludes: Sequence[str] = (),
+) -> tuple[Path, ...]:
+    """The ruleset files selected by FILE arguments or by ``--firm`` (the latest of each id)."""
+    selected, _left_out = select_batch(paths, firm=firm, root=root, excludes=excludes)
+    return selected
+
+
+def _load_batch(paths: Sequence[Path], left_out: Sequence[SupersededFile] = ()) -> BatchPlan:
     entries: list[BatchEntry] = []
     seen: dict[tuple[str, int], Path] = {}
     for path in paths:
@@ -338,7 +383,12 @@ def _load_batch(paths: Sequence[Path]) -> BatchPlan:
     pending_tuple = tuple(pending)
     skipped_tuple = tuple(skipped)
     digest = batch_digest(entry.ruleset for entry in pending_tuple)
-    return BatchPlan(pending=pending_tuple, skipped=skipped_tuple, batch_digest=digest)
+    return BatchPlan(
+        pending=pending_tuple,
+        skipped=skipped_tuple,
+        batch_digest=digest,
+        left_out=tuple(left_out),
+    )
 
 
 def prepare_batch(
@@ -349,8 +399,8 @@ def prepare_batch(
     excludes: Sequence[str] = (),
 ) -> BatchPlan:
     """Select, load and validate the whole batch before anything is printed or written."""
-    selected = select_batch_files(paths, firm=firm, root=root, excludes=excludes)
-    return _load_batch(selected)
+    selected, left_out = select_batch(paths, firm=firm, root=root, excludes=excludes)
+    return _load_batch(selected, left_out)
 
 
 # ------------------------------------------------------------------------ review model
@@ -1190,12 +1240,12 @@ def confirm_batch(
     confirmation requires a TTY, asks for the count and the batch digest prefix, reloads every
     file and refuses if any content hash changed, then writes one ordinary sidecar per ruleset.
     """
-    selected = select_batch_files(paths, firm=firm, root=root, excludes=excludes)
+    selected, left_out = select_batch(paths, firm=firm, root=root, excludes=excludes)
     stream = sys.stdin if stdin is None else stdin
     out = sys.stdout if stdout is None else stdout
     if not review_only:
         _require_tty(stream)
-    plan = _load_batch(selected)
+    plan = _load_batch(selected, left_out)
     model = build_review_model(
         (entry.ruleset for entry in plan.pending),
         skipped=(entry.ruleset for entry in plan.skipped),
@@ -1203,11 +1253,28 @@ def confirm_batch(
     )
     for line in render_review(model):
         out.write(line + "\n")
+    if plan.left_out:
+        out.write(f"Left out (superseded): {len(plan.left_out)} file(s)" + "\n")
+        for item in plan.left_out:
+            out.write(
+                f"  {item.path} -> {item.superseded_by} (v{item.superseded_by_version})" + "\n"
+            )
     skipped_paths = tuple(entry.path for entry in plan.skipped)
+    left_out_paths = tuple(item.path for item in plan.left_out)
     if review_only:
-        return BatchResult(written=(), skipped=skipped_paths, batch_digest=plan.batch_digest)
+        return BatchResult(
+            written=(),
+            skipped=skipped_paths,
+            batch_digest=plan.batch_digest,
+            left_out=left_out_paths,
+        )
     if not plan.pending:
-        return BatchResult(written=(), skipped=skipped_paths, batch_digest=plan.batch_digest)
+        return BatchResult(
+            written=(),
+            skipped=skipped_paths,
+            batch_digest=plan.batch_digest,
+            left_out=left_out_paths,
+        )
 
     recap = (
         f"recap: {model.total} ruleset(s), firm {model.firm or '(none)'}, "
@@ -1292,7 +1359,10 @@ def confirm_batch(
         )
         raise ConfigurationError(msg) from exc
     return BatchResult(
-        written=tuple(written), skipped=skipped_paths, batch_digest=plan.batch_digest
+        written=tuple(written),
+        skipped=skipped_paths,
+        batch_digest=plan.batch_digest,
+        left_out=left_out_paths,
     )
 
 
