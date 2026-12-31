@@ -737,11 +737,27 @@
     },
     {
       "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-growth-100k.v2.yaml",
+      "ruleset_id": "ftmo-futures-growth-100k",
+      "ruleset_sha256": "632e40ec4437dc2526b9e42c5791b40f693b23234497f90feef1fbd9fbe8ab68",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "ftmo",
       "path": "rulesets/prop/ftmo/ftmo-futures-growth-150k.v1.yaml",
       "ruleset_id": "ftmo-futures-growth-150k",
       "ruleset_sha256": "ca4180675071c30cddeff4e3bf2b8fcf897adfe8eeca90c8524bd3849628c217",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-growth-150k.v2.yaml",
+      "ruleset_id": "ftmo-futures-growth-150k",
+      "ruleset_sha256": "2b3aed4ec62387ef57f7d439a92cc749d31b61b9dcb7e9f2355b43d87152740a",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "ftmo",
@@ -753,11 +769,27 @@
     },
     {
       "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-growth-50k.v2.yaml",
+      "ruleset_id": "ftmo-futures-growth-50k",
+      "ruleset_sha256": "1b8503cc7ecf0d4c2fbe4540c998f30df21a83aaaaf05153fb297c6c3b29f448",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "ftmo",
       "path": "rulesets/prop/ftmo/ftmo-futures-pro-100k.v1.yaml",
       "ruleset_id": "ftmo-futures-pro-100k",
       "ruleset_sha256": "db2e0e005178a4a9fe0e4ba44b460f8a353c8416d6755d004caba7a8ecc959fb",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-pro-100k.v2.yaml",
+      "ruleset_id": "ftmo-futures-pro-100k",
+      "ruleset_sha256": "b6901b5582f53ba50af125ef127faea7ff8ee48547969bf906f45b409f72d22f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "ftmo",
@@ -769,11 +801,27 @@
     },
     {
       "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-pro-150k.v2.yaml",
+      "ruleset_id": "ftmo-futures-pro-150k",
+      "ruleset_sha256": "e05d2e9ac8588ab43ff418ceb795b0d8890c1b123186b7e9edf0d81b51816cf4",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "ftmo",
       "path": "rulesets/prop/ftmo/ftmo-futures-pro-50k.v1.yaml",
       "ruleset_id": "ftmo-futures-pro-50k",
       "ruleset_sha256": "3e9fdfe66b2f164b0630bd02732949f62b7553711329f208db1b37a46d181f09",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "ftmo",
+      "path": "rulesets/prop/ftmo/ftmo-futures-pro-50k.v2.yaml",
+      "ruleset_id": "ftmo-futures-pro-50k",
+      "ruleset_sha256": "478532ccdbb660c70381eeddb0f76b6b633268fa439a49bcca7f887b93dc8657",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "fundednext",
