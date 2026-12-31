@@ -29,8 +29,9 @@ declaration (ADR-0107 sections 7-13):
 - ``payout.threshold_after_payout: set_threshold`` with ``set_threshold_to: start |
   start_plus_usd:<x> | zero_balance_offset:<x>`` sets the threshold to an explicit level instead
   of trailing it.
-- ``news_restriction.effect: block | contract_cap`` (REQUIRED, with a weighted
-  ``cap_contracts`` when the effect is ``contract_cap``).
+- ``news_restriction.effect: block | contract_cap`` (REQUIRED, with EXACTLY ONE of a weighted
+  ``cap_contracts`` or a balance-keyed ``cap_ladder`` of ``ScalingStep`` rungs when the effect is
+  ``contract_cap``; the ladder reads the closing balance for the whole next rule-day, ADR-0119).
 - ``activity_requirement``: at least N qualifying rule-days in EVERY rolling window of M days.
 - ``payout.min_new_profit_share_of_request``.
 - ``consistency``'s numerator (best day) and denominator (profit) windows declared separately.
@@ -858,6 +859,53 @@ class ScalingStep(_Frozen):
         return self
 
 
+def validate_cap_ladder(
+    steps: tuple[ScalingStep, ...],
+    comparison: Comparison,
+    *,
+    where: str,
+) -> None:
+    """Check a balance-keyed ``ScalingStep`` ladder (shared by scaling_plan and news caps).
+
+    Every step is keyed on ``min_balance_usd``; the FIRST step may omit its threshold and is then
+    the floor rung (a zero or negative balance still gets that rung). Thresholds ascend and the
+    boundary is the rule's ``comparison``: ``>=`` keeps an exact boundary in the upper rung, ``>``
+    keeps it in the lower one (the conservative reading of a firm's "below $X" column).
+    """
+    if not steps:
+        msg = f"{where} needs at least one step"
+        raise ValueError(msg)
+    if any(step.min_profit_usd is not None for step in steps):
+        msg = (
+            f"{where} is read against the BALANCE: every step declares min_balance_usd "
+            "(the first may omit it as the floor rung), never min_profit_usd"
+        )
+        raise ValueError(msg)
+    thresholds: list[Decimal] = []
+    floor: list[int] = []
+    for index, step in enumerate(steps):
+        if step.min_balance_usd is None:
+            floor.append(index)
+        else:
+            thresholds.append(step.min_balance_usd)
+    if thresholds != sorted(thresholds):
+        msg = f"{where} steps must be sorted by min_balance_usd, got {thresholds}"
+        raise ValueError(msg)
+    if floor and floor != [0]:
+        msg = (
+            f"{where}: a step with no threshold is the FLOOR rung: only the first step may omit "
+            f"it, found the gap at {floor}"
+        )
+        raise ValueError(msg)
+    if comparison not in (">", ">="):
+        msg = (
+            f"{where} comparison {comparison!r} cannot read a balance ladder that ascends: use "
+            "'>=' (a balance exactly on the threshold is in the upper rung) or '>' (it stays in "
+            "the lower one)"
+        )
+        raise ValueError(msg)
+
+
 class ScalingPlanRule(_Rule):
     """The contract limit for the next rule-day, from the rule-day's end-of-day basis.
 
@@ -910,13 +958,7 @@ class ScalingPlanRule(_Rule):
             )
             raise ValueError(msg)
         if any(balance):
-            if self.comparison not in (">", ">="):
-                msg = (
-                    f"scaling_plan comparison {self.comparison!r} cannot read a balance ladder "
-                    "that ascends: use '>=' (a balance exactly on the threshold is in the upper "
-                    "rung) or '>' (it stays in the lower one)"
-                )
-                raise ValueError(msg)
+            validate_cap_ladder(self.steps, self.comparison, where="scaling_plan")
             if self.basis != "balance":
                 msg = (
                     f"scaling_plan steps are keyed on min_balance_usd but basis is {self.basis!r}: "
@@ -1209,6 +1251,7 @@ class NewsRestrictionRule(_Rule):
     flatten: Literal["before_window", "none"]
     effect: Literal["block", "contract_cap"]
     cap_contracts: Decimal | None = Field(default=None, gt=0, decimal_places=6)
+    cap_ladder: tuple[ScalingStep, ...] | None = None
     comparison: Comparison
     action: Literal["block_entries", "flatten_and_block", "fail"]
 
@@ -1223,11 +1266,27 @@ class NewsRestrictionRule(_Rule):
                 "otherwise it restricts nothing"
             )
             raise ValueError(msg)
-        if (self.effect == "contract_cap") != (self.cap_contracts is not None):
+        has_cap = self.cap_contracts is not None
+        has_ladder = self.cap_ladder is not None
+        if self.effect == "contract_cap":
+            if has_cap == has_ladder:
+                msg = (
+                    f"news_restriction {self.rule_id}: effect contract_cap needs EXACTLY ONE of "
+                    "cap_contracts (a flat contract WEIGHT, like max_contracts.limit) or "
+                    "cap_ladder (a balance-keyed ladder of contract weights), never both and "
+                    "never neither"
+                )
+                raise ValueError(msg)
+            if self.cap_ladder is not None:
+                validate_cap_ladder(
+                    self.cap_ladder,
+                    self.comparison,
+                    where=f"news_restriction {self.rule_id} cap_ladder",
+                )
+        elif has_cap or has_ladder:
             msg = (
-                f"news_restriction {self.rule_id}: effect contract_cap needs cap_contracts (a "
-                "contract WEIGHT, like max_contracts.limit) and a cap_contracts is meaningless "
-                "without it"
+                f"news_restriction {self.rule_id}: effect block takes no cap_contracts or "
+                "cap_ladder: a cap is meaningful only with effect contract_cap"
             )
             raise ValueError(msg)
         return self

@@ -598,7 +598,9 @@ a file whose sha256 is `image_snapshot_sha256` (a mismatch is refused, and the r
 `N attribution(s), M image(s), 0 synthetic ... every quote and every hash verified`). It reports the
 ruleset's `ruleset_sha256`, its verification status
 (only the owner can confirm a ruleset, and a synthetic one can never be `verified`), one
-`rule_coverage` row per rule, the `evaluation_status` (`complete`, `conditional_on_modeled_rules`
+`rule_coverage` row per rule, the declared fields of every rule in `rules` (a
+`news_restriction.cap_ladder` or `scaling_plan.steps` ladder is also printed as a readable
+`ladder:` line), the `evaluation_status` (`complete`, `conditional_on_modeled_rules`
 or `blocked`) and the warnings those gaps imply. A ruleset marked `unverified` makes every result
 `unverified_ruleset: true`, and a data window that starts before the ruleset's `effective_from` is
 labelled a counterfactual application.

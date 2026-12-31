@@ -2920,6 +2920,22 @@ def _cmd_prop(args: argparse.Namespace) -> int:
             f"phase {phase['phase_id']} ({phase['kind']}, {phase['starting_balance_usd']}): "
             f"{', '.join(rules) or 'no rules'}"
         )
+    for entry in cast(list[dict[str, object]], document.get("rules", [])):
+        fields = cast(dict[str, object], entry["fields"])
+        ladder = fields.get("cap_ladder") or fields.get("steps")
+        if not isinstance(ladder, list) or not ladder:
+            continue
+        rungs = []
+        for step in ladder:
+            if not isinstance(step, dict):
+                continue
+            balance = step.get("min_balance_usd")
+            threshold = "floor" if balance is None else str(balance)
+            rungs.append(f"{threshold}->{step.get('max_contracts')}")
+        lines.append(
+            f"ladder:       {entry['phase_id']}.{entry['rule_id']} "
+            f"({entry['kind']}, comparison {fields.get('comparison')}): {', '.join(rungs)}"
+        )
     lines.extend(f"warning: {warning}" for warning in warnings)
     check = cast(dict[str, object] | None, document.get("evidence_check"))
     if check is not None:

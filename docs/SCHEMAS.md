@@ -1632,7 +1632,11 @@ threshold rule. A `scaling_plan` step is `{min_profit_usd | min_balance_usd, max
 first key says which quantity the ladder is read against (profit since the phase's start, or the
 absolute balance at the rule-day's close), the first step may omit it as the FLOOR rung, and a
 balance ladder requires `basis: balance`, `evaluated: eod` and a rung boundary in `comparison`
-(`>=` upper rung, `>` lower rung).
+(`>=` upper rung, `>` lower rung). A `news_restriction` with `effect: contract_cap` declares
+EXACTLY ONE of a flat `cap_contracts` weight or a `cap_ladder` of the same `ScalingStep` rungs
+(keyed on `min_balance_usd`, first rung may be the floor, boundary in `comparison`): the ladder is
+read at the rule-day's close for the whole next rule-day, and `crucible prop validate --json`
+reports every rule's fields (readable output prints a `ladder:` line; ADR-0119).
 
 `ruleset_sha256` is the canonical JSON hash of the content **excluding** `verification` (not a
 field in the file): confirming a ruleset never changes its identity, and the loader refuses two

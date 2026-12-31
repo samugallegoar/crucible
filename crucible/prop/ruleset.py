@@ -323,7 +323,9 @@ class PropRuleset(BaseModel):
     def ruleset_sha256(self) -> str:
         """The canonical hash of the content EXCLUDING verification (ADR-0107 section 1)."""
         payload = self.model_dump(mode="json", exclude={"verification"})
-        return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+        return hashlib.sha256(
+            canonical_json(_without_absent_optional_fields(payload)).encode("utf-8")
+        ).hexdigest()
 
     @property
     def verified(self) -> bool:
@@ -387,6 +389,25 @@ class VerificationRecord(BaseModel):
             msg = "verification needs confirmed_by and confirmation_note"
             raise ValueError(msg)
         return self
+
+
+def _without_absent_optional_fields(value: object) -> object:
+    """Drop an optional field that was not declared, so the absent form keeps its canonical hash.
+
+    ``news_restriction.cap_ladder`` is an additive optional field (ADR-0119): a ruleset that does
+    not declare it must keep the exact content hash it had before the field existed, so a
+    ``cap_ladder`` of ``None`` never enters the canonical content. Every other field is kept as
+    dumped (including its historical nulls).
+    """
+    if isinstance(value, dict):
+        return {
+            key: _without_absent_optional_fields(item)
+            for key, item in value.items()
+            if not (key == "cap_ladder" and item is None)
+        }
+    if isinstance(value, list):
+        return [_without_absent_optional_fields(item) for item in value]
+    return value
 
 
 def sidecar_path(path: str | Path) -> Path:

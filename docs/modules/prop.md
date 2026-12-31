@@ -31,16 +31,19 @@
     `ProfitTargetRule`, `StaticDrawdownRule`, `TrailingDrawdownRule` (with `TrailingLock`,
     including `on: [hwm, first_payout]` as a list of triggers and `hwm_basis`), `DailyLossRule`
     (amount, percentage, balance tiers, or a ratchet on peak profit), `MaxContractsRule`,
-    `ScalingPlanRule` (`steps`, where a step is keyed on `min_profit_usd` - profit since the
-    phase's start - or `min_balance_usd` - the absolute balance at the rule-day's close -, the FIRST
+   `ScalingPlanRule` (`steps`, where a step is keyed on `min_profit_usd` - profit since
+    the phase's start - or `min_balance_usd` - the absolute balance at the rule-day's close -, the FIRST
     step may omit its threshold and is then the FLOOR rung, and a balance ladder takes its boundary
     from `comparison`: `>=` keeps a balance exactly on a threshold in the upper rung, `>` keeps it in
     the lower one; plus `on_excess: clip|reject`), `FlatByRule` (a fixed clock or
     `minutes_before_session_end`), `MinTradingDaysRule` (with `unit` and a composable
     `DayCountsIf`), `ConsistencyRule` (with `window` and separate `numerator_window` /
     `denominator_window`), `PayoutRule` (the C7b payout vocabulary), `TimeLimitRule`, `FeeRule`
-    (evaluation, activation, monthly, reset), `DailyProfitCapRule`, `InactivityRule`,
-    `ActivityRequirementRule`, `NewsRestrictionRule` and `ComplianceRule`.
+    (evaluation, activation, monthly, reset), `DailyProfitCapRule`,     `InactivityRule`, `ActivityRequirementRule`, `NewsRestrictionRule` (whose
+    `effect: contract_cap` takes exactly one of a flat `cap_contracts` weight or a balance-keyed
+    `cap_ladder` of `ScalingStep` rungs, read at the rule-day's close for the whole next rule-day
+    exactly like a balance-keyed `scaling_plan`; the first rung may be the floor rung) and
+    `ComplianceRule`.
     - `ConsistencyRule.window` is the shared window; `numerator_window` (which day is the best:
       `all_time` or `since_last_payout`) and `denominator_window` (which profit it is shared with:
       `all_time`, `since_last_payout` or `current_cycle`, the profit of the payout cycle measured
@@ -348,7 +351,7 @@ threshold: the fill pays the bar's open (or close) spread and slippage plus
 | `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` | the per-day profit ceiling |
 | `inactivity` | `max_gap`, `unit`, `rolling_window`, `action: fail` | a maximum gap between trading days |
 | `activity_requirement` | `days`, `window`, `unit: calendar_days\|trading_days`, `qualifies_if`, `observed`, `action: fail\|close_account` | at least N qualifying days in every rolling window of M days |
-| `news_restriction` | `event_types`, `instruments`, `pre_minutes`, `post_minutes`, `scope: new_entries\|holding\|all_trading`, `flatten: before_window\|none`, `effect: block\|contract_cap` (**required**, no default), `cap_contracts` (a contract WEIGHT, like `max_contracts.limit`, required when the effect is `contract_cap`), `action` | a scheduled-event trading window: block the entry or clip the size inside it |
+| `news_restriction` | `event_types`, `instruments`, `pre_minutes`, `post_minutes`, `scope: new_entries\|holding\|all_trading`, `flatten: before_window\|none`, `effect: block\|contract_cap` (**required**, no default), `cap_contracts` (a flat contract WEIGHT, like `max_contracts.limit`) **or** `cap_ladder` (a balance-keyed `ScalingStep` ladder of weights, boundary from `comparison`, first rung may be the floor; **exactly one** when the effect is `contract_cap`, neither for `block`), `action` | a scheduled-event trading window: block the entry or clip the size inside it; a `cap_ladder` rung is chosen from the closing BALANCE for the whole next rule-day (the first rule-day reads the starting balance, a zero/negative balance takes the floor rung, and `>` keeps an exact boundary in the lower rung), exactly like a balance-keyed `scaling_plan` |
 | `compliance` | `restriction`, `applies_to_execution: [automated\|manual]`, `materiality`, `action: block\|none`, `effect: condition` with a REQUIRED `condition` text | practical eligibility, never the mechanical account: `action: block` gates it, `effect: condition` lists an obligation the sim cannot prove |
 
 Every rule kind requires `comparison` and `action` (its state transition) explicitly, and none of
@@ -742,8 +745,15 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   validate yet (a declaration this engine now requires is missing) as `pending_migration`, without
   a hash, so both keep working while the firm files catch up. `crucible prop validate <file>` is the
   command that refuses, and its message names the missing field.
-- With several contract limits (`max_contracts` and `scaling_plan`), the smallest limit applies and
-  a rejection in any of them wins over a clip.
+- With several contract limits (`max_contracts`, `scaling_plan` and a `news_restriction`
+  `cap_ladder`/`cap_contracts` inside its window), the smallest limit applies and a rejection in
+  any of them wins over a clip.
+- A `news_restriction.cap_ladder` rung is read at the rule-day's close from the BALANCE
+  (realized plus commissions, minus withdrawals/forfeits), never equity or the intraday balance:
+  it applies to the whole next rule-day and never rises inside one. Its boundary is the rule's
+  `comparison` and it shares the `ScalingStep` rung reader with a balance-keyed `scaling_plan`;
+  the absent optional field is kept out of the canonical content hash (ADR-0119), so every
+  ruleset that does not declare it keeps its previous `ruleset_sha256`.
 - A `scaling_plan` ladder keyed on `min_profit_usd` keeps the reading it has always had: the rung
   applies at `>=` its threshold and its `comparison` is a vestigial required declaration (every
   shipped profit ladder declares `<=` and the engine has never read it). Only a BALANCE ladder

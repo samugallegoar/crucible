@@ -313,8 +313,10 @@ evaluation).
   evidence counts, every conflict and its sensitivity scenarios, the verification status (only the
   owner can confirm a ruleset with `prop confirm`, and a synthetic one can never be `verified`),
   one `rule_coverage` row per rule, the `evaluation_status` (`complete`,
-  `conditional_on_modeled_rules` or `blocked`) and the `warnings`. `--json` prints the same
-  document; a v1 file is refused with a migration message.
+  `conditional_on_modeled_rules` or `blocked`) and the `warnings`. It also reports every rule's
+  declared fields in `rules` (including a `news_restriction.cap_ladder` or `scaling_plan.steps`
+  ladder) and the readable report prints a `ladder:` line for each ladder (ADR-0119). `--json`
+  prints the same document; a v1 file is refused with a migration message.
 - **`crucible prop list [--firm F] [--root R] [--json]`** lists every ruleset under
   `rulesets/prop`: id, version, content hash, evidence counts, conflicts, unmodeled rules by
   materiality and verification status. A v1 file is `pending_migration`, never a crash.

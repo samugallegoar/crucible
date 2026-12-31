@@ -8,6 +8,24 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: a balance-dependent news contract cap (ADR-0119)
+- **`news_restriction.cap_ladder`**: an optional `ScalingStep` ladder for `effect: contract_cap`,
+  sharing the `min_balance_usd` rung reader and boundary semantics of a balance-keyed
+  `scaling_plan`. With `contract_cap`, EXACTLY ONE of `cap_contracts` or `cap_ladder` is declared;
+  `block` declares neither. The rung is read from the balance at the rule-day's close for the
+  whole next rule-day (the first day reads the starting balance, a negative balance keeps the floor
+  rung, a balance rising inside a day cannot raise the cap until the next rule-day). An absent
+  `cap_ladder` is kept out of the canonical content, so every existing `ruleset_sha256` is
+  unchanged; a declared ladder enters the hash. The confirm review, `prop validate` (JSON and
+  readable `ladder:` line) and the JSON Schema show the ladder, and mutating any rung changes the
+  review text.
+- **Tests:** `tests/unit/test_prop_news_cap_ladder.py` (schema refusals, content-hash invariance
+  against the INDEX lock, every rung and both sides of each boundary, the exact boundary, first
+  day, negative balance, intraday rise, review rendering and mutation) and
+  `tests/integration/test_prop_news_cap_ladder_overlay.py` (micros sharing the 0.1 weight, the
+  cap rising only at the next rule-day, snapshot/restore and ADR-0116 fast/reference parity).
+- **Docs:** ADR-0119 (new), `docs/modules/prop.md`, `docs/SCHEMAS.md`.
+
 ### Changed: 47 prop-firm rulesets are verified (one-off delegation, ADR-0107 section 2)
 - On 2026-12-30 the owner delegated the review and the `crucible prop confirm` step, once, to a
   Claude Sonnet 5.6 agent. It confirmed all 44 `lucid` rulesets and the 3
