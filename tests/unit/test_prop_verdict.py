@@ -335,7 +335,8 @@ def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
     """With every other guard passing, ``ruleset_unverified`` decides it for each shipped file.
 
     The verified files are exactly the one-off delegated confirmation of ADR-0107 section 2
-    (all of Lucid and the FundedNext Flex plans); every other one must never be ``some_evidence``.
+    (all of Lucid and the FundedNext Flex plans); every other one (including the 26 new Topstep
+    v2 files of ADR-0119) must never be ``some_evidence``.
     """
     rulesets = sorted(
         path
@@ -354,4 +355,4 @@ def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
         verdict = prop_verdict(_inputs(ruleset_unverified=not loaded.verified), _reference())
         assert ("ruleset_unverified" in verdict.blockers) is not confirmed, path
         assert (verdict.level == SOME_EVIDENCE) is confirmed, path
-    assert (verified, len(rulesets) - verified) == (47, 154)
+    assert (verified, len(rulesets) - verified) == (47, 180)

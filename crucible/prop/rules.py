@@ -34,6 +34,7 @@ from crucible.execution.interfaces import AccountMarks, BreachPrice
 if TYPE_CHECKING:
     from crucible.prop.ruleset import (
         ActivityRequirementRule,
+        Comparison,
         ComplianceRule,
         ConsistencyRule,
         DailyLossRule,
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
         PayoutRule,
         ProfitTargetRule,
         ScalingPlanRule,
+        ScalingStep,
         StaticDrawdownRule,
         TimeLimitRule,
         TrailingDrawdownRule,
@@ -503,6 +505,34 @@ class MaxContracts(Evaluator):
         return self.rule.action
 
 
+class BalanceLadder:
+    """The shared balance-keyed ladder reader (``ScalingStep.min_balance_usd`` tiers).
+
+    Used by ``scaling_plan`` (its balance-keyed form) and ``news_restriction.cap_ladder``. A rung
+    is read from the closing BALANCE; the first rung may omit its threshold (the floor, so a zero
+    or negative balance still has a size), and the rule's ``comparison`` decides an exact boundary
+    (``>=`` keeps it in the upper rung, ``>`` keeps it in the lower one).
+    """
+
+    def __init__(self, steps: tuple[ScalingStep, ...], comparison: Comparison) -> None:
+        self.steps = steps
+        self.inclusive = comparison == ">="
+
+    def rung(self, value_micro: int) -> Decimal:
+        chosen = Decimal(0)
+        for step in self.steps:
+            threshold = step.min_balance_usd
+            if threshold is None:
+                # the floor rung: the tier for everything below the next threshold, which is how
+                # a zero or negative balance still has a size (it is overridden by every rung hit)
+                chosen = step.max_contracts
+                continue
+            level = micro(threshold, "min_balance_usd")
+            if (value_micro >= level) if self.inclusive else (value_micro > level):
+                chosen = step.max_contracts
+        return chosen
+
+
 class ScalingPlan(Evaluator):
     """The weighted contract limit for the next rule-day, from the rule-day's end-of-day basis.
 
@@ -522,27 +552,25 @@ class ScalingPlan(Evaluator):
         # profit ladder keeps the engine's ``>=`` reading it has always had, because 112 shipped
         # files declare ``<=`` there (a vestigial declaration, see the module's known gaps)
         self.inclusive = not self.balance_ladder or rule.comparison == ">="
+        self._balance_ladder = (
+            BalanceLadder(rule.steps, rule.comparison) if self.balance_ladder else None
+        )
         # the first rule-day: a balance ladder reads the phase's starting balance (an XFA starts at
         # $0, so the floor rung applies), a profit ladder starts from zero profit
         self.limit = self._rung(start_micro if self.balance_ladder else 0)
         self.next_limit = self.limit
 
     def _rung(self, value_micro: int) -> Decimal:
+        if self._balance_ladder is not None:
+            return self._balance_ladder.rung(value_micro)
         chosen = Decimal(0)
         for step in self.rule.steps:
-            if self.balance_ladder:
-                threshold = step.min_balance_usd
-                where = "scaling_plan.min_balance_usd"
-            else:
-                threshold = step.min_profit_usd
-                where = "scaling_plan.min_profit_usd"
+            threshold = step.min_profit_usd
             if threshold is None:
-                # the floor rung: the tier for everything below the next threshold, which is how
-                # a zero or negative balance still has a size (it is overridden by every rung hit)
                 chosen = step.max_contracts
                 continue
-            level = micro(threshold, where)
-            if (value_micro >= level) if self.inclusive else (value_micro > level):
+            level = micro(threshold, "scaling_plan.min_profit_usd")
+            if value_micro >= level:
                 chosen = step.max_contracts
         return chosen
 
@@ -946,8 +974,10 @@ class News(Evaluator):
     """A news restriction: the overlay owns the event calendar and the coverage record.
 
     With ``effect: contract_cap`` an active window also clips the admitted size to
-    ``cap_contracts`` (a contract WEIGHT); the overlay sets ``cap_active`` per bar, because only
-    it knows the calendar windows.
+    ``cap_contracts`` (a flat contract WEIGHT) or to the active rung of ``cap_ladder`` (a balance
+    ladder read at the rule-day's close for the whole next rule-day, exactly like a balance-keyed
+    ``scaling_plan``); the overlay sets ``cap_active`` per bar, because only it knows the calendar
+    windows.
     """
 
     rule: NewsRestrictionRule
@@ -955,10 +985,29 @@ class News(Evaluator):
     def __init__(self, rule: NewsRestrictionRule, start_micro: int, weight: Decimal) -> None:
         super().__init__(rule, start_micro, weight)
         self.cap_active: bool = False
+        self._ladder = (
+            None if rule.cap_ladder is None else BalanceLadder(rule.cap_ladder, rule.comparison)
+        )
+        if self._ladder is not None:
+            # the first rule-day reads the phase's starting balance (an XFA starts at $0, so the
+            # floor rung applies), never the default flat cap
+            self.limit = self._ladder.rung(start_micro)
+            self.next_limit = self.limit
+
+    def close_of_day(self, marks: AccountMarks) -> None:
+        if self._ladder is None:
+            return
+        self.next_limit = self._ladder.rung(basis_at(marks, marks.close_ticks, "balance"))
+
+    def new_day(self, day: int, marks: AccountMarks) -> None:
+        if self._ladder is not None:
+            self.limit = self.next_limit
 
     def contract_limit(self) -> Decimal | None:
         if self.rule.effective_effect != "contract_cap" or not self.cap_active:
             return None
+        if self._ladder is not None:
+            return self.limit
         assert self.rule.cap_contracts is not None
         return self.rule.cap_contracts
 

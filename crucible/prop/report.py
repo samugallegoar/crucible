@@ -157,27 +157,39 @@ def _labels_section(summary: Mapping[str, object], primary: Mapping[str, object]
     ruleset = _mapping(summary["ruleset"], "ruleset")
     eligibility = _mapping(primary["practical_eligibility"], "scenarios[0].practical_eligibility")
     unmodeled = _sequence(primary.get("unmodeled_rules"), "scenarios[0].unmodeled_rules")
+    superseded = summary.get("superseded")
     lines = [
         "## Labels",
         "",
         f"- Ruleset `{ruleset['ruleset_id']}` v{ruleset['version']}: "
         f"**{ruleset['verification_status']}**.",
-        f"- Practical eligibility: **{eligibility['status']}**"
-        + (
-            f" ({', '.join(_strings(eligibility['conditions'], 'eligibility.conditions'))})"
-            if eligibility.get("conditions")
-            else ""
-        )
-        + ".",
-        f"- Cost bound: **{summary.get('cost_bound') or 'none'}**.",
-        f"- Estimate status: **{primary.get('estimate_status')}**"
-        + (
-            " (" + "; ".join(_strings(primary["estimate_reasons"], "estimate_reasons")) + ")"
-            if primary.get("estimate_reasons")
-            else ""
-        )
-        + ".",
     ]
+    if isinstance(superseded, dict):
+        newer = superseded.get("superseded_by_version")
+        file = superseded.get("superseded_by_file")
+        lines.append(
+            f"- Superseded: v{superseded.get('version')} is superseded by `{file}` (v{newer}); "
+            "the evaluation still ran because an account may have been bought under these rules."
+        )
+    lines.extend(
+        [
+            f"- Practical eligibility: **{eligibility['status']}**"
+            + (
+                f" ({', '.join(_strings(eligibility['conditions'], 'eligibility.conditions'))})"
+                if eligibility.get("conditions")
+                else ""
+            )
+            + ".",
+            f"- Cost bound: **{summary.get('cost_bound') or 'none'}**.",
+            f"- Estimate status: **{primary.get('estimate_status')}**"
+            + (
+                " (" + "; ".join(_strings(primary["estimate_reasons"], "estimate_reasons")) + ")"
+                if primary.get("estimate_reasons")
+                else ""
+            )
+            + ".",
+        ]
+    )
     if unmodeled:
         lines.append("- Unmodelled firm rules:")
         for entry in unmodeled:

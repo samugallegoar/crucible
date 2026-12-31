@@ -99,7 +99,8 @@ Resource `crucible://guide` and prompt `backtest_a_strategy`: the agent guide
 on a ruleset path (identity, content hash, evidence counts, conflicts and scenarios, verification,
 one coverage row per rule, evaluation status and warnings; it changes no file),
 `crucible_prop_list` runs `crucible prop list --json` (id, version, hash, evidence counts,
-conflicts, unmodeled rules by materiality and verification status) and `crucible_prop_schema` runs
+conflicts, unmodeled rules by materiality and verification status, and derived
+`superseded`/`superseded_by`; ADR-0119) and `crucible_prop_schema` runs
 `crucible schema --kind prop-ruleset|prop-attempt`. `crucible prop confirm` is deliberately absent:
 verification is the owner's interactive TTY step (ADR-0107 section 2). There is no tool that runs
 an attempt: that is `simulate_attempt` in the library, and the futures-run config that names a

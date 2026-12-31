@@ -137,6 +137,22 @@ def ruleset_document(ruleset: PropRuleset) -> dict[str, object]:
             }
             for phase in ruleset.phases
         ],
+        "rules": [
+            {
+                "phase_id": phase.phase_id,
+                "group": group,
+                "rule_id": rule.rule_id,
+                "kind": rule.kind,
+                "fields": rule.model_dump(mode="json"),
+            }
+            for phase in ruleset.phases
+            for group, items in (
+                ("rule", phase.rules),
+                ("pass_condition", phase.pass_conditions),
+                ("fee", phase.fees),
+            )
+            for rule in items
+        ],
         "rule_coverage": [
             {
                 "rule": row.rule,

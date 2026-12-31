@@ -2312,6 +2312,13 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     stress_block = summary.get("stress")
     if isinstance(stress_block, dict):
         lines.extend(_prop_stress_lines(stress_block))
+    superseded_block = summary.get("superseded")
+    if isinstance(superseded_block, dict):
+        lines.append(
+            f"superseded: YES - v{superseded_block['version']} is superseded by "
+            f"{superseded_block['superseded_by_file']} "
+            f"(v{superseded_block['superseded_by_version']}); the evaluation still ran"
+        )
     cuts_block = summary.get("cuts")
     if isinstance(cuts_block, dict):
         lines.extend(_prop_cuts_lines(cuts_block))
@@ -2844,6 +2851,7 @@ def _cmd_prop(args: argparse.Namespace) -> int:
                         "batch_digest": result.batch_digest,
                         "written": [],
                         "skipped": [str(path) for path in result.skipped],
+                        "left_out": [str(path) for path in result.left_out],
                         "review": buffer.getvalue(),
                     }
                 )
@@ -2864,6 +2872,7 @@ def _cmd_prop(args: argparse.Namespace) -> int:
                     "batch_digest": result.batch_digest,
                     "written": [str(path) for path in result.written],
                     "skipped": [str(path) for path in result.skipped],
+                    "left_out": [str(path) for path in result.left_out],
                 }
             )
         else:
@@ -2885,11 +2894,14 @@ def _cmd_prop(args: argparse.Namespace) -> int:
         for row in cast(list[dict[str, object]], document["rulesets"]):
             counts = cast(dict[str, int], row["evidence_counts"])
             evidence = ", ".join(f"{key}={value}" for key, value in counts.items()) or "none"
+            superseded = (
+                f" superseded by v{row['superseded_by']}" if row.get("superseded_by") else ""
+            )
             sys.stdout.write(
                 f"{row['ruleset_id']} v{row['version']} [{row['verification_status']}] "
                 f"{row['evaluation_status']} sha {str(row['ruleset_sha256'])[:12]} "
                 f"evidence {evidence} conflicts {row['conflicts']} "
-                f"not_modeled {row['not_modeled_by_materiality']}" + chr(10)
+                f"not_modeled {row['not_modeled_by_materiality']}{superseded}" + chr(10)
             )
         return 0
     from crucible.prop.validate import validate_ruleset_document
@@ -2919,6 +2931,22 @@ def _cmd_prop(args: argparse.Namespace) -> int:
         lines.append(
             f"phase {phase['phase_id']} ({phase['kind']}, {phase['starting_balance_usd']}): "
             f"{', '.join(rules) or 'no rules'}"
+        )
+    for entry in cast(list[dict[str, object]], document.get("rules", [])):
+        fields = cast(dict[str, object], entry["fields"])
+        ladder = fields.get("cap_ladder") or fields.get("steps")
+        if not isinstance(ladder, list) or not ladder:
+            continue
+        rungs = []
+        for step in ladder:
+            if not isinstance(step, dict):
+                continue
+            balance = step.get("min_balance_usd")
+            threshold = "floor" if balance is None else str(balance)
+            rungs.append(f"{threshold}->{step.get('max_contracts')}")
+        lines.append(
+            f"ladder:       {entry['phase_id']}.{entry['rule_id']} "
+            f"({entry['kind']}, comparison {fields.get('comparison')}): {', '.join(rungs)}"
         )
     lines.extend(f"warning: {warning}" for warning in warnings)
     check = cast(dict[str, object] | None, document.get("evidence_check"))

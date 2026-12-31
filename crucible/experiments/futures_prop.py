@@ -155,6 +155,7 @@ from crucible.prop.cuts import (
     tally_cuts,
     trend_labels,
 )
+from crucible.prop.list import superseded_by_path
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.null_reference import (
     SCHEMA_VERSION as NULL_REFERENCE_SCHEMA_VERSION,
@@ -3280,6 +3281,20 @@ def run_prop_evaluation(
     ruleset_file = Path(ruleset_path)
     ruleset_bytes = ruleset_file.read_bytes()
     ruleset = load_ruleset(ruleset_file)
+    superseded = superseded_by_path(ruleset_file, ruleset.ruleset_id, ruleset.version)
+    superseded_block: dict[str, object] | None = None
+    if superseded is not None:
+        superseded_block = {
+            "ruleset_id": ruleset.ruleset_id,
+            "version": ruleset.version,
+            "superseded_by_version": superseded.superseded_by_version,
+            "superseded_by_file": superseded.superseded_by.name,
+            "note": (
+                "this ruleset file is superseded by a newer version; the evaluation still ran "
+                "because an account may have been bought under these rules, but the newer version "
+                "is the current one"
+            ),
+        }
     roots = {instrument.root for instrument in ruleset.instruments}
     if config.root not in roots:
         msg = (
@@ -3677,6 +3692,10 @@ def run_prop_evaluation(
         # the cuts block is added to the PAYLOAD, not to the summary model: a run without
         # ``--cuts`` must keep exactly the bytes it wrote before this option existed (ADR-0113)
         payload["cuts"] = cuts_block.model_dump(mode="json")
+    if superseded_block is not None:
+        # added ONLY when the file is superseded (ADR-0119): a current-version artifact keeps
+        # exactly the bytes it wrote before this notice existed
+        payload["superseded"] = superseded_block
     (evaluation_dir / "summary.json").write_text(
         json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -3776,6 +3795,9 @@ def run_prop_evaluation(
             "dimensions": [dimension.dimension for dimension in cuts_block.dimensions],
             "source_note": cuts_block.source_note,
         }
+    if superseded_block is not None:
+        # only when superseded (ADR-0119), so a current-version artifact keeps its exact bytes
+        manifest["superseded"] = superseded_block
     write_manifest(evaluation_dir, manifest)
     artifact_id = seal_artifact(evaluation_dir, prior=prior)
     return PropEvaluationResult(

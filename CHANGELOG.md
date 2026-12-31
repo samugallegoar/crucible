@@ -8,6 +8,71 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: the 26 Topstep rulesets gain v2 files (ADR-0119)
+- **24 Trading Combine v2 files** (`rulesets/prop/topstep/*.v2.yaml`): the funded phase's Tier 1
+  news micro cap becomes the balance-keyed `cap_ladder` from the Express Funded Accounts table
+  (1 micro = 0.1 weight; comparison `>` so an exact boundary and a negative balance take the
+  lower/floor rung; read at the rule-day close for the next rule-day), while the evaluation phase
+  keeps the 3/6/9 micro flat caps. The flat-by quote and description now say **before** 3:10 PM CT
+  (a position open at 15:10:00 is not compliant; the engine's forced flat already liquidates at
+  the bar open, 15:09:00 on a one-minute bar ending at 15:10:00). The Scaling Plan wording and the
+  payout-cap promotion sentence are re-quoted; the promotion values are unchanged.
+- **2 Topstep Labs v2 files**: re-sourced from the Labs help article (today's Labs page no longer
+  lists the drop), with every value replaced from the help article or the firm's Daily Loss Limit
+  article: the EOD one-time fee changes to $119 (Static stays $149) and the DLL soft-lock wording
+  comes from the Daily Loss Limit article. Tier 1 caps use the lower candidate (2 micros from the
+  `$50K Static` Combine row) as declared assumptions (evaluation flat 0.2; funded ladder floor
+  0.1, 2 micros above $2,000). The page's contradiction on intraday-vs-after-4:00-PM-CT payout
+  requests is a material `not_modeled` entry `labs_daily_payout_intraday_request` (the engine
+  evaluates payouts only at the rule-day close, 17:00 CT, so intraday requests are not simulated
+  and their effect on results is unknown); the new net-positive-day gate is
+  `min_profitable_days: 1`; `labs_drop_availability` records in `not_modeled` that whether the
+  drop is still sold is unknown. Both files stay unverified.
+- **Docs/tests/examples:** `rulesets/prop/topstep/RESEARCH.md` section 16 (new snapshots, value
+  table, assumptions/conflicts/not_modeled and removed-page-only values), docs/COMPATIBILITY,
+  ADR-0119, `tests/unit/test_prop_topstep_v2.py`, the INDEX count (`227` ruleset entries; the
+  verified set is still exactly 47), and the current-rule example commands now use the v2 file
+  (bench tests that reproduce old numbers stay on v1).
+- **No golden fixture changed.** The only engine schema addition in this PR is the optional
+  `news_restriction.cap_ladder` (omitted when absent), which changes no historical content hash or
+  artifact bytes.
+
+### Added: superseded ruleset versions are derived, listed and kept out of confirmation (ADR-0119)
+- **`crucible prop list`** (text and JSON) derives `superseded`/`superseded_by` per
+  `(firm, ruleset_id)` from the versions in the files (never written in the YAML); text appends
+  `superseded by vN`. `crucible prop confirm --firm` selects only the latest version of each id
+  and prints the superseded files it left out (`Left out (superseded): ... path -> latest (vN)`);
+  `--json` reports `left_out`. Naming a superseded FILE explicitly (single or batch) is refused
+  with an actionable message naming the latest file and the `--firm` alternative.
+- **An evaluation on a superseded file** still runs; its `summary.json` and `manifest.json` gain a
+  `superseded` block only in that case (newer version/file named), the CLI prints a `superseded:`
+  line and `prop_report.md` labels it. No `schema_version` bump, no current-version artifact byte
+  changes, no golden change, and results already computed on v1 stay loadable.
+- **Tests:** `tests/integration/test_prop_confirm_batch.py` (derived list fields, latest-only
+  selection and left-out print, explicit superseded refusal, latest accepted) and
+  `tests/integration/test_futures_prop.py` (a superseded evaluation still runs and says so, a
+  current version has no block).
+- **Docs:** ADR-0119 (extended), `docs/modules/prop.md`, `docs/modules/cli.md`,
+  `docs/modules/mcp_server.md`, `docs/COMPATIBILITY.md`.
+
+### Added: a balance-dependent news contract cap (ADR-0119)
+- **`news_restriction.cap_ladder`**: an optional `ScalingStep` ladder for `effect: contract_cap`,
+  sharing the `min_balance_usd` rung reader and boundary semantics of a balance-keyed
+  `scaling_plan`. With `contract_cap`, EXACTLY ONE of `cap_contracts` or `cap_ladder` is declared;
+  `block` declares neither. The rung is read from the balance at the rule-day's close for the
+  whole next rule-day (the first day reads the starting balance, a negative balance keeps the floor
+  rung, a balance rising inside a day cannot raise the cap until the next rule-day). An absent
+  `cap_ladder` is kept out of the canonical content, so every existing `ruleset_sha256` is
+  unchanged; a declared ladder enters the hash. The confirm review, `prop validate` (JSON and
+  readable `ladder:` line) and the JSON Schema show the ladder, and mutating any rung changes the
+  review text.
+- **Tests:** `tests/unit/test_prop_news_cap_ladder.py` (schema refusals, content-hash invariance
+  against the INDEX lock, every rung and both sides of each boundary, the exact boundary, first
+  day, negative balance, intraday rise, review rendering and mutation) and
+  `tests/integration/test_prop_news_cap_ladder_overlay.py` (micros sharing the 0.1 weight, the
+  cap rising only at the next rule-day, snapshot/restore and ADR-0116 fast/reference parity).
+- **Docs:** ADR-0119 (new), `docs/modules/prop.md`, `docs/SCHEMAS.md`.
+
 ### Changed: 47 prop-firm rulesets are verified (one-off delegation, ADR-0107 section 2)
 - On 2026-12-30 the owner delegated the review and the `crucible prop confirm` step, once, to a
   Claude Sonnet 5.6 agent. It confirmed all 44 `lucid` rulesets and the 3

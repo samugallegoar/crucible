@@ -548,16 +548,17 @@ def test_an_assumption_for_other_without_a_charge_name_is_refused(tmp_path: Path
 
 
 def test_every_ruleset_still_validates_and_has_its_recorded_verification_status() -> None:
-    """INDEX.json's 201 ruleset entries keep their hash and their recorded verification status.
+    """INDEX.json's 227 ruleset entries keep their hash and their recorded verification status.
 
     The lock is the repository's record of what has and has not been confirmed (ADR-0107
-    section 1): every file must still load to the SAME content hash and the SAME verification
-    value the index states. Exactly the 47 files of the one-off delegated confirmation of
-    2026-12-30 (ADR-0107 section 2: all of Lucid and the FundedNext Flex plans) are verified,
-    each by the agent it names; anything else verified, or one of them lost, fails here. The one
-    non-ruleset entry is the
-    versioned upper-bound cost file (kind ``cost_assumption``), which carries a name and a sha256
-    and has no firm, version or verification to keep (ADR-0107, 2026-11-23 owner decision).
+    section 1): every file (the 201 earlier rulesets plus the 26 Topstep v2 files of ADR-0119)
+    must still load to the SAME content hash and the SAME verification value the index states.
+    Exactly the same 47 files of the one-off delegated confirmation of 2026-12-30 (ADR-0107
+    section 2: all of Lucid and the FundedNext Flex plans) are verified, each by the agent it
+    names; every other file, including all 26 new Topstep v2 files, stays unverified. The one
+    non-ruleset entry is the versioned upper-bound cost file (kind ``cost_assumption``), which
+    carries a name and a sha256 and has no firm, version or verification to keep (ADR-0107,
+    2026-11-23 owner decision).
     """
     from crucible.prop.index import COST_ASSUMPTION_ENTRY_KIND
     from crucible.prop.ruleset import load_ruleset
@@ -570,8 +571,12 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     assumptions = [
         entry for entry in entries["entries"] if entry.get("kind") == COST_ASSUMPTION_ENTRY_KIND
     ]
-    assert len(rulesets) == 201
+    assert len(rulesets) == 227
     assert len(assumptions) == len(entries["entries"]) - len(rulesets)
+    assert (
+        sum(1 for entry in rulesets if entry["firm"] == "topstep" and entry.get("version") == 2)
+        == 26
+    )
     confirmed = 0
     for entry in rulesets:
         delegated = entry["firm"] == "lucid" or str(entry["ruleset_id"]).startswith(
