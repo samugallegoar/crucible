@@ -8,6 +8,32 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: the 20 MyFundedFutures rulesets gain v2 files (follows ADR-0119)
+- **20 MFFU v2 files** (`rulesets/prop/mffu/*.v2.yaml`, all unverified; v1 untouched): NKD is
+  removed from the instruments, the per-side commissions and the instrument-list quote (the live
+  list has no Nikkei row; the 8 equity-index prices are unchanged). Rapid 50k: the evaluation
+  contract cap is 4 mini / 40 micro (the 8 December 2026 note for new purchases), and the funded
+  contract cap becomes 4 mini / 40 micro from the plans page's Sim-Funded row (the article's 5
+  minis / 50 micros is the sensitivity scenario `rapid_funded_contract_limit#0`; the old 2-vs-5
+  conflict is obsolete). The four Rapid files quote the evaluation table with its unmodelled
+  `w/ DLL` column (variant described in RESEARCH.md, no ruleset added). Pro: the obsolete
+  `pro_buffer_withdrawal_while_in_buffer` entry is removed and the payout rule cites "Withdrawal
+  While in Buffer: No. Buffer must be cleared to be eligible for a payout"; the funded `3 mini /
+  3 micro` cap is modelled literally per instrument (`per_instrument` 3/6/9, the restrictive
+  reading) under `pro_funded_micro_limit_literal_per_instrument`. Studio is renamed Signature
+  5k/10k/20k (ruleset_ids kept), re-sourced to the Signature guide, with the rename sentence
+  quoted and the base split 80/20 (the 90/10 and 95/5 add-ons are recorded in RESEARCH.md); the
+  plans page's `Minimum trading days 1` vs the guide's `None` and its Christmas promo removing
+  the daily profit cap until Jan 7 (ET) are declared in `not_modeled`. Every other value agrees
+  with today's pages.
+- **Docs/tests:** `rulesets/prop/mffu/RESEARCH.md` section 13 (20261231 snapshots, the v1 -> v2
+  value table, conflicts/assumptions/not_modeled, unmodelled products, the plans-page price
+  discrepancy), `tests/unit/test_prop_mffu_v2.py` (typed values plus hand-computed Rapid 50k
+  limit/conflict scenarios, Pro per-instrument cap and Pro buffer-cleared payout runs), the INDEX
+  count (`253` ruleset entries; the verified set is still exactly 47), `docs/COMPATIBILITY.md`.
+- **No engine change and no golden fixture changed.** All 201 v1 hashes and all 47 verified
+  rulesets are unchanged; the 20 new v2 entries join `INDEX.json` unverified.
+
 ### Changed: the 6 FTMO Futures rulesets gain v2 files (follows ADR-0119)
 - **6 FTMO v2 files** (`rulesets/prop/ftmo/ftmo-futures-{growth,pro}-{50k,100k,150k}.v2.yaml`):
   the Sim-Funded payout gate becomes the per-payout-cycle Consistency Rule

@@ -1,6 +1,12 @@
 # MyFundedFutures - prop-firm research notes (C7b, `firm_slug: mffu`, schema v2, vocabulary round 2)
 
-20 rulesets, all `verification.status: unverified`: only the owner confirms a ruleset (`crucible prop confirm`, an interactive TTY step). Every value below is quoted from an official public page saved byte-for-byte under `D:\proyectos\crucible-notes\internal\prop_snapshots\mffu\`; a value the page does not state is either a named `assumption` or a `not_modeled` entry, never a guess.
+40 ruleset files: 20 v2 files (`*.v2.yaml`, re-sourced 2026-12-31, **follows ADR-0119**; section 13)
+and the immutable 20 v1 files they supersede. All are at **schema version 2** and all
+`verification.status: unverified`: only the owner confirms a ruleset (`crucible prop confirm`, an
+interactive TTY step). Every value below is quoted from an official public page saved byte-for-byte
+under `D:\proyectos\crucible-notes\internal\prop_snapshots\mffu\`; a value the page does not state is
+either a named `assumption` or a `not_modeled` entry, never a guess. Sections 0-12 are the v1
+record; section 13 is the v2 pass.
 
 ## 0. What changed, and in which pass
 
@@ -1573,4 +1579,229 @@ list prices $125 / $233 / $467 with a 50% launch offer ($62.50 / $116.50 / $233.
 days **1** (the old guide said None), and the same static MLL, target, contract cap, split, minimum
 payout and daily profit cap. That is 3 new product files with a `promotion` for the launch offer, a
 `min_trading_days` rule the Studio files do not carry, and a product rename - a new version (v2),
-never an edit of the 3 unverified Studio files.
+never an edit of the 3 unverified Studio files. See section 13.7 for what the 2026-12-31 pass did
+with this and why F.10's "do NOT confirm" reason is superseded.
+
+## 13. v2 rulesets (2026-12-31, follows ADR-0119)
+
+The 20 v1 files are immutable and untouched; every v2 file is a new `<ruleset_id>.v2.yaml` with
+`version: 2`, `as_of`/`effective_from: 2026-12-31`, today's quotes, snapshot hashes and
+`retrieved_at`. The ruleset_ids are unchanged (the Studio ids stay `mffu-studio001-10k`,
+`mffu-studio002-20k`, `mffu-studio003-5k` because the version chain depends on them). All remain
+`unverified`; no sidecar exists and no `crucible prop confirm` was run.
+
+### 13.1 Snapshots saved for this pass
+
+Saved byte-for-byte under the same private folder as new dated files (never overwriting an earlier
+one), fetched 2026-12-31 UTC with a generic client name only, no login, form, checkout or contact,
+after reading each host's `robots.txt` (the help host crawl-delay 1 s; 3 s between requests). The
+old Studio guide URL answered **HTTP 404** (recorded in the manifest, not saved as a snapshot; the
+404 is not cited by any file). The 34 snapshot files every v2 attribution cites:
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261231_art_activation.html` | https://help.myfundedfutures.com/en/articles/12398151-does-myfundedfutures-charge-activation-fees | `9e0fce1a4287f6591778cc679bdcb3189004b5481c9dfcffde2675ec85a76b15` | 2026-12-31T05:02:57Z |
+| `20261231_art_builder100k.html` | https://help.myfundedfutures.com/en/articles/17005296-builder-plan-100k-comprehensive-guide | `f4d77b14138272adeb36e31f3d4a00757cde4d8d37f3c5c7fee00421ac39319d` | 2026-12-31T05:03:01Z |
+| `20261231_art_builder150k.html` | https://help.myfundedfutures.com/en/articles/17035331-builder-plan-150k-comprehensive-guide | `96edaffc7f2ec63833838df644f581ec7b1b8f499c8f5387ffa35af066a42eb1` | 2026-12-31T05:03:04Z |
+| `20261231_art_builder25k.html` | https://help.myfundedfutures.com/en/articles/17036130-builder-plan-25k-a-comprehensive-look | `b132a2114d9c5deca4f1a132865ee16f600b3c2c5065c4129b9464b5a93176d5` | 2026-12-31T05:03:07Z |
+| `20261231_art_builder50k.html` | https://help.myfundedfutures.com/en/articles/14290805-builder-plan-50k-a-comprehensive-guide | `1a35992c57639e84c386b703760162d7cc0da777391b0779cf3a8dfb1d36b299` | 2026-12-31T05:03:11Z |
+| `20261231_copy_trading.html` | https://help.myfundedfutures.com/en/articles/10771500-copy-trading-at-myfundedfutures | `59acb53cec77ebdd10165cee70dc233f5d14a2801c34ff499f0463cf1775a4a4` | 2026-12-31T05:03:15Z |
+| `20261231_art_consistency.html` | https://help.myfundedfutures.com/en/articles/11994562-consistency-rule-at-my-fundedfutures | `f77eac692a713a9c592d38d3c68102aa68427038be59f4011e2012f6be74662e` | 2026-12-31T05:03:19Z |
+| `20261231_art_hedging.html` | https://help.myfundedfutures.com/en/articles/12011241-hedging-what-you-should-know | `308c02c8ada0b208221eac9c51700669733998abde68b5535bdac915e828ccd1` | 2026-12-31T05:03:22Z |
+| `20261231_art_cross.html` | https://help.myfundedfutures.com/en/articles/10244682-cross-instrument-policy | `5280b0e59f76ebf1df6bff03c5390cc7d9774fe990e15f864393e8fc48cf584d` | 2026-12-31T05:03:26Z |
+| `20261231_art_intraday_dd.html` | https://help.myfundedfutures.com/en/articles/12802721-intraday-drawdown-explained | `20a9cab6b5eff32149bf8bc11a80f2b7a5926b33b9d365133a3109d8c4d1f1b2` | 2026-12-31T05:03:29Z |
+| `20261231_art_rapid25k.html` | https://help.myfundedfutures.com/en/articles/14116402-rapid-plan-25k-a-comprehensive-look | `5195dd4b6a181a63206676e6a6302ae4cc4432eca106be85531ea634ef4e9bb6` | 2026-12-31T05:03:33Z |
+| `20261231_art_rapid50k.html` | https://help.myfundedfutures.com/en/articles/13134709-rapid-plan-50k-a-comprehensive-look | `e98a829c997d5bc8f80ce922359bcb1595350e8f0f63370ac0120d30f17f59d5` | 2026-12-31T05:03:36Z |
+| `20261231_art_rapid100k.html` | https://help.myfundedfutures.com/en/articles/13286542-rapid-plan-100k-a-comprehensive-look | `a6420f95081e5930e7beae0c281511bf84f310f2996d593ef1317b84daf9a1d1` | 2026-12-31T05:03:40Z |
+| `20261231_art_rapid150k.html` | https://help.myfundedfutures.com/en/articles/13286582-rapid-plan-150k-a-comprehensive-look | `d4626be5563a6eb3282e075d10baa375981366b4d7928f8b4c633d8683d84a2e` | 2026-12-31T05:03:44Z |
+| `20261231_art_rapid_live.html` | https://help.myfundedfutures.com/en/articles/13134718-understanding-rapid-live | `de60e9d5c84063eed3617ccf504690911480d2b3bae74141572b4b65436b2e16` | 2026-12-31T05:03:47Z |
+| `20261231_art_rapideod25k.html` | https://help.myfundedfutures.com/en/articles/16727601-rapid-eod-25k-a-comprehensive-look | `029642074ca2ba984e31ffce17cdb361962df4230c685c18b1ffc1812a9af8dd` | 2026-12-31T05:03:51Z |
+| `20261231_art_rapideod50k.html` | https://help.myfundedfutures.com/en/articles/16158363-rapid-eod-50k-a-comprehensive-look | `d57d3c9016ba0e5792123bc318271688a20b6d77ec1358eacac35db2cff6393b` | 2026-12-31T05:03:54Z |
+| `20261231_art_rapideod_dll.html` | https://help.myfundedfutures.com/en/articles/18337038-rapid-eod-with-dll-a-detailed-look | `7b49588b95f3ee2b1f844224c62551bab4d7e1d18a9b8c8dc859f6d05f031038` | 2026-12-31T05:03:58Z |
+| `20261231_art_payout_policy.html` | https://help.myfundedfutures.com/en/articles/13745661-payout-policy-overview-best-and-fastest-prop-firm-payouts | `7e734a1b68693d3e5d8265695f111252c0e02b5197a42ee90169abf092b08a3d` | 2026-12-31T05:04:01Z |
+| `20261231_art_pro_comprehensive.html` | https://help.myfundedfutures.com/en/articles/17573707-comprehensive-look-into-redesigned-pro-plan | `7082c97bba0d21ac9d103e3476b4390b09cb91de70cc32e39321f35aae0b2b14` | 2026-12-31T05:04:05Z |
+| `20261231_art_inactivity.html` | https://help.myfundedfutures.com/en/articles/16596524-inactivity-rule-one-time-payment-model | `ff9ad045a2d2f0a3d3763771f023495d8e7b025b7fa93e9520a38179080e9951` | 2026-12-31T05:04:08Z |
+| `20261231_art_instruments.html` | https://help.myfundedfutures.com/en/articles/9735811-futures-instrument-list | `6b0f461035b7b2aa3fb821073248c764f100f51973ab849c50279f9b94097c5f` | 2026-12-31T05:04:12Z |
+| `20261231_art_news.html` | https://help.myfundedfutures.com/en/articles/8230009-news-trading-policy | `97b7217769576c8e4bda3008a34cd5f5da39896d0e23e553e2ebc915f1b3913a` | 2026-12-31T05:04:15Z |
+| `20261231_art_eod_dd.html` | https://help.myfundedfutures.com/en/articles/8348565-end-of-day-eod-drawdown-explained | `be5ce6a42a0ea029e2e1dc9ef3d0c5cb3c3faba057ff4d1ca22d052777868595` | 2026-12-31T05:04:19Z |
+| `20261231_art_eval_params.html` | https://help.myfundedfutures.com/en/articles/8528339-understanding-evaluation-parameters-at-myfundedfutures | `458910a7428ab47b30c1cfab003319bf5250f878bc0416d6454082db8ad5ce1c` | 2026-12-31T05:04:22Z |
+| `20261231_art_times.html` | https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade | `4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1` | 2026-12-31T05:04:26Z |
+| `20261231_art_pricelimit.html` | https://help.myfundedfutures.com/en/articles/9698984-2-price-limit-rule | `d81900454d46d441cab82e3f6ee64e35d365008915173d25aff6beb873ac3250` | 2026-12-31T05:04:29Z |
+| `20261231_art_fairplay.html` | https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices | `046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175` | 2026-12-31T05:04:33Z |
+| `20261231_art_signature_guide.html` | https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide | `dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028` | 2026-12-31T05:04:40Z |
+| `20261231_plans_builder.html` | https://myfundedfutures.com/plans/builder | `7df2a89b4b7d831ceee6d1dfd6843ea39b8f014a66a6335faede926183788d3a` | 2026-12-31T05:04:43Z |
+| `20261231_plans_pro.html` | https://myfundedfutures.com/plans/pro | `ea153d42d20985b797b8a2b3b813d01400af04b83fd493d217b315cc00c40df7` | 2026-12-31T05:04:46Z |
+| `20261231_plans_rapid.html` | https://myfundedfutures.com/plans/rapid | `184cd5c0c672378c0ee3d1465300dbdedce10acac404b869150f86819b57fa94` | 2026-12-31T05:04:50Z |
+| `20261231_plans_rapid_eod.html` | https://myfundedfutures.com/plans/rapid-eod | `e20bee9bcfd2bdfb93c22076ed2b526f11427bedbbe23b56b0d8be36d3ad5948` | 2026-12-31T05:04:53Z |
+| `20261231_plans_signature.html` | https://myfundedfutures.com/plans/signature | `e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca` | 2026-12-31T05:04:57Z |
+
+The old Studio guide (17589665) returned 404 at 05:04:36Z; the Signature guide (18543937) answered
+200 and states every Studio value plus the rename.
+
+### 13.2 Changes in the 20 v2 files
+
+1. **NKD removed (all 20).** The live instrument list has no Nikkei row and no `Nikkei/USD NKD`
+   price row. The 17 non-studio files lose NKD from `instruments`; all 20 lose NKD from
+   `commissions.per_side_usd` and their instrument-list quote is re-extracted from today's table
+   without the Nikkei row (the 8 equity-index prices are unchanged: ES/NQ/RTY $4.68, YM $5.76,
+   MES/MNQ/MYM/M2K $1.90 per round trip; one side 2.34/2.88/0.95). The three Studio files never
+   had NKD in `instruments` (micros only) and only lose its per-side price and its row from the
+   quote.
+2. **Rapid 50k contracts (material).** The evaluation table still lists 5 mini / 50 micro, but its
+   asterisked note says: `Effective December 8th, 2026: New purchases have a maximum contract limit
+   of 4 mini /40 micro.` A v2 file describes an account bought today, so `eval_max_contracts` is 4
+   (quote carries the date and the table with its new w/ DLL column). The funded section of the
+   article still says `Max Contracts: 5 minis / 50 micros` and `You may trade up to 5 minis and/or
+   50 micros total.`, and the Cross Instrument Policy example now reads `you start off with 5
+   contracts (5 minis OR 50 micros) due to the scaling plan. Entering 6 minis on one instrument will
+   reject.` The plans page's Sim-Funded table row reads `Max Contracts (Mini / Micro) 3 / 30 4 / 40
+   8 / 80 10 / 100`, so $50K is 4 / 40. The old `rapid_funded_contract_limit` conflict (selected 2
+   from the cross article against 5) is obsolete and replaced: selected **4** from the plans page,
+   alternative **5** from the article, sensitivity scenario `rapid_funded_contract_limit#0`.
+   Whether the 8 December note reaches the funded phase is not stated: the note itself sits under
+   the evaluation table, while the funded section's own 8 December note reads `Traders may have as
+   many as 3 sim funded non DLL plans. Traders may have as many as 5 sim funded DLL plans.` (account
+   counts, not contracts). The Cross Instrument Policy names only the Rapid 50k example for the
+   scaling plan; no page publishes a step schedule for any Rapid size, so
+   `funded_scaling_schedule_unpublished` stays on all four Rapid files with the updated quote.
+3. **Rapid 25k / 50k / 100k / 150k evaluation table gains a w/ DLL column (product not modelled).**
+   The evaluation tables now have two columns: the modelled one (Daily Loss Limit None) and
+   `w/ DLL`: 25k `$500`, 50k `$1,000`, 100k `$1,750`, 150k `$2,500` (same profit targets, EOD MLL,
+   contracts, consistency 50%, 2-day minimum and T1 news rules). The existing four Rapid files stay
+   the variant WITHOUT the daily loss limit; their evaluation-table quotes are updated to today's
+   two-column table. No ruleset is added for the w/ DLL variant (see 13.5).
+4. **Pro, 4 files (material).** The payout policy now says `Withdrawal While in Buffer: No. Buffer
+   must be cleared to be eligible for a payout`; the obsolete material `not_modeled` entry
+   `pro_buffer_withdrawal_while_in_buffer` is removed and the sentence is a supporting source on
+   the `payout` rule, matching the engine's existing `withdrawable = balance - (starting balance +
+   buffer)` gate (a non-positive withdrawable pays nothing). The article's typos are fixed
+   (`Scaling / Max Contracts`, `9 mini / 90 micro`), so its evaluation and funded table quotes are
+   re-extracted; values are unchanged. The Pro payoff's `payout_cadence_14_calendar_days` entry
+   still quotes `Request a payout every 14 calendar days from your first trade` and stays accurate.
+   The funded `Max Contracts` cell still prints `3 mini / 3 micro` (6/6, 9/9; the plans page prints
+   3/3, 6/6, 9/9) against the evaluation's `3 mini / 30 micro`, so the page is not clear. The
+   assumption is kept and the **restrictive literal reading** is modelled: `per_instrument` 3 / 6 /
+   9 (up to 3 minis on a mini root or 3 micros on a micro root), replacing the v1 mini-equivalence
+   `limit` 3 / 6 / 9 (which allowed 30 / 60 / 90 micros). Assumption renamed
+   `pro_funded_micro_limit_literal_per_instrument` (`provisional_conservative`).
+5. **Studio -> Signature, 3 files.** `17589665-studio-plans-a-comprehensive-guide` is still 404;
+   the content is at `18543937-signature-plans-a-comprehensive-guide`, which states `The plans
+   formerly released under Studio are now Signature 5k, Signature 10k and Signature 20k.` The
+   ruleset_ids stay `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k`; `program` is
+   `Signature 10k` / `Signature 20k` / `Signature 5k`; platform is `Hyperprop, Tradovate` (the
+   guide: rules are the same on both); every attribution is re-sourced to the Signature guide with
+   today's hash; the rename sentence is a supporting source on the evaluation fee. All values agree
+   with v1: prices $140 / $280 / $75, targets $1,000 / $2,000 / $500, static MLL $500 / $1,000 /
+   $250, 10 / 20 / 5 micros, daily cap $5,000 / $10,000 / $2,500, 80/20 base split, minimum request
+   $250 / $250 / $100, inactivity 7 calendar days. New from December 17, 2026: the optional 90/10
+   and 95/5 profit-split add-ons (13.5) - the base plan stays 80/20. Two page discrepancies are
+   declared as `not_modeled` (13.4): the plans page's `Minimum trading days 1` vs the guide's
+   `None`, and the plans page's Christmas promo removing the daily profit cap until Jan 7 (ET).
+6. **Everything else unchanged from v1 after checking today's pages.** Builder prices/targets/MLL/
+   DLL/contracts/consistency/buffers/payout ladder, the Builder 150k payout-cap conflict ($3,500
+   selected vs the guide's $4,500), Rapid 25k/100k/150k evaluation and funded values, Rapid EOD
+   25k/50k and DLL variants (including 30% eval consistency, 4-day minimum, $250/$500 net profit
+   since last payout, no payout ceiling), Pro 50k/100k/150k/1-day targets, drawdowns, consistency,
+   buffers, 14-day first payout, $100,000 cap, news policy (T1 blackout on Sim Funded Rapid, Rapid
+   EOD and Pro; allowed on evaluations and Builder/Signature), inactivity (7 calendar days, could
+   be closed, purchase-date condition), commissions components (exchange/nfa included, clearing/
+   other unknown) and the shared pages (consistency, news, inactivity, permitted times, price limit,
+   fair play, hedging, copy trading, rapid live) all still agree with the v1 values.
+
+### 13.3 v1 -> v2 value table (rule values that differ)
+
+| file(s) | field | v1 | v2 | source of the change | direction of a funded-result move |
+|---|---|---|---|---|---|
+| all 20 | `instruments` (17 non-studio), `commissions.per_side_usd` (20), instrument-list quote | NKD present at 3.11 per side (instruments in 17 files) | NKD removed; 8 roots ES/NQ/YM/RTY/MES/MNQ/MYM/M2K; same prices 2.34/2.88/0.95 | instrument list has no Nikkei row | A run that traded NKD can no longer trade it; no direct effect on the 8 equity-index roots or their costs |
+| `mffu-rapid-50k` | `evaluation.eval_max_contracts.limit` | 5 | 4 | Rapid 50k article's 8 December 2026 note for new purchases | Smaller sizes allowed in the evaluation: fewer fills, smaller profits and losses; can only reduce the size a strategy trades, direction on pass probability not determined without a run |
+| `mffu-rapid-50k` | `funded.funded_max_contracts.limit` (conflict `rapid_funded_contract_limit`) | 2 (cross-instrument example) | 4 (plans page Sim-Funded 4/40; alternative 5 from the article) | plans page Sim-Funded row vs article funded section | Larger cap than v1: allows up to 4 minis/40 micros instead of 2/20; a strategy that used more than 2 can trade more, direction on funded outcome not determined without a run |
+| `mffu-pro-{50k,50k-1day,100k,150k}` | `funded.funded_max_contracts` | weighted `limit` 3 / 3 / 6 / 9 (3 mini-equivalents = 30 / 30 / 60 / 90 micros) | `per_instrument` 3 / 3 / 6 / 9 (3 minis or 3 micros per root; micros capped at 3 / 3 / 6 / 9) | funded table `3 mini / 3 micro` read literally, the restrictive reading | Stricter on micros (3 instead of 30, etc.); same mini cap; can only reduce the size a micro strategy trades, direction on funded result not determined without a run |
+| `mffu-rapid-{25k,50k}` | `not_modeled.active_account_count_limit` (immaterial) | quote = plan page five/three FAQ | quote = article's 8 December note (3 non-DLL / 5 DLL plans) | Rapid 25k/50k articles' 8 December 2026 note | None: one simulated attempt is one account |
+| `mffu-rapid-{25k,50k,100k,150k}` | `not_modeled.funded_scaling_schedule_unpublished` quote/description | cross article example 2 contracts / 3 minis | cross article example 5 contracts / 6 minis (only the Rapid 50k example named) | Cross Instrument Policy updated | None directly: the limit stays held at its starting value; the gap records that the article names a scaling plan without a schedule |
+| `mffu-pro-{50k,50k-1day,100k,150k}` | `not_modeled.pro_buffer_withdrawal_while_in_buffer` and `payout` supporting source | not_modeled material (60% withdrawal while in buffer allowed, unmodelled) | entry removed; payout rule cites `Withdrawal While in Buffer: No. Buffer must be cleared to be eligible for a payout` | payout policy overview changed | Model already required the whole buffer; now it is the firm's own rule (no change in simulated payouts, an unmodelled-gap warning is gone) |
+| `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k` | `program`, `platform`, attribution URL/quotes | Studio #001 / #002 / #003; Hyperprop; old Studio guide (404) | Signature 10k / 20k / 5k; Hyperprop, Tradovate; Signature guide 18543937 | Signature guide rename and platform sentence | None: all rule values agree (see 13.2 item 5) |
+| `mffu-studio00*-*` | `not_modeled` added | - | `signature_evaluation_minimum_trading_days` (immaterial) and `signature_christmas_promo_no_daily_profit_cap` (material) | Signature plans page vs guide | No simulated change (no rule added; the cap rule stays active) |
+| all 20 | `as_of`, `effective_from`, `version`, snapshot hashes/retrieved_at | 2026-11-22 (or 2026-11-24), v1 | 2026-12-31, v2, 20261231 hashes | today's pass | none |
+
+No other rule value differs from v1: targets, EOD/intraday/static drawdowns, locks, consistency
+shares, minimum trading days, daily loss limits, payout buffers/minima/maxima/splits/first-payout
+gates, daily profit caps, inactivity gaps, news restrictions, compliance rules and commissions
+components are the same (v1 -> v2 diff checked per field, and every source is re-hashed to the
+20261231 snapshots).
+
+### 13.4 Conflicts, assumptions and not_modeled added, changed or removed
+
+- **Replaced conflict `mffu-rapid-50k.rapid_funded_contract_limit`**: selected 4 (plans page
+  Sim-Funded `4 / 40`) vs alternative 5 (Rapid 50k article funded `Max Contracts: 5 minis / 50
+  micros`); the old selected 2 (Cross Instrument Policy's old example) is gone. The scenario
+  `rapid_funded_contract_limit#0` changes the rule's `limit` 4 -> 5.
+- **Kept conflict `rapid_funded_lock_level`** on all four Rapid files (selected +$100 lock vs the
+  intraday drawdown article's $0 stop) and **`builder_150k_payout_cap`** (selected $3,500 vs
+  $4,500): quotes/hashes refreshed, values unchanged.
+- **Changed assumption `mffu-pro-*.funded_max_contracts`**:
+  `pro_funded_micro_limit_read_as_mini_equivalence` (v1, mini-equivalence 3/6/9) becomes
+  `pro_funded_micro_limit_literal_per_instrument` (`provisional_conservative`): the page is still
+  ambiguous (`3 mini / 3 micro` / plans page `3 / 3`), so the restrictive literal reading is
+  modelled as `per_instrument` 3/6/9.
+- **Removed `not_modeled.pro_buffer_withdrawal_while_in_buffer`** (Pro 4 files) because the policy
+  now forbids withdrawal while in the buffer; the quote moved to the payout rule's supporting
+  sources.
+- **Added `not_modeled.signature_evaluation_minimum_trading_days`** (Signature 3 files,
+  immaterial): the plans page says `Minimum trading days 1` while the guide says `None` / `There is
+  no minimum trading-day requirement`. No rule/conflict was added because a 1-day floor cannot
+  change a simulated outcome: reaching the profit target needs a trade, and that trade date is a
+  trading day.
+- **Added `not_modeled.signature_christmas_promo_no_daily_profit_cap`** (Signature 3 files,
+  material): the plans page advertises `No daily profit cap on Signature until Jan 7 (ET)` /
+  `Profit cap removed` while the guide keeps the $2,500 / $5,000 / $10,000 daily cap. The promotion
+  schema can replace a numeric field but cannot delete the `daily_profit_cap` rule, so the base
+  plan keeps the guide's cap and the discrepancy is declared.
+- All other v1 conflicts/assumptions/not_modeled entries stay as in v1 (quotes/hashes refreshed;
+  Rapid 25k/50k active-account description updated for the 8 December non-DLL/DLL split).
+
+### 13.5 Products not modelled (recorded, no ruleset added)
+
+- **Rapid 25k / 50k / 100k / 150k with DLL variant** (evaluation table's `w/ DLL` column): the
+  variant has Daily Loss Limit $500 (25k) / $1,000 (50k) / $1,750 (100k) / $2,500 (150k), with the
+  same profit targets, EOD MLL, contracts (50k new purchases 4/40), 50% evaluation consistency,
+  2-day minimum and T1 news rule. Quotes: the four Rapid articles' evaluation tables:
+  `Rapid $25,000 w/ DLL ... Daily Loss Limit None $500`, `Rapid - $50,000 w/ DLL ... None $1,000`,
+  `Rapid - $100,000 w/ DLL ... None $1,750`, `Rapid - $150,000 w/ DLL ... None $2,500`. The 25k/50k
+  articles add: `Effective December 8th, 2026: Traders may have as many as 3 sim funded non DLL
+  plans. Traders may have as many as 5 sim funded DLL plans.` Not modelled as rulesets; the four
+  Rapid files stay the no-DLL variant.
+- **Signature 90/10 and 95/5 profit-split add-ons** (from 2026-12-17): the Signature guide states
+  `Starting December 17, 2026, Signature 5k, 10k and 20k buyers can upgrade their Sim Funded profit
+  split at checkout from 80/20 to 90/10 or 95/5 for an additional fee. The profit split is selected
+  at the time of purchase and cannot be changed on an existing account.` and the payout table prints
+  `* 80/20` and `* 90/10 or 95/5 available as add-ons`. The optional purchase is not modelled; the
+  three Signature files keep the base plan at 80/20.
+- **Signature plans-page price discrepancy (flagged for the owner)**: the Signature guide's At a
+  glance table prints `Price (one-time) $75 $140 $280`, while `/plans/signature` carries
+  `listCents` 12500 / 23300 / 46700 ($125 / $233 / $467) with a 50% current-promotion offer
+  ($62.50 / $116.50 / $233.50). The files keep the guide's list price as in v1; a fee conflict was
+  not added because the pages disagree on what the list price is (the plan page's payload calls
+  $125/$233/$467 the list price, the guide calls $75/$140/$280 the one-time price). Flagged.
+- **Signature evaluation minimum trading days 1 / Christmas promo no daily cap** are declared in
+  the files' `not_modeled` (see 13.4), not modelled.
+
+### 13.6 Verification of v2
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
+exits 0 on all 20 v2 files: **875 attributions, 0 synthetic, 0 mismatches** - every quote resolves
+to its own snapshot's bytes (tags-stripped second pass), every hash resolves and the retrieved_at
+matches the 20261231 manifest. The 201 pre-existing ruleset hashes and the 47 verified files are
+unchanged (same Lucid 44 + FundedNext Flex 3); 20 new unverified v2 entries join `INDEX.json`.
+`tests/unit/test_prop_mffu_v2.py` pins the typed values and the hand-computed engine runs. The
+generator is `mffu/generate_v2_mffu_20261231.py` (private, never committed); it refuses to write if
+any quotation or hash misses.
+
+### 13.7 F.10 and the Studio decision
+
+F.10's reason for "do NOT confirm" was that the Studio guide answered 404 and the source page was
+gone (re-checked 2026-11-24). Today (2026-12-31) that URL is still 404, but the content is live at
+the Signature guide (18543937) and states the rename and every value, so the "page is gone"
+reason no longer holds: the v2 files are fully re-sourced and verifiable. They remain
+**unverified** because only the owner confirms a ruleset (the delegated one-off confirmation of
+2026-12-30 did not cover MFFU, and no `crucible prop confirm` was run in this pass). The three
+ruleset_ids are kept, and the original open questions in 13.5 remain for the owner.
