@@ -1,0 +1,24 @@
+confirmation_note: batch confirmation of 44 ruleset(s) in one interactive TTY session;
+  batch digest 4501e656ee3ba67806ff64195ca156d55ac68dd386079e5596895d81feb2f6b4
+confirmed_at: '2026-12-31T01:13:51.554425Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2026-12-30
+rules_checked:
+- evaluation.eval_trailing_drawdown
+- evaluation.eval_max_contracts
+- evaluation.eval_flat_by_close
+- evaluation.eval_flat_by_close_early_close
+- evaluation.eval_inactivity
+- evaluation.eval_profit_target
+- evaluation.eval_consistency
+- funded.funded_trailing_drawdown
+- funded.funded_max_contracts
+- funded.funded_flat_by_close
+- funded.funded_flat_by_close_early_close
+- funded.funded_payout
+- funded.funded_news_restriction
+- funded.funded_daily_profit_cap
+- funded.compliance_automation_permitted
+- funded.compliance_hft_prohibited
+- funded.funded_inactivity
+ruleset_sha256: 8385927baa038f8788eeff9e01a2a61cdc6b64237c0622a20995ee953f4abb0b
+status: verified

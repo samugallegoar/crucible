@@ -331,16 +331,27 @@ def test_the_verdict_never_says_a_strategy_works_passes_or_is_recommended() -> N
             assert forbidden not in lowered
 
 
-def test_current_real_rulesets_are_unverified_so_never_some_evidence() -> None:
+def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
+    """With every other guard passing, ``ruleset_unverified`` decides it for each shipped file.
+
+    The verified files are exactly the one-off delegated confirmation of ADR-0107 section 2
+    (all of Lucid and the FundedNext Flex plans); every other one must never be ``some_evidence``.
+    """
     rulesets = sorted(
         path
         for path in Path("rulesets/prop").glob("*/*.yaml")
-        if path.parent.name != "cost_assumptions"
+        if path.parent.name != "cost_assumptions" and not path.name.endswith(".verification.yaml")
     )
     assert rulesets, "the tracked rulesets are the point of this test"
     from crucible.prop.ruleset import load_ruleset
 
+    verified = 0
     for path in rulesets:
         loaded = load_ruleset(path)
+        confirmed = path.parent.name == "lucid" or path.name.startswith("fundednext-futures-flex-")
+        assert loaded.verified is confirmed, path
+        verified += loaded.verified
         verdict = prop_verdict(_inputs(ruleset_unverified=not loaded.verified), _reference())
-        assert verdict.level != SOME_EVIDENCE, path
+        assert ("ruleset_unverified" in verdict.blockers) is not confirmed, path
+        assert (verdict.level == SOME_EVIDENCE) is confirmed, path
+    assert (verified, len(rulesets) - verified) == (47, 154)
