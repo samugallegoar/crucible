@@ -403,7 +403,7 @@ def _without_absent_optional_fields(value: object) -> object:
         return {
             key: _without_absent_optional_fields(item)
             for key, item in value.items()
-            if not (key == "cap_ladder" and item is None)
+            if not (key in {"cap_ladder", "request_timing"} and item is None)
         }
     if isinstance(value, list):
         return [_without_absent_optional_fields(item) for item in value]

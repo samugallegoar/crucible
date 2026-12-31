@@ -51,6 +51,26 @@ version and file), so a current-version artifact keeps its exact bytes and every
 untouched; the CLI prints a `superseded:` line, `prop_report.md` labels it, and old summaries stay
 loadable because `schema_version` does not move.
 
+**4. The 26 Topstep v2 files.** New `rulesets/prop/topstep/<id>.v2.yaml` files carry today's
+quotes, snapshot hashes and `retrieved_at`; no v1 file is edited, renamed or deleted, and all v2
+files stay `unverified`. The 24 Trading Combine files give the funded phase the balance-keyed
+Tier 1 news micro `cap_ladder` above (1 micro = 0.1 weight; boundary to the lower rung,
+comparison `>`; negative balance floor; read at the rule-day close for the whole next rule-day)
+while the evaluation phase keeps the 3/6/9 micro flat caps. The page now says "before 3:10 PM CT":
+a position open at 15:10:00 is not compliant, and the engine already liquidates at the open of the
+first bar whose close reaches 15:10:00 (15:09:00 on a 1-minute bar ending at 15:10:00), so the
+clock stays 15:10:00 and the description states the strict reading. The new Scaling Plan wording
+and the payout-cap promotion text are quoted; the doubled-cap values are unchanged. The 2 Labs
+files are re-sourced from the Labs help article (today's Labs page no longer lists the drop):
+every removed-page-only value is replaced from the help article (EOD price $119, Static $149,
+consistency 55%, 5 mini/50 micro, profit targets $3,000/$4,000, static/trailing wording) or, for
+the DLL soft-lock behaviour, from the firm's Daily Loss Limit article. The Labs Tier 1 caps take
+the lower candidate cap (2 micros from the `$50K Static` Combine row) as named assumptions, with
+the funded cap a ladder capped at 2 micros; the daily payout timing contradiction is declared as
+`labs_daily_payout_timing` with the FAQ's after-4:00-PM-CT reading primary (`after_1600_ct`) and
+intraday as sensitivity, the new net-positive-day gate is `min_profitable_days: 1`, and whether
+the drop is still sold is recorded as the immaterial `labs_drop_availability` not_modeled entry.
+
 ## Alternatives considered
 
 - **Make `cap_contracts` a list of balance tiers on the existing rule.** Rejected: it would write
@@ -66,6 +86,21 @@ loadable because `schema_version` does not move.
 - **Bump the prop evaluation `schema_version` for the superseded notice.** Rejected as too large
   for a visibility-only additive block; the block is written only when superseded, like the
   stress/cuts blocks, and old summaries load unchanged.
+- **Treat "before 3:10 PM CT" as a new earlier clock.** Rejected: the engine already fires on the
+  first bar whose close reaches 15:10 and liquidates at its open (15:09:00 on a one-minute bar),
+  which is strictly before 15:10:00; moving the clock earlier would liquidate one or two minutes
+  before the firm's stated margin.
+- **Keep the Labs files on the removed drop page or flatten all its values into assumptions.**
+  Rejected: the Labs help article states every value, and for the DLL soft lock the firm's own
+  Daily Loss Limit article states it; the removed page is kept only as the saved record of why
+  the citation changed.
+- **Pick the $50K Standard 3-micro row for the Labs Tier 1 cap.** Rejected: the page does not
+  name the Labs drop, and the $50K Static row gives 2 micros; the lower candidate is the
+  conservative reading.
+- **Model the intraday daily-payout text as the primary reading.** Rejected: the FAQ's 4:00 PM
+  CT lock is more restrictive; the overlay evaluates payouts at the rule-day close (17:00 CT),
+  which is after that lock, so the primary is both the conservative reading and what the engine
+  computes.
 
 ## Consequences
 
@@ -75,3 +110,7 @@ loadable because `schema_version` does not move.
 - `prop confirm --firm` asks for one version per id, and an explicit old file is refused rather
   than silently confirmed.
 - A superseded evaluation carries a visible `superseded` block naming the newer version/file.
+- The 26 new Topstep v2 files are unverified siblings of the immutable v1 files; all old hashes
+  and the 47 verified files stand, every quote/hash verifies against the 20261230 snapshots, and
+  the v1 -> v2 value differences are listed in the PR body and `rulesets/prop/topstep/RESEARCH.md`
+  section 16.

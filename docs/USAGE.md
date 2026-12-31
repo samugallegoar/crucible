@@ -654,7 +654,7 @@ strategy would have done: an attempt starts on every Globex trade date of a futu
 over the run's own causal signal, and the result is the attempt sequence with its statistics.
 
 ```bash
-uv run crucible futures prop     --config examples/futures/es_sma_cross.yaml     --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml     --horizon 20 --execution-mode automated     --store data/processed --artifacts experiments
+uv run crucible futures prop     --config examples/futures/es_sma_cross.yaml     --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml     --horizon 20 --execution-mode automated     --store data/processed --artifacts experiments
 ```
 
 - `--horizon H` is the ANALYST's horizon, in TRADING days: an attempt still unresolved after H trade
@@ -730,7 +730,7 @@ firm can use the versioned upper bound instead of waiting for every gap to close
 ```bash
 uv run crucible futures prop \
   --config examples/futures/es_sma_cross.yaml \
-  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
   --horizon 20 --execution-mode automated \
   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
   --store D:/proyectos/crucible/data/processed --artifacts experiments
@@ -799,7 +799,7 @@ One evaluation answers for one configuration. `--stress GRID` replays the same s
 each cell of a grid and reports what moved:
 
 ```bash
-uv run crucible futures prop   --config examples/futures/es_sma_cross.yaml   --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml   --horizon 20 --execution-mode automated   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml   --stress examples/futures/prop_stress_grid.yaml   --store D:/proyectos/crucible/data/processed --artifacts experiments
+uv run crucible futures prop   --config examples/futures/es_sma_cross.yaml   --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml   --horizon 20 --execution-mode automated   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml   --stress examples/futures/prop_stress_grid.yaml   --store D:/proyectos/crucible/data/processed --artifacts experiments
 ```
 
 The default grid is one-at-a-time around the baseline plus the joint worst corner: the per-side
@@ -840,7 +840,7 @@ into per-dimension cuts:
 ```bash
 uv run crucible futures prop \
   --config examples/futures/null_probe.yaml \
-  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
   --horizon 20 --execution-mode manual \
   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
   --cuts examples/futures/prop_cuts.yaml \
@@ -874,7 +874,7 @@ assumption and participant profile. Measure it once per firm file and window:
 ```bash
 uv run crucible futures prop-null \
   --config examples/futures/null_probe.yaml \
-  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
   --horizon 20 --execution-mode manual \
   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
   --seeds 20 --risks 0.0025 0.005 0.01 \
@@ -900,7 +900,7 @@ Then evaluate a strategy with the reference:
 ```bash
 uv run crucible futures prop \
   --config examples/futures/es_sma_cross.yaml \
-  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
   --horizon 20 --execution-mode manual \
   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
   --null-reference experiments/prop_null_reference.json \
@@ -966,7 +966,7 @@ function's output for 50,000 USD at 0.5 %, and a test fails if the two drift apa
 ```bash
 uv run crucible futures prop \
   --config examples/futures/null_probe.yaml \
-  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
   --horizon 60 --execution-mode manual \
   --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
   --store data/processed --artifacts experiments

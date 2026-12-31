@@ -239,6 +239,40 @@ def test_every_rung_and_both_sides_of_each_boundary_are_hand_computed() -> None:
         assert plan.contract_limit() == Decimal(expected), balance
 
 
+def test_the_50k_and_150k_ladders_use_their_own_rungs_and_boundaries() -> None:
+    steps_50k = (
+        ScalingStep(max_contracts=Decimal("0.1")),
+        ScalingStep(min_balance_usd=Decimal("1500"), max_contracts=Decimal("0.1")),
+        ScalingStep(min_balance_usd=Decimal("2000"), max_contracts=Decimal("0.3")),
+    )
+    plan = news_evaluator(news_rule(steps=steps_50k))
+    assert plan.contract_limit() == Decimal("0.1")
+    plan.close_of_day(marks("2000.00"))
+    plan.new_day(1, marks("2000.00"))
+    assert plan.contract_limit() == Decimal("0.1")  # exact boundary stays below "Above $2,000"
+    plan.close_of_day(marks("2000.01"))
+    plan.new_day(2, marks("2000.01"))
+    assert plan.contract_limit() == Decimal("0.3")
+
+    steps_150k = (
+        ScalingStep(max_contracts=Decimal("0.1")),
+        ScalingStep(min_balance_usd=Decimal("1500"), max_contracts=Decimal("0.2")),
+        ScalingStep(min_balance_usd=Decimal("2000"), max_contracts=Decimal("0.3")),
+        ScalingStep(min_balance_usd=Decimal("3000"), max_contracts=Decimal("0.6")),
+        ScalingStep(min_balance_usd=Decimal("4500"), max_contracts=Decimal("0.9")),
+    )
+    plan = news_evaluator(news_rule(steps=steps_150k))
+    for balance, expected in (
+        ("4499.99", "0.6"),
+        ("4500.00", "0.6"),
+        ("4500.01", "0.9"),
+    ):
+        plan = news_evaluator(news_rule(steps=steps_150k))
+        plan.close_of_day(marks(balance))
+        plan.new_day(1, marks(balance))
+        assert plan.contract_limit() == Decimal(expected), balance
+
+
 def test_the_same_ladder_read_inclusively_puts_the_boundary_in_the_upper_rung() -> None:
     plan = news_evaluator(news_rule(comparison=">="))
     plan.close_of_day(marks("1500.00"))
@@ -273,6 +307,7 @@ def test_the_cap_ladder_is_absent_from_the_content_hash_when_it_is_not_declared(
     root = Path(__file__).resolve().parents[2]
     index = json.loads((root / "rulesets" / "prop" / "INDEX.json").read_text(encoding="utf-8"))
     checked = 0
+    old_v1 = 0
     for entry in index["entries"]:
         if entry.get("kind") == "cost_assumption":
             continue
@@ -280,7 +315,9 @@ def test_the_cap_ladder_is_absent_from_the_content_hash_when_it_is_not_declared(
         ruleset = load_ruleset(path)
         assert ruleset.ruleset_sha256 == entry["ruleset_sha256"], entry["path"]
         checked += 1
-    assert checked == 201
+        old_v1 += int(str(entry["path"]).endswith(".v1.yaml"))
+    assert checked == 227
+    assert old_v1 == 201
     # the new field only enters the bytes when it is declared
     flat = synthetic_ruleset(news_rule(steps=None, cap_contracts="0.3"))
     with_ladder = synthetic_ruleset(news_rule(steps=STEPS_100K))

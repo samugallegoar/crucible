@@ -1636,7 +1636,10 @@ balance ladder requires `basis: balance`, `evaluated: eod` and a rung boundary i
 EXACTLY ONE of a flat `cap_contracts` weight or a `cap_ladder` of the same `ScalingStep` rungs
 (keyed on `min_balance_usd`, first rung may be the floor, boundary in `comparison`): the ladder is
 read at the rule-day's close for the whole next rule-day, and `crucible prop validate --json`
-reports every rule's fields (readable output prints a `ladder:` line; ADR-0119).
+reports every rule's fields (readable output prints a `ladder:` line; ADR-0119). A `payout` rule
+may carry `request_timing: after_1600_ct | intraday` (optional; omitted from the canonical content
+and the historical bytes when absent), recording the timing side of a same-page contradiction
+(`labs_daily_payout_timing`); the overlay evaluates payouts at the rule-day close.
 
 `ruleset_sha256` is the canonical JSON hash of the content **excluding** `verification` (not a
 field in the file): confirming a ruleset never changes its identity, and the loader refuses two

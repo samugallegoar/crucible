@@ -1417,11 +1417,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-labs-daily-payouts-plus-50k-static.v2.yaml",
+      "ruleset_id": "topstep-labs-daily-payouts-plus-50k-static",
+      "ruleset_sha256": "5d7165eb97790b8bde1aedf0624c82842da399e5657755f00601b63e5a0fdc06",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-labs-daily-payouts-plus-50k.v1.yaml",
       "ruleset_id": "topstep-labs-daily-payouts-plus-50k",
       "ruleset_sha256": "6b8536093f460c3b9d1a63c5fade764fbedd2cde658d861e75200039d6769170",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-labs-daily-payouts-plus-50k.v2.yaml",
+      "ruleset_id": "topstep-labs-daily-payouts-plus-50k",
+      "ruleset_sha256": "4bfbd4149c396cf08ca8535475e5c0526635470f50077b2724dc4dea86d55f34",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1433,11 +1449,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "befbdfc6fa37247f12c906cea192c39fac71760773ecf8953aaf51402758cc36",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k-consistency-payout.v1.yaml",
       "ruleset_id": "topstep-trading-combine-100k-consistency-payout",
       "ruleset_sha256": "81b4a8e5faadd2baf63a1d8ce18a985b28b79232fee70186dff85962123fe2a7",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-consistency-payout",
+      "ruleset_sha256": "d47a757268d8022ccaba8d785978de7a4b7a4c13df8a2fa578336b8555fc5ecb",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1449,11 +1481,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-daily-loss-limit",
+      "ruleset_sha256": "8f27fd2ab71a895b6c3770c5300a90f9820f490fc781a1651b68d84aaed3e868",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "254a4c5733da8a583a36880fc9f1e115151445331706ea804847aa521100c4d0",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "09bb3f95f85bbfb5e032aad90a4e26a30907d1358657842e30f31020d0128ce2",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1465,11 +1513,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-consistency-payout",
+      "ruleset_sha256": "a80b0133cdaff9145499584de00db69a2f69891f63ac2ccf606b015d14046ca3",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "3092f762c5fd62e9109e72babfd4cf6719342c552074278719e465804e87aff0",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-daily-loss-limit",
+      "ruleset_sha256": "14cbaab57080906a6bc087cc03f345b8686d2329452ddba65099bc26fa29eb6f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1481,11 +1545,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k-no-activation-fee",
+      "ruleset_sha256": "64ac7e7696c444e3323c9759b07f344cadb5cd7ddeb54df4336e419c85ae390e",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k.v1.yaml",
       "ruleset_id": "topstep-trading-combine-100k",
       "ruleset_sha256": "72bbe650964239210c0b2f0c19a18612b9395160fc06ee299040803658bb7598",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-100k.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-100k",
+      "ruleset_sha256": "54aa1cd793bde024a9446631568416ddf443d452f4f302e0356a7accb99c8cdd",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1497,11 +1577,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "0573bad7916abce3e94de8dfa494e381976d492e14753310f7c345e7785e6872",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k-consistency-payout.v1.yaml",
       "ruleset_id": "topstep-trading-combine-150k-consistency-payout",
       "ruleset_sha256": "a72d9e7889e2111a0d1ff847812b00a1ef8d302cab1c82ffa8ec7e0de0f5357d",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-consistency-payout",
+      "ruleset_sha256": "f2cce6b4ba7e5dc310d22b2e059ca3063d8525e43b0e629c7b352b2bda949e31",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1513,11 +1609,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-daily-loss-limit",
+      "ruleset_sha256": "9640df7fa7eed57d5d352754abf6afbb862538a491e3082cb63ea07d1a460b8f",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "f6990ecbd8b9ce38469d913456a6910b5e4266d1015c8f135d5a4b497c503645",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "a0f663efd3ff4a937aa061c68b0c0a872df01bfde88c74df22a986c0cfa18286",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1529,11 +1641,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-consistency-payout",
+      "ruleset_sha256": "5933efa6c70784a58da65e37e5eb2a9a757319f6e441747e7a710b641ae075ad",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "9fe0ad0f653814a95b11cc18bad34a8b775f3065cb673897f461cdf98a66bc0a",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-daily-loss-limit",
+      "ruleset_sha256": "17fe5680a6fd17993d2df33a8c46aeea4154f9a78bd00dfd057074274c803df8",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1545,11 +1673,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k-no-activation-fee",
+      "ruleset_sha256": "c2fadfe877a3983dbf0f209f770ef895180c0e6e100963eda56d222ab49789f7",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k.v1.yaml",
       "ruleset_id": "topstep-trading-combine-150k",
       "ruleset_sha256": "a87ae875fac0b8ee58f7c7adbd4f1cdd48abe18f3baecdb46fbbcbe949d83112",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-150k.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-150k",
+      "ruleset_sha256": "4c98b69a039efd13c77bbc1ac9827203311174cffb3a8360333cf3e9d609b4d7",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1561,11 +1705,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "333dd5c0f2a9e60db0aaf09fc78fb25d4445c8b4dbb69421a48b4410d233c6a4",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k-consistency-payout.v1.yaml",
       "ruleset_id": "topstep-trading-combine-50k-consistency-payout",
       "ruleset_sha256": "19d0860dfa2243dbdac58cc6adaa1856eff38eba1e119ff4ea7968c8390bf747",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-consistency-payout",
+      "ruleset_sha256": "f783b78648517b92b188755408dbde8cb5659714ad0ab4361b5ac7c3267c107d",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1577,11 +1737,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-daily-loss-limit",
+      "ruleset_sha256": "99a6a2a24acf5e4d09418c5baff9658979c896237bc926c3ba39398e98ade071",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "94e6ec85a934fc83cb9d4ebf92c3bd37be1a5f9916b90bb6c6daadae92791a43",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit",
+      "ruleset_sha256": "a5fc52cf104db225ac407e9865639f8ad0a1a2dcf35c991035ff8de54daa291d",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1593,11 +1769,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-consistency-payout.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-consistency-payout",
+      "ruleset_sha256": "5a4fbe01cd3e0f201ef16f8bacca77b98e318875c1db6e04b150c1c56a9c9139",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-daily-loss-limit.v1.yaml",
       "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "5a7fc0a1406955871b13199bfe6c7a312083ab5d367b7833181fce3d0c0c69cd",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-daily-loss-limit.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-daily-loss-limit",
+      "ruleset_sha256": "517ceaa9a76831bf997cb0379f033f248f91862356d4f0fc90a7c91679254986",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "topstep",
@@ -1609,11 +1801,27 @@
     },
     {
       "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k-no-activation-fee",
+      "ruleset_sha256": "bdec77da29184887e5b7fc0af54030f6bd7455ef2492fc78854e262ea5047ebe",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "topstep",
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml",
       "ruleset_id": "topstep-trading-combine-50k",
       "ruleset_sha256": "74d63d77dd033f18eeadc7b666f67bdc41fce09329e3c7e2d7577f2abf9b83e4",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "topstep",
+      "path": "rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml",
+      "ruleset_id": "topstep-trading-combine-50k",
+      "ruleset_sha256": "6d08eb0b70018408cd77f98cd41586634d86b33793a758d72753b8404c82570b",
+      "verification": "unverified",
+      "version": 2
     }
   ],
   "schema_version": 1

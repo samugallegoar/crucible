@@ -4,7 +4,7 @@
 #   uv run crucible futures run   --config examples/futures/null_probe.yaml \
 #       --store data/processed --artifacts experiments
 #   uv run crucible futures prop  --config examples/futures/null_probe.yaml \
-#       --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v1.yaml \
+#       --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
 #       --horizon 60 --execution-mode manual \
 #       --cost-assumption rulesets/prop/cost_assumptions/upper_bound_v1.yaml \
 #       --store data/processed --artifacts experiments
