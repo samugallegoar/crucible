@@ -394,7 +394,7 @@ def _drive(
         root="ES",
         tick_micro=TICK,
         session_close_ns=close_ns,
-        start_day=dt.date(2024, 1, 7),
+        start_day=dt.date(2024, 1, 8),
         payout_policy=payout_policy,
     )
     bar = 0

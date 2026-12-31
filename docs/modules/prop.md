@@ -361,10 +361,16 @@ threshold: the fill pays the bar's open (or close) spread and slippage plus
 | `time_limit` | `max_calendar_days` or `max_trading_days` | a phase without a pass times out |
 | `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when` | attempt cost accounting only |
 | `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` | the per-day profit ceiling |
-| `inactivity` | `max_gap`, `unit`, `rolling_window`, `action: fail` | a maximum gap between trading days |
+| `inactivity` | `max_gap`, `unit`, `rolling_window`, `action: fail` | a maximum gap between trading days; a `calendar_days` gap counts from the day before the phase's own start before the first trade (ADR-0120), then from the last trade date, while `trading_days` counts rule-days |
 | `activity_requirement` | `days`, `window`, `unit: calendar_days\|trading_days`, `qualifies_if`, `observed`, `action: fail\|close_account` | at least N qualifying days in every rolling window of M days |
 | `news_restriction` | `event_types`, `instruments`, `pre_minutes`, `post_minutes`, `scope: new_entries\|holding\|all_trading`, `flatten: before_window\|none`, `effect: block\|contract_cap` (**required**, no default), `cap_contracts` (a flat contract WEIGHT, like `max_contracts.limit`) **or** `cap_ladder` (a balance-keyed `ScalingStep` ladder of weights, boundary from `comparison`, first rung may be the floor; **exactly one** when the effect is `contract_cap`, neither for `block`), `action` | a scheduled-event trading window: block the entry or clip the size inside it; a `cap_ladder` rung is chosen from the closing BALANCE for the whole next rule-day (the first rule-day reads the starting balance, a zero/negative balance takes the floor rung, and `>` keeps an exact boundary in the lower rung), exactly like a balance-keyed `scaling_plan` |
 | `compliance` | `restriction`, `applies_to_execution: [automated\|manual]`, `materiality`, `action: block\|none`, `effect: condition` with a REQUIRED `condition` text | practical eligibility, never the mechanical account: `action: block` gates it, `effect: condition` lists an obligation the sim cannot prove |
+
+`inactivity` (ADR-0120): before the phase's first trade a `calendar_days` gap is measured from the
+day before that phase's `start_day` (the start day itself is an idle day until a trade happens);
+after a trade it is measured from the last trade date, and `trading_days` counts rule-days as
+before. A funded phase that begins after a pass gets its anchor from its own first bar. The
+overlay snapshot stores the last trade date so a resumed account keeps the anchor.
 
 Every rule kind requires `comparison` and `action` (its state transition) explicitly, and none of
 `basis`/`hwm_basis`, the threshold, `evaluated`/`mode`/`observed`, `reset`, `comparison` or `action`

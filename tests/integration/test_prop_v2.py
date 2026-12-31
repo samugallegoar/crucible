@@ -625,7 +625,9 @@ def test_inactivity_counts_the_gap_and_resets_on_a_fill() -> None:
             }
         ]
     )
-    evaluator = rl.Inactivity(ruleset.phases[0].rules[0], 50_000_000_000, Decimal(1))
+    evaluator = rl.Inactivity(
+        ruleset.phases[0].rules[0], 50_000_000_000, Decimal(1), dt.date(2024, 1, 8)
+    )
     day = dt.date(2024, 1, 8)
     assert evaluator.on_new_day(1, day) is False
     assert evaluator.on_new_day(2, day) is False

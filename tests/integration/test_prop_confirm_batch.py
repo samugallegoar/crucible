@@ -619,7 +619,7 @@ def test_review_model_is_complete_and_rendered_on_every_real_firm_ruleset() -> N
         by_firm.setdefault(ruleset.firm, []).append(ruleset)
         total += 1
     assert len(by_firm) == 6
-    assert total == 253
+    assert total == 265
     for firm, rulesets in by_firm.items():
         model = build_review_model(rulesets)
         lines = render_review(model)
