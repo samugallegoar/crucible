@@ -41,6 +41,7 @@ from crucible.prop.costs import (
     store_component_fees,
 )
 from crucible.prop.rules_schema import Commissions
+from tests.prop_verified import CONFIRMED_BY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -553,11 +554,10 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     The lock is the repository's record of what has and has not been confirmed (ADR-0107
     section 1): every file (the 201 earlier rulesets plus the 26 Topstep v2, 6 FTMO v2, 20
     MFFU v2 and 12 FundedNext v2 files of ADR-0119 and its follow-ups) must still load to the
-    SAME content hash and the SAME verification value the index states. Exactly the same 47
-    files of the one-off delegated confirmation of 2026-12-30 (ADR-0107 section 2: all of
-    Lucid and the FundedNext Flex plans) are verified, each by the agent it names; every other
-    file, including all 26 Topstep, 6 FTMO, 20 MFFU and 12 FundedNext v2 files, stays
-    unverified. The one
+    SAME content hash and the SAME verification value the index states. Exactly the 47 + 39
+    files of the two one-off delegated confirmations of 2026-12-30 and 2026-12-31 (ADR-0107
+    section 2, listed by id and version in ``tests/prop_verified.py``) are verified, each by the
+    agent its delegation names; every other file stays unverified. The one
     non-ruleset entry is the versioned upper-bound cost file (kind ``cost_assumption``), which
     carries a name and a sha256 and has no firm, version or verification to keep (ADR-0107,
     2026-11-23 owner decision).
@@ -591,18 +591,15 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     )
     confirmed = 0
     for entry in rulesets:
-        delegated = entry["firm"] == "lucid" or str(entry["ruleset_id"]).startswith(
-            "fundednext-futures-flex-"
-        )
+        key = (str(entry["ruleset_id"]), entry["version"])
+        delegated = key in CONFIRMED_BY
         confirmed += delegated
         assert entry["verification"] == ("verified" if delegated else "unverified")
         ruleset = load_ruleset(root / str(entry["path"]))
         assert ruleset.ruleset_sha256 == entry["ruleset_sha256"]
         assert ruleset.verification.status == entry["verification"]
-        assert ruleset.verification.confirmed_by == (
-            "Claude Sonnet 5.6 agent, delegated by the owner on 2026-12-30" if delegated else None
-        )
-    assert confirmed == 47
+        assert ruleset.verification.confirmed_by == CONFIRMED_BY.get(key)
+    assert confirmed == len(CONFIRMED_BY) == 47 + 39
     for entry in assumptions:
         assert entry["path"].startswith("rulesets/prop/cost_assumptions/")
         assert set(entry) == {"kind", "name", "assumption_kind", "path", "sha256"}

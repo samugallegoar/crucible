@@ -1,0 +1,25 @@
+confirmation_note: batch confirmation of 6 ruleset(s) in one interactive TTY session;
+  batch digest 12d70b8ad2aa62aac8af5ad46ed64b11bd0fb1c67fe22d8937570d9a597f35a6
+confirmed_at: '2026-12-31T18:40:34.072783Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2026-12-31
+rules_checked:
+- evaluation.eval_max_drawdown
+- evaluation.eval_daily_loss
+- evaluation.eval_max_contracts
+- evaluation.eval_flat_by
+- evaluation.compliance_no_unfair_advantage_automation
+- evaluation.compliance_no_copy_or_third_party_trading
+- evaluation.compliance_exchange_conduct
+- evaluation.eval_profit_target
+- evaluation.eval_consistency
+- evaluation.eval_monthly_subscription
+- evaluation.eval_reset_fee
+- sim_funded.funded_max_drawdown
+- sim_funded.funded_daily_loss
+- sim_funded.funded_scaling_plan
+- sim_funded.funded_flat_by
+- sim_funded.funded_consistency
+- sim_funded.funded_payout
+- sim_funded.funded_inactivity
+ruleset_sha256: e05d2e9ac8588ab43ff418ceb795b0d8890c1b123186b7e9edf0d81b51816cf4
+status: verified

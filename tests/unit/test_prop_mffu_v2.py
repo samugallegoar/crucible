@@ -12,7 +12,8 @@ the 80/20 base split (the 90/10 and 95/5 add-ons are recorded in RESEARCH.md, no
 declares conflict signature_evaluation_fee (plans-page list $233 / $467 / $125 selected vs the
 guide's $140 / $280 / $75) with the 50% current promotion declared on the fee as
 new_trader_50_off_first_evaluation.
-Every v2 file stays unverified; the v1 files are untouched siblings.
+6 v2 files (Rapid and Rapid EOD without DLL) were confirmed on 2026-12-31 (ADR-0107 section 2);
+the other v2 files stay unverified and the v1 files are untouched siblings.
 
 Engine runs below are hand-computed:
 - Rapid 50k: the funded limit is 4 weighted contracts (primary) and 5 (conflict sensitivity):
@@ -47,6 +48,7 @@ from crucible.prop.rules_schema import (
 )
 from crucible.prop.ruleset import PropRuleset, load_ruleset
 from crucible.prop.scenarios import scenario, scenarios
+from tests.prop_verified import CONFIRMED_BY
 
 ROOT = Path(__file__).resolve().parents[2]
 MFFU = ROOT / "rulesets" / "prop" / "mffu"
@@ -600,12 +602,12 @@ def _contracts(rule: MaxContractsRule) -> str:
     return str(rule.limit)
 
 
-def test_the_twenty_v2_files_exist_at_version_2_and_stay_unverified() -> None:
+def test_the_twenty_v2_files_exist_at_version_2_and_only_confirmed_ones_are_verified() -> None:
     assert len(FILES) == 20
     for path in FILES:
         ruleset = load_ruleset(path)
         assert ruleset.version == 2
-        assert ruleset.verified is False
+        assert ruleset.verified is ((ruleset.ruleset_id, 2) in CONFIRMED_BY), path.name
         assert ruleset.as_of == dt.date(2026, 12, 31), path.name
         assert ruleset.effective_from == dt.date(2026, 12, 31), path.name
         assert (MFFU / f"{ruleset.ruleset_id}.v1.yaml").is_file()

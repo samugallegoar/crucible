@@ -9,8 +9,9 @@ $516.99 / $666.99 with first-purchase promotions $129.99 / $269.99 / $349.99; th
 inactivity pause (22 December 2026 to 4 January 2027) is recorded as an immaterial not_modeled
 entry and the normal rule stays; the Direct page's one-trade-per-Monday-Friday-week sentence is
 recorded as a material not_modeled entry beside the 7-calendar-day inactivity rule from the
-inactivity article. Every other value agrees with today's pages. All 12 v2 files stay
-unverified; the 3 Flex v1 files are untouched and verified.
+inactivity article. Every other value agrees with today's pages. 9 of the 12 v2 files
+were confirmed on 2026-12-31 (not the 3 Rapid Daily ones, ADR-0107 section 2); the 3 Flex v1
+files are untouched and verified.
 
 Engine runs below are hand-computed on the funded phase:
 - Direct 50K: five days of +$580 give $2,900 cycle profit and Best Day $580 / $2,900 = exactly
@@ -42,6 +43,7 @@ from crucible.prop.confirm import confirm_batch, prepare_batch
 from crucible.prop.overlay import PropAccountOverlay
 from crucible.prop.promotions import resolve_promotions
 from crucible.prop.ruleset import PropRuleset, load_ruleset
+from tests.prop_verified import CONFIRMED_BY
 
 ROOT = Path(__file__).resolve().parents[2]
 FN = ROOT / "rulesets" / "prop" / "fundednext"
@@ -361,7 +363,7 @@ def test_the_twelve_v2_files_exist_at_version_2_and_flex_stays_v1() -> None:
     for path in FILES:
         ruleset = load_ruleset(path)
         assert ruleset.version == 2
-        assert ruleset.verified is False
+        assert ruleset.verified is ((ruleset.ruleset_id, 2) in CONFIRMED_BY), path.name
         assert ruleset.as_of == dt.date(2026, 12, 31), path.name
         assert ruleset.effective_from == dt.date(2026, 12, 31), path.name
         assert (FN / f"{ruleset.ruleset_id}.v1.yaml").is_file()
@@ -580,17 +582,18 @@ def test_the_inactivity_pause_is_recorded_and_direct_carries_the_weekly_wording(
             assert _rule(ruleset, rule_id, phase_id).max_gap == 30
 
 
-def test_confirm_review_selects_the_12_v2_files_and_skips_the_3_verified_flex_files() -> None:
+def test_confirm_review_selects_the_3_unconfirmed_v2_files_and_skips_the_12_verified() -> None:
     root = ROOT / "rulesets" / "prop"
     plan = prepare_batch(firm="fundednext", root=root)
+    unconfirmed = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
     assert {entry.path.name for entry in plan.pending} == {
-        f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED
+        f"{ruleset_id}.v2.yaml" for ruleset_id in unconfirmed
     }
-    assert len(plan.pending) == 12
+    assert len(plan.pending) == 3
     assert {entry.path.name for entry in plan.skipped} == {
-        f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")
-    }
-    assert len(plan.skipped) == 3
+        f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED if ruleset_id not in unconfirmed
+    } | {f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")}
+    assert len(plan.skipped) == 12
     assert {item.path.name for item in plan.left_out} == {
         f"{ruleset_id}.v1.yaml" for ruleset_id in EXPECTED
     }
@@ -599,8 +602,8 @@ def test_confirm_review_selects_the_12_v2_files_and_skips_the_3_verified_flex_fi
     result = confirm_batch(firm="fundednext", root=root, stdout=out, review_only=True)
     text = out.getvalue()
     assert result.written == ()
-    assert "batch review: firm FundedNext, 12 ruleset(s)" in text
-    assert "Skipped (already verified): 3" in text
+    assert "batch review: firm FundedNext, 3 ruleset(s)" in text
+    assert "Skipped (already verified): 12" in text
     assert "Left out (superseded): 12 file(s)" in text
     assert "fundednext-futures-flex-50k v1" in text
 

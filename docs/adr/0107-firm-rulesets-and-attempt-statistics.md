@@ -90,6 +90,31 @@ agent, not the owner, and the "rule ids the owner checked" in them were checked 
 owner-only rule is unchanged for every other ruleset, every later version of these 47 and every
 future confirmation.
 
+**Second one-off exception (2026-12-31).** On 2026-12-31 the owner delegated the same two steps, once
+more and separately, to a Claude Sonnet 5.6 agent for 58 version 2 rulesets (`ftmo` 6, `fundednext`
+12, `mffu` 16, `topstep` 24), on the condition that only files matching the firm's public pages of
+that day are confirmed. The agent confirmed these 39 with the batch form of the command, from a
+terminal; `confirmed_by` in each sidecar names the agent, not the owner, and the "rule ids the owner
+checked" in them were checked by the agent:
+
+- `ftmo` (6): `ftmo-futures-{growth,pro}-{50k,100k,150k}`.
+- `fundednext` (9): `fundednext-futures-direct-{50k,100k,150k}`,
+  `fundednext-futures-rapidpro-{25k,50k,100k}` and
+  `fundednext-futures-rapidpro-{25k,50k,100k}-dlladdon`.
+- `mffu` (6): `mffu-rapid-{25k,50k,100k,150k}` and `mffu-rapideod-{25k,50k}`.
+- `topstep` (18): every delegated `topstep-trading-combine-*` except the six
+  `*-no-activation-fee-daily-loss-limit` and `*-no-activation-fee-consistency-payout-daily-loss-limit`
+  files.
+
+19 of the 58 delegated files were **not** confirmed because the review found something to correct,
+and stay `unverified`: the 5 `mffu-builder-*` (the funded drawdown lock at +$100 is not modelled),
+the 6 Topstep No Activation Fee files with a daily loss limit (the monthly discount is missing), the 3
+`fundednext-futures-rapiddaily-*` (a declared assumption quotes another plan's rule), the 3
+`mffu-studio*` (a quoted banner changed) and the 2 `mffu-rapideod-*-dll` (the price is not declared
+as assumed). Besides these, 6 version 2 files were never delegated (4 `mffu-pro-*`, 2
+`topstep-labs-*`), nor was any Apex or superseded version 1 file. The owner-only rule is unchanged
+for every other ruleset, every later version of these 39 and every future confirmation.
+
 ### 3. Vocabulary extensions
 
 The firms' official pages name rules that C7a's vocabulary cannot express exactly. Each new kind or
