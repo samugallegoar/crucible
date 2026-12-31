@@ -1689,14 +1689,24 @@ The old Studio guide (17589665) returned 404 at 05:04:36Z; the Signature guide (
    formerly released under Studio are now Signature 5k, Signature 10k and Signature 20k.` The
    ruleset_ids stay `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k`; `program` is
    `Signature 10k` / `Signature 20k` / `Signature 5k`; platform is `Hyperprop, Tradovate` (the
-   guide: rules are the same on both); every attribution is re-sourced to the Signature guide with
-   today's hash; the rename sentence is a supporting source on the evaluation fee. All values agree
-   with v1: prices $140 / $280 / $75, targets $1,000 / $2,000 / $500, static MLL $500 / $1,000 /
-   $250, 10 / 20 / 5 micros, daily cap $5,000 / $10,000 / $2,500, 80/20 base split, minimum request
-   $250 / $250 / $100, inactivity 7 calendar days. New from December 17, 2026: the optional 90/10
-   and 95/5 profit-split add-ons (13.5) - the base plan stays 80/20. Two page discrepancies are
-   declared as `not_modeled` (13.4): the plans page's `Minimum trading days 1` vs the guide's
-   `None`, and the plans page's Christmas promo removing the daily profit cap until Jan 7 (ET).
+   guide: rules are the same on both); the rules and payouts are re-sourced to the Signature guide
+   with today's hash; the rename sentence is a supporting source on the evaluation fee. The
+   evaluation fee is the one rule value that differs from v1: the Signature guide's At a glance
+   table prints `Price (one-time) $75 $140 $280` while `/plans/signature` prints a struck-through
+   list price of `$233 / $467 / $125` (Signature 10k / 20k / 5k) and a price now of `$116.50 /
+   $233.50 / $62.50 "Based on current promotions"`. Recorded conflict `signature_evaluation_fee`
+   selects the more restrictive plans-page list price (`233 / 467 / 125`) as primary and the
+   guide's `140 / 280 / 75` as the alternative sensitivity scenario. The 50% current promotion is
+   declared on the fee as `new_trader_50_off_first_evaluation` (`multiplier: 0.5`, `ends_on:
+   unknown`, eligibility new customer first evaluation per the site header banner `New to MFFU?
+   Get 50% off your first eval.`); it applies only through a qualifying participant profile, so
+   the primary scenario charges the list price. All other values agree with v1: targets $1,000 /
+   $2,000 / $500, static MLL $500 / $1,000 / $250, 10 / 20 / 5 micros, daily cap $5,000 / $10,000 /
+   $2,500, 80/20 base split, minimum request $250 / $250 / $100, inactivity 7 calendar days. New
+   from December 17, 2026: the optional 90/10 and 95/5 profit-split add-ons (13.5) - the base plan
+   stays 80/20. Two page discrepancies are declared as `not_modeled` (13.4): the plans page's
+   `Minimum trading days 1` vs the guide's `None`, and the plans page's Christmas promo removing
+   the daily profit cap until Jan 7 (ET).
 6. **Everything else unchanged from v1 after checking today's pages.** Builder prices/targets/MLL/
    DLL/contracts/consistency/buffers/payout ladder, the Builder 150k payout-cap conflict ($3,500
    selected vs the guide's $4,500), Rapid 25k/100k/150k evaluation and funded values, Rapid EOD
@@ -1719,7 +1729,8 @@ The old Studio guide (17589665) returned 404 at 05:04:36Z; the Signature guide (
 | `mffu-rapid-{25k,50k}` | `not_modeled.active_account_count_limit` (immaterial) | quote = plan page five/three FAQ | quote = article's 8 December note (3 non-DLL / 5 DLL plans) | Rapid 25k/50k articles' 8 December 2026 note | None: one simulated attempt is one account |
 | `mffu-rapid-{25k,50k,100k,150k}` | `not_modeled.funded_scaling_schedule_unpublished` quote/description | cross article example 2 contracts / 3 minis | cross article example 5 contracts / 6 minis (only the Rapid 50k example named) | Cross Instrument Policy updated | None directly: the limit stays held at its starting value; the gap records that the article names a scaling plan without a schedule |
 | `mffu-pro-{50k,50k-1day,100k,150k}` | `not_modeled.pro_buffer_withdrawal_while_in_buffer` and `payout` supporting source | not_modeled material (60% withdrawal while in buffer allowed, unmodelled) | entry removed; payout rule cites `Withdrawal While in Buffer: No. Buffer must be cleared to be eligible for a payout` | payout policy overview changed | Model already required the whole buffer; now it is the firm's own rule (no change in simulated payouts, an unmodelled-gap warning is gone) |
-| `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k` | `program`, `platform`, attribution URL/quotes | Studio #001 / #002 / #003; Hyperprop; old Studio guide (404) | Signature 10k / 20k / 5k; Hyperprop, Tradovate; Signature guide 18543937 | Signature guide rename and platform sentence | None: all rule values agree (see 13.2 item 5) |
+| `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k` | `evaluation.evaluation_fee.amount_usd` (conflict `signature_evaluation_fee`) and the 50% promotion | 140 / 280 / 75 (guide price, no conflict) | 233 / 467 / 125 (plans-page struck-through list price; alternative guide 140 / 280 / 75); 50% promotion declared, `ends_on: unknown` | Signature guide `Price (one-time) $75 $140 $280` vs `/plans/signature` card `Profit cap removed $116.50 $233 Based on current promotions` (and the 20K/5K cards) | Higher evaluation fee reduces net cash by 93 / 187 / 50 USD per attempt vs v1 before any promotion; no effect on funded trading rules or payouts; a qualifying new-customer first-evaluation profile applies the 50% promotion to the list price (116.50 / 233.50 / 62.50) |
+| `mffu-studio001-10k`, `mffu-studio002-20k`, `mffu-studio003-5k` | `program`, `platform`, attribution URL/quotes | Studio #001 / #002 / #003; Hyperprop; old Studio guide (404) | Signature 10k / 20k / 5k; Hyperprop, Tradovate; Signature guide 18543937 | Signature guide rename and platform sentence | None beyond the evaluation-fee change above |
 | `mffu-studio00*-*` | `not_modeled` added | - | `signature_evaluation_minimum_trading_days` (immaterial) and `signature_christmas_promo_no_daily_profit_cap` (material) | Signature plans page vs guide | No simulated change (no rule added; the cap rule stays active) |
 | all 20 | `as_of`, `effective_from`, `version`, snapshot hashes/retrieved_at | 2026-11-22 (or 2026-11-24), v1 | 2026-12-31, v2, 20261231 hashes | today's pass | none |
 
@@ -1731,6 +1742,20 @@ components are the same (v1 -> v2 diff checked per field, and every source is re
 
 ### 13.4 Conflicts, assumptions and not_modeled added, changed or removed
 
+- **Added conflict `signature_evaluation_fee`** (Signature 3 files, rule `evaluation_fee`, field
+  `amount_usd`): selected `233` / `467` / `125` from `/plans/signature` (the struck-through list
+  price on the Signature 10K / 20K / 5K cards; quote `Signature 10K Formerly Studio #001 Profit
+  cap removed $116.50 $233 Based on current promotions`, and the matching 20K/5K cards) vs
+  alternative `140` / `280` / `75` from the Signature guide's At a glance `Price (one-time) $75
+  $140 $280`. Same firm, plan, size, product and retrieval date; the more restrictive list price
+  is primary and the guide price is the sensitivity scenario `signature_evaluation_fee#0`, which
+  changes `evaluation_fee.amount_usd` to `140` / `280` / `75`. The plans page's 50% current
+  promotion is a `new_trader_50_off_first_evaluation` promotion on the same fee (`multiplier:
+  0.5`, `starts_on`/`purchase_on_or_after: 2026-12-31`, `ends_on: unknown`, `requires:
+  {account_purchase: new, discount_taken: first_evaluation_50_off}`, sourced from the site header
+  `New to MFFU? Get 50% off your first eval.`); the eligibility is the header banner's new
+  customer first evaluation and the end date is not stated (`unknown`). It is never applied
+  without a qualifying participant profile, so the primary scenario charges the list price.
 - **Replaced conflict `mffu-rapid-50k.rapid_funded_contract_limit`**: selected 4 (plans page
   Sim-Funded `4 / 40`) vs alternative 5 (Rapid 50k article funded `Max Contracts: 5 minis / 50
   micros`); the old selected 2 (Cross Instrument Policy's old example) is gone. The scenario
@@ -1776,19 +1801,15 @@ components are the same (v1 -> v2 diff checked per field, and every source is re
   at the time of purchase and cannot be changed on an existing account.` and the payout table prints
   `* 80/20` and `* 90/10 or 95/5 available as add-ons`. The optional purchase is not modelled; the
   three Signature files keep the base plan at 80/20.
-- **Signature plans-page price discrepancy (flagged for the owner)**: the Signature guide's At a
-  glance table prints `Price (one-time) $75 $140 $280`, while `/plans/signature` carries
-  `listCents` 12500 / 23300 / 46700 ($125 / $233 / $467) with a 50% current-promotion offer
-  ($62.50 / $116.50 / $233.50). The files keep the guide's list price as in v1; a fee conflict was
-  not added because the pages disagree on what the list price is (the plan page's payload calls
-  $125/$233/$467 the list price, the guide calls $75/$140/$280 the one-time price). Flagged.
 - **Signature evaluation minimum trading days 1 / Christmas promo no daily cap** are declared in
-  the files' `not_modeled` (see 13.4), not modelled.
+  the files' `not_modeled` (see 13.4), not modelled. The Signature plans-page price is not an
+  open question: it is the declared conflict `signature_evaluation_fee` (13.4) and a v1 -> v2
+  value change (13.3), with the 50% promotion declared on the evaluation fee.
 
 ### 13.6 Verification of v2
 
 `crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
-exits 0 on all 20 v2 files: **875 attributions, 0 synthetic, 0 mismatches** - every quote resolves
+exits 0 on all 20 v2 files: **884 attributions, 0 synthetic, 0 mismatches** - every quote resolves
 to its own snapshot's bytes (tags-stripped second pass), every hash resolves and the retrieved_at
 matches the 20261231 manifest. The 201 pre-existing ruleset hashes and the 47 verified files are
 unchanged (same Lucid 44 + FundedNext Flex 3); 20 new unverified v2 entries join `INDEX.json`.
@@ -1804,4 +1825,4 @@ the Signature guide (18543937) and states the rename and every value, so the "pa
 reason no longer holds: the v2 files are fully re-sourced and verifiable. They remain
 **unverified** because only the owner confirms a ruleset (the delegated one-off confirmation of
 2026-12-30 did not cover MFFU, and no `crucible prop confirm` was run in this pass). The three
-ruleset_ids are kept, and the original open questions in 13.5 remain for the owner.
+ruleset_ids are kept, and the remaining open questions in 13.5 remain for the owner.

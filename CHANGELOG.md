@@ -23,14 +23,19 @@ kind of change is recorded).
   reading) under `pro_funded_micro_limit_literal_per_instrument`. Studio is renamed Signature
   5k/10k/20k (ruleset_ids kept), re-sourced to the Signature guide, with the rename sentence
   quoted and the base split 80/20 (the 90/10 and 95/5 add-ons are recorded in RESEARCH.md); the
-  plans page's `Minimum trading days 1` vs the guide's `None` and its Christmas promo removing
-  the daily profit cap until Jan 7 (ET) are declared in `not_modeled`. Every other value agrees
-  with today's pages.
+  evaluation fee is the one v1 -> v2 value that changes: conflict `signature_evaluation_fee`
+  selects the plans-page struck-through list price ($233 / $467 / $125 for 10k / 20k / 5k) over
+  the Signature guide's $140 / $280 / $75 (sensitivity scenario `signature_evaluation_fee#0`),
+  with the plans page's 50% current promotion declared as `new_trader_50_off_first_evaluation`
+  (`multiplier: 0.5`, `ends_on: unknown`, applied only through a qualifying participant profile);
+  the plans page's `Minimum trading days 1` vs the guide's `None` and its Christmas promo
+  removing the daily profit cap until Jan 7 (ET) are declared in `not_modeled`. Every other value
+  agrees with today's pages.
 - **Docs/tests:** `rulesets/prop/mffu/RESEARCH.md` section 13 (20261231 snapshots, the v1 -> v2
-  value table, conflicts/assumptions/not_modeled, unmodelled products, the plans-page price
-  discrepancy), `tests/unit/test_prop_mffu_v2.py` (typed values plus hand-computed Rapid 50k
-  limit/conflict scenarios, Pro per-instrument cap and Pro buffer-cleared payout runs), the INDEX
-  count (`253` ruleset entries; the verified set is still exactly 47), `docs/COMPATIBILITY.md`.
+  value table, conflicts/assumptions/not_modeled, unmodelled products), `tests/unit/test_prop_mffu_v2.py`
+  (typed values plus hand-computed Rapid 50k limit/conflict scenarios, Pro per-instrument cap,
+  Pro buffer-cleared payout runs and the three Signature fee-conflict scenarios), the INDEX count
+  (`253` ruleset entries; the verified set is still exactly 47), `docs/COMPATIBILITY.md`.
 - **No engine change and no golden fixture changed.** All 201 v1 hashes and all 47 verified
   rulesets are unchanged; the 20 new v2 entries join `INDEX.json` unverified.
 

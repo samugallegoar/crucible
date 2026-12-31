@@ -102,7 +102,38 @@ commissions:
       the bound therefore fills only clearing and other, so one ES side is 2.34 + 0.50 + 0.50 = 3.34 USD
       (not 5.36).'
     synthetic: false
-conflicts: []
+conflicts:
+- conflict_id: signature_evaluation_fee
+  rule_id: evaluation_fee
+  field: amount_usd
+  selected_value: '125'
+  alternatives:
+  - value: '75'
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: At a glance Signature 5k Signature 10k Signature 20k Account size $5,000 $10,000 $20,000
+        Price (one-time) $75 $140 $280
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: At a glance, Price (one-time)
+      synthetic: false
+  selected_source:
+    url: https://myfundedfutures.com/plans/signature
+    quote: 'Signature 5K Formerly Studio #003 Profit cap removed $62.50 $125 Based on current promotions'
+    snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+    retrieved_at: '2026-12-31T05:04:57Z'
+    section: Signature 5K Evaluation card, struck-through list price $125 and price now $62.50 Based
+      on current promotions
+    synthetic: false
+  rationale: Same firm, plan (Signature 5k), size ($5,000), product and retrieval date. The Signature
+    guide's At a glance table prints Price (one-time) $75 $140 $280 ($75 for Signature 5k), while
+    the Signature plans page prints Signature 5K with a struck-through list price of $125 and a price
+    now of $62.50 "Based on current promotions". The pages disagree on the one-time cost; the more
+    restrictive list price ($125) is selected as primary and the guide's $75 is the sensitivity scenario
+    signature_evaluation_fee#0. The plans page's 50% current promotion is declared on the fee as
+    new_trader_50_off_first_evaluation and applies only through a qualifying participant profile;
+    the primary scenario charges the list price.
+  applicability_checked: true
 verification:
   status: unverified
 phases:
@@ -412,24 +443,48 @@ phases:
   fees:
   - kind: fee
     rule_id: evaluation_fee
-    description: One-time evaluation fee of $75.00, not a subscription. The amount is the list price in
-      the site's product configuration or the plan page; a coupon code is a campaign and never a product
-      value. The product was renamed ("The plans formerly released under Studio are now Signature 5k,
-      Signature 10k and Signature 20k").
+    description: One-time evaluation fee of $125.00 (the list price on the Signature plans page, struck
+      through; the page shows a price now of $62.50 "Based on current promotions"), not a subscription.
+      Recorded conflict signature_evaluation_fee - the Signature guide's At a glance table prints Price
+      (one-time) $75 $140 $280 while /plans/signature prints a struck-through list price of $125 and
+      a price now of $62.50 "Based on current promotions". The more restrictive list price ($125) is
+      selected and the guide's $75 is the sensitivity scenario signature_evaluation_fee#0. The 50%
+      current promotion is declared on this fee as new_trader_50_off_first_evaluation (eligibility
+      is new customer first evaluation per the site header banner; end date not stated, ends_on unknown)
+      and applies only through a qualifying participant profile, so the primary scenario charges the
+      list price. The product was renamed ("The plans formerly released under Studio are now Signature
+      5k, Signature 10k and Signature 20k").
     fee_kind: evaluation
-    amount_usd: '75.00'
+    amount_usd: '125.00'
     when: at_start
     comparison: '>='
     action: charge
     source:
-      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
-      quote: At a glance Signature 5k Signature 10k Signature 20k Account size $5,000 $10,000 $20,000
-        Price (one-time) $75 $140 $280
-      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
-      retrieved_at: '2026-12-31T05:04:40Z'
-      section: At a glance, Price (one-time)
+      url: https://myfundedfutures.com/plans/signature
+      quote: 'Signature 5K Formerly Studio #003 Profit cap removed $62.50 $125 Based on current promotions'
+      snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+      retrieved_at: '2026-12-31T05:04:57Z'
+      section: Signature 5K Evaluation card, struck-through list price $125 and price now $62.50 Based
+        on current promotions
       synthetic: false
     evidence: official_quote
+    promotions:
+    - id: new_trader_50_off_first_evaluation
+      field: amount_usd
+      multiplier: '0.5'
+      starts_on: '2026-12-31'
+      ends_on: unknown
+      purchase_on_or_after: '2026-12-31'
+      requires:
+        account_purchase: new
+        discount_taken: first_evaluation_50_off
+      source:
+        url: https://myfundedfutures.com/plans/signature
+        quote: New to MFFU? Get 50% off your first eval.
+        snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+        retrieved_at: '2026-12-31T05:04:57Z'
+        section: site header, the first-evaluation offer banner (end date not stated, unknown)
+        synthetic: false
     supporting_sources:
     - url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
       quote: The plans formerly released under Studio are now Signature 5k, Signature 10k and Signature

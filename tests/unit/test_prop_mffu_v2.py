@@ -6,9 +6,12 @@ evaluation cap is 4 minis / 40 micros for new purchases (the 8 December 2026 not
 cap is the 4 / 40 row of the plans page, with the article's 5 minis reading as the sensitivity
 scenario; the four Rapid files quote the evaluation table with its unmodelled w/ DLL column; the
 four Pro files drop the obsolete `pro_buffer_withdrawal_while_in_buffer` entry and model the funded
-"3 mini / 3 micro" contract row literally per instrument (the restrictive reading); the three
+"3 mini / 3 micro" contract row literally per instrument (the restrictive reading); - the three
 Studio files are the renamed Signature 5k/10k/20k plans, re-sourced to the Signature guide with
-the 80/20 base split (the 90/10 and 95/5 add-ons are recorded in RESEARCH.md, not modelled).
+the 80/20 base split (the 90/10 and 95/5 add-ons are recorded in RESEARCH.md, not modelled); each
+declares conflict signature_evaluation_fee (plans-page list $233 / $467 / $125 selected vs the
+guide's $140 / $280 / $75) with the 50% current promotion declared on the fee as
+new_trader_50_off_first_evaluation.
 Every v2 file stays unverified; the v1 files are untouched siblings.
 
 Engine runs below are hand-computed:
@@ -31,8 +34,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from crucible.data.exchange_fees import ParticipantProfile
 from crucible.execution.interfaces import AccountMarks
 from crucible.prop.overlay import PropAccountOverlay
+from crucible.prop.promotions import resolve_promotions
 from crucible.prop.rules_schema import (
     DailyLossRule,
     MaxContractsRule,
@@ -51,6 +56,8 @@ INSTRUMENTS = {"ES", "NQ", "YM", "RTY", "MES", "MNQ", "MYM", "M2K"}
 ES/NQ/RTY at $4.68, YM at $5.76 and MES/MNQ/MYM/M2K at $1.90 per round trip."""
 MICROS = {"MES", "MNQ", "MYM", "M2K"}
 
+SIGNATURE_GUIDE = "dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028"
+PLANS_SIGNATURE = "e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca"
 TODAY = {
     "029642074ca2ba984e31ffce17cdb361962df4230c685c18b1ffc1812a9af8dd": "2026-12-31T05:03:51Z",
     "046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175": "2026-12-31T05:04:33Z",
@@ -489,7 +496,7 @@ EXPECTED = {
         "dd_kind": "static_drawdown",
         "eval_contracts": "1",
         "funded_contracts": "1",
-        "fee": "140.00",
+        "fee": "233.00",
         "eval_dll": None,
         "funded_dll": None,
         "min_days": None,
@@ -512,7 +519,7 @@ EXPECTED = {
         "dd_kind": "static_drawdown",
         "eval_contracts": "2",
         "funded_contracts": "2",
-        "fee": "280.00",
+        "fee": "467.00",
         "eval_dll": None,
         "funded_dll": None,
         "min_days": None,
@@ -535,7 +542,7 @@ EXPECTED = {
         "dd_kind": "static_drawdown",
         "eval_contracts": "0.5",
         "funded_contracts": "0.5",
-        "fee": "75.00",
+        "fee": "125.00",
         "eval_dll": None,
         "funded_dll": None,
         "min_days": None,
@@ -843,11 +850,12 @@ def test_studio_is_renamed_signature_and_sourced_from_the_signature_guide(name: 
     assert ruleset.program.startswith("Signature ")
     assert ruleset.ruleset_id.startswith("mffu-studio")
     fee = _rule(ruleset, "evaluation", "evaluation_fee")
-    assert fee.source.url.endswith("/18543937-signature-plans-a-comprehensive-guide")
+    assert fee.source.url == "https://myfundedfutures.com/plans/signature"
     support = " ".join(source.quote for source in fee.supporting_sources)
     assert (
         "formerly released under Studio are now Signature 5k, Signature 10k and Signature 20k"
     ) in support
+    assert any(conflict.conflict_id == "signature_evaluation_fee" for conflict in ruleset.conflicts)
     payout = _rule(ruleset, "funded", "payout")
     assert str(payout.split) == "0.8"
     assert "80/20" in payout.source.quote
@@ -865,6 +873,91 @@ def test_studio_is_renamed_signature_and_sourced_from_the_signature_guide(name: 
     # no minimum-trading-day rule was added: it would be inert
     evaluation = ruleset.phase("evaluation")
     assert not any(rule.kind == "min_trading_days" for rule in evaluation.pass_conditions)
+
+
+@pytest.mark.parametrize(
+    ("name", "primary", "alternative", "discounted"),
+    [
+        ("mffu-studio001-10k.v2.yaml", "233", "140", "116.50"),
+        ("mffu-studio002-20k.v2.yaml", "467", "280", "233.50"),
+        ("mffu-studio003-5k.v2.yaml", "125", "75", "62.50"),
+    ],
+)
+def test_the_signature_fee_conflict_scenarios_charge_different_fees(
+    name: str, primary: str, alternative: str, discounted: str
+) -> None:
+    """Primary = the plans-page struck-through list price; alternative = the guide price.
+
+    The 50% current promotion is only a declared promotion: without a qualifying participant
+    profile neither the primary scenario nor resolve_promotions applies it.
+    """
+    ruleset = load_ruleset(MFFU / name)
+    (conflict,) = ruleset.conflicts
+    assert conflict.conflict_id == "signature_evaluation_fee"
+    assert conflict.rule_id == "evaluation_fee"
+    assert conflict.field == "amount_usd"
+    assert conflict.selected_value == primary
+    assert [alt.value for alt in conflict.alternatives] == [alternative]
+    assert conflict.selected_source.url == "https://myfundedfutures.com/plans/signature"
+    assert primary in conflict.selected_source.quote
+    assert "Based on current promotions" in conflict.selected_source.quote
+    assert conflict.selected_source.snapshot_sha256 == PLANS_SIGNATURE
+    assert conflict.alternatives[0].source.snapshot_sha256 == SIGNATURE_GUIDE
+    assert alternative in conflict.alternatives[0].source.quote
+    assert [item.scenario_id for item in scenarios(ruleset)] == [
+        "primary",
+        "signature_evaluation_fee#0",
+    ]
+    primary_fee = _rule(scenarios(ruleset)[0].ruleset, "evaluation", "evaluation_fee")
+    alternative_fee = _rule(
+        scenario(ruleset, "signature_evaluation_fee#0").ruleset, "evaluation", "evaluation_fee"
+    )
+    assert primary_fee.amount_usd == Decimal(primary)
+    assert alternative_fee.amount_usd == Decimal(alternative)
+    assert primary_fee.amount_usd != alternative_fee.amount_usd
+    assert primary_fee.amount_usd != Decimal(discounted)
+    from crucible.prop.attempt import _fees
+
+    primary_charge = _fees(
+        scenarios(ruleset)[0].ruleset,
+        dt.date(2024, 1, 8),
+        dt.date(2024, 1, 10),
+        passed=False,
+        resets_purchased=0,
+    )
+    alternative_charge = _fees(
+        scenario(ruleset, "signature_evaluation_fee#0").ruleset,
+        dt.date(2024, 1, 8),
+        dt.date(2024, 1, 10),
+        passed=False,
+        resets_purchased=0,
+    )
+    assert primary_charge.evaluation_usd == Decimal(primary)
+    assert alternative_charge.evaluation_usd == Decimal(alternative)
+    assert primary_charge.evaluation_usd != alternative_charge.evaluation_usd
+
+    base, outcome = resolve_promotions(ruleset, None)
+    assert _rule(base, "evaluation", "evaluation_fee").amount_usd == Decimal(primary)
+    assert outcome.applied == ()
+    fee = _rule(ruleset, "evaluation", "evaluation_fee")
+    assert [promotion.id for promotion in fee.promotions] == ["new_trader_50_off_first_evaluation"]
+    promotion = fee.promotions[0]
+    assert promotion.multiplier == Decimal("0.5")
+    assert promotion.ends_on == "unknown"
+    assert promotion.requires == {
+        "account_purchase": "new",
+        "discount_taken": "first_evaluation_50_off",
+    }
+    profile = ParticipantProfile.from_mapping(
+        {
+            "account_purchase": "new",
+            "discount_taken": "first_evaluation_50_off",
+            "purchase_date": "2026-12-31",
+        }
+    )
+    promoted, outcome = resolve_promotions(ruleset, profile)
+    assert _rule(promoted, "evaluation", "evaluation_fee").amount_usd == Decimal(discounted)
+    assert "new_trader_50_off_first_evaluation" in outcome.applied_ids
 
 
 def test_the_builder_150k_payout_cap_conflict_is_preserved() -> None:

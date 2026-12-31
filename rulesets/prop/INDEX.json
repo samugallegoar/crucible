@@ -1579,7 +1579,7 @@
       "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-studio001-10k.v2.yaml",
       "ruleset_id": "mffu-studio001-10k",
-      "ruleset_sha256": "08665d80f00c2e368f77d7e68b1d9d8eeef7957cced39708d1a55eeaeec81271",
+      "ruleset_sha256": "b5a4a26113d35d2e757df4d7505191d3199a4b75b4f02943b13000be3b3cac56",
       "verification": "unverified",
       "version": 2
     },
@@ -1595,7 +1595,7 @@
       "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-studio002-20k.v2.yaml",
       "ruleset_id": "mffu-studio002-20k",
-      "ruleset_sha256": "c04bc6835404125f4168a7f3e0991e0e828becd7e31eff45cfd7559dde83f96c",
+      "ruleset_sha256": "2d179df8a4c50a5c2bbdc3fa2f2df69e6d719ab81a9f852f0b5dea61da1ad5d7",
       "verification": "unverified",
       "version": 2
     },
@@ -1611,7 +1611,7 @@
       "firm": "mffu",
       "path": "rulesets/prop/mffu/mffu-studio003-5k.v2.yaml",
       "ruleset_id": "mffu-studio003-5k",
-      "ruleset_sha256": "b7f11165bae032770799ba7eb5a1109be71db30ce12a64571a3f96af52a67cbf",
+      "ruleset_sha256": "84a2a9245362ae68226dd0ccdbf5daf902c6a2753bb3dd73f16e8c44ac781f4b",
       "verification": "unverified",
       "version": 2
     },
