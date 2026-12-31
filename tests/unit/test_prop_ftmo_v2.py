@@ -6,8 +6,8 @@ is now the per-payout-cycle Consistency Rule (40% Growth / 50% Pro, ``applies_to
 request-cadence gates are gone because today's pages no longer state them, ``funded_inactivity``
 is 30 calendar days ("may be closed" read restrictively) with the old warning entry removed, and
 NKD is removed from the instruments and the per-side costs while the evaluation values, targets,
-drawdown, consistency, contracts, fees and commissions are unchanged. Every v2 file stays
-unverified; the v1 files are untouched siblings.
+drawdown, consistency, contracts, fees and commissions are unchanged. All 6 v2 files were
+confirmed on 2026-12-31 (ADR-0107 section 2); the v1 files are untouched siblings.
 
 The engine runs below are hand-computed on the funded phase:
 - Growth: days +400 / +400 / +200 have Best Day 400/1000 = exactly 40%, so the payout is allowed
@@ -36,6 +36,7 @@ from crucible.execution.interfaces import AccountMarks
 from crucible.prop.overlay import PropAccountOverlay
 from crucible.prop.rules_schema import is_pass_condition
 from crucible.prop.ruleset import PropRuleset, load_ruleset
+from tests.prop_verified import CONFIRMED_BY
 
 ROOT = Path(__file__).resolve().parents[2]
 FTMO = ROOT / "rulesets" / "prop" / "ftmo"
@@ -179,12 +180,12 @@ def _sources(ruleset: PropRuleset):
     return found
 
 
-def test_the_six_v2_files_exist_at_version_2_and_stay_unverified() -> None:
+def test_the_six_v2_files_exist_at_version_2_and_only_confirmed_ones_are_verified() -> None:
     assert len(FILES) == 6
     for path in FILES:
         ruleset = load_ruleset(path)
         assert ruleset.version == 2
-        assert ruleset.verified is False
+        assert ruleset.verified is ((ruleset.ruleset_id, 2) in CONFIRMED_BY), path.name
         assert ruleset.as_of == dt.date(2026, 12, 30), path.name
         assert ruleset.effective_from == dt.date(2026, 12, 30), path.name
         assert (FTMO / f"{ruleset.ruleset_id}.v1.yaml").is_file()

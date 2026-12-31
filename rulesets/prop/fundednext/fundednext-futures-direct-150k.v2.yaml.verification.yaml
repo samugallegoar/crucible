@@ -1,0 +1,17 @@
+confirmation_note: batch confirmation of 9 ruleset(s) in one interactive TTY session;
+  batch digest 2547f7ad1557545a7459dda310f3e2999b553ae7e4cef8d1382d773a3125a544
+confirmed_at: '2026-12-31T18:41:26.487705Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2026-12-31
+rules_checked:
+- fundednext_account.funded_max_loss_limit
+- fundednext_account.funded_daily_loss
+- fundednext_account.funded_contract_limit
+- fundednext_account.funded_flat_by
+- fundednext_account.funded_performance_reward
+- fundednext_account.funded_perpetual_consistency
+- fundednext_account.funded_compliance_copy_and_group_trading
+- fundednext_account.funded_compliance_account_sharing
+- fundednext_account.funded_inactivity
+- fundednext_account.account_purchase_fee
+ruleset_sha256: ec033a1721afa168840fdb0e00f9e5379bbb0fe3656ededea4063b7db3d290cf
+status: verified

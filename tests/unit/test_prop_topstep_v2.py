@@ -17,6 +17,7 @@ import pytest
 from crucible.prop.rules_schema import ScalingStep
 from crucible.prop.ruleset import PropRuleset, load_ruleset
 from crucible.prop.scenarios import scenarios
+from tests.prop_verified import CONFIRMED_BY
 
 ROOT = Path(__file__).resolve().parents[2] / "rulesets" / "prop" / "topstep"
 COMBINE = sorted(ROOT.glob("topstep-trading-combine-*.v2.yaml"))
@@ -38,13 +39,13 @@ def _rule(ruleset: PropRuleset, phase_id: str, rule_id: str):
     raise AssertionError(f"{ruleset.ruleset_id}: no rule {phase_id}.{rule_id}")
 
 
-def test_the_24_combine_v2_files_exist_at_version_2_and_stay_unverified() -> None:
+def test_the_24_combine_v2_files_exist_at_version_2_and_only_confirmed_ones_are_verified() -> None:
     assert len(COMBINE) == 24
     assert len(LABS) == 2
     for path in COMBINE + LABS:
         ruleset = load_ruleset(path)
         assert ruleset.version == 2
-        assert ruleset.verified is False
+        assert ruleset.verified is ((ruleset.ruleset_id, 2) in CONFIRMED_BY), path.name
         assert ruleset.as_of.isoformat() == "2026-12-30"
         # the v1 file is still present and is never superseded by an edit
         assert (ROOT / f"{ruleset.ruleset_id}.v1.yaml").is_file()

@@ -8,6 +8,18 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: 39 more prop-firm rulesets are verified, 86 in all (second one-off delegation, ADR-0107 section 2)
+- On 2026-12-31 the owner delegated the review and the `crucible prop confirm` step for 58 version 2
+  rulesets, once more, to a Claude Sonnet 5.6 agent, on the condition that only files matching that
+  day's public pages are confirmed. It confirmed 39: 6 `ftmo`, 9 `fundednext`, 6 `mffu` and 18
+  `topstep`. The other 19 delegated files stay `unverified` because the review found something to
+  correct. Each new `*.verification.yaml` names the agent in `confirmed_by`; the owner-only rule is
+  unchanged.
+- No ruleset file or content hash changed. `rulesets/prop/INDEX.json` now reports 86 files as
+  `verified` and 179 as `unverified`. Results computed on the newly confirmed files are no longer
+  labelled `unverified_ruleset` and their prop verdict no longer carries the `ruleset_unverified`
+  blocker; every other blocker still applies.
+
 ### Fixed: FundedNext Direct weekly inactivity entry is immaterial after ADR-0120
 - With the ADR-0120 calendar-day anchor fix (commit `32ae8bba4b`), a complete Monday-Friday week
   without a trade is always caught by the 7-day inactivity rule by the start of the next Monday's
