@@ -40,8 +40,8 @@ evaluator.
   as the first idle day when no trade is placed by its cutoff, so `max_gap: 7` must fail on the
   Monday after a Monday purchase, not one day later.
 - **Keep the rule-day count as a conservative reading.** Rejected: it is optimistic, not
-  conservative (it let an idle account survive 9-42 calendar days beyond the stated limit), and it
-  contradicted every firm's wording.
+  conservative (an idle account failed only 9 calendar days after its start under a 7-day limit and
+  42 under a 30-day limit), and it contradicted the calendar-day wording of the pages.
 - **Special-case the first phase in the overlay.** Rejected: the rule belongs to the evaluator; the
   funded phase must receive the same rule from its own `start_day`, and the snapshot must round-trip
   it.
