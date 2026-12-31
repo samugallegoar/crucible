@@ -566,8 +566,12 @@ def test_the_inactivity_pause_is_recorded_and_direct_carries_the_weekly_wording(
     assert "January 4, 2027" in pause.source.quote
     if EXPECTED[ruleset.ruleset_id]["plan"] == "direct":
         weekly = entries["direct_inactivity_trading_week_requirement"]
-        assert weekly.materiality == "material"
+        assert weekly.materiality == "immaterial"
         assert "at least one trade per week (Monday through Friday)" in weekly.source.quote
+        assert "7 calendar days" in weekly.description
+        assert "7 consecutive calendar days of no trades" in weekly.description
+        assert "partial week of the purchase" in weekly.description
+        assert "full Monday-Friday week is already enforced" in (weekly.becomes_immaterial_if or "")
         assert _rule(ruleset, "funded_inactivity", "fundednext_account").max_gap == 7
     else:
         assert "direct_inactivity_trading_week_requirement" not in entries

@@ -546,16 +546,24 @@ not_modeled:
     section: Note
     synthetic: false
 - rule: direct_inactivity_trading_week_requirement
-  description: Material. The Direct Account page (and the Trading Objectives page) says the Direct Funded
-    Account must record at least one trade per week (Monday through Friday) and that a week without any
-    trade breaches the account for inactivity, while the inactivity article states a 7-consecutive-calendar-day
-    period for Direct. The engine models the 7-day inactivity rule from the inactivity article; a calendar-week
-    activity rule (one trade in every Monday-Friday week) has no exact rule kind and is not modelled,
-    so a funded Direct account could survive a calendar week with no trade when the week-level reading
-    would breach it.
-  materiality: material
-  becomes_immaterial_if: becomes immaterial if the 7-calendar-day and Monday-Friday weekly readings are
-    confirmed identical for the account start rule
+  description: >-
+    Immaterial. The Direct Account page says "Yes, to keep your account active, you must place at
+    least one trade per week (Monday through Friday). If you don't place any trade during a trading
+    week, your account will be breached due to inactivity ." and the Trading Objectives page says
+    the Direct Funded Account needs a minimum of one trade per week, while the inactivity article
+    states "For Futures Direct Account only, the inactivity period is for 7 calendar days." and
+    "Direct Accounts: Marked as inactive and deactivated after 7 consecutive calendar days of no
+    trades." With ADR-0120 the 7-day rule counts calendar days from the day before the phase's own
+    start before the first trade, so any complete Monday-Friday week with no trade has gap at least
+    8 by the start of the next Monday's rule-day at the latest and is always caught by the 7-day
+    rule; the weekly wording adds no restriction for a full week. The only open point is the
+    partial week of the purchase (for example a Wednesday purchase: the weekly wording does not
+    say whether a trade is required by that Friday, while the 7-day rule allows until the
+    following week), which can only move a first idle breach by days at the very start and is
+    immaterial.
+  materiality: immaterial
+  becomes_immaterial_if: becomes material if a rule is needed for the purchase partial week; the
+    full Monday-Friday week is already enforced by the 7-day inactivity rule
   source:
     url: https://helpfutures.fundednext.com/en/articles/17430065-fundednext-futures-direct-account-all-rules
     quote: Yes, to keep your account active, you must place at least one trade per week (Monday through

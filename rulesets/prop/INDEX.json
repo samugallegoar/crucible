@@ -835,7 +835,7 @@
       "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-direct-100k.v2.yaml",
       "ruleset_id": "fundednext-futures-direct-100k",
-      "ruleset_sha256": "5bfad774e69f015cfad50e78d0d6b1a87ba0933c60953456f6a7e4d6814faa8a",
+      "ruleset_sha256": "836bdd19114cf4ce0f14c094ddb81e3b606511fdec8bb427c18a6347df69b786",
       "verification": "unverified",
       "version": 2
     },
@@ -851,7 +851,7 @@
       "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-direct-150k.v2.yaml",
       "ruleset_id": "fundednext-futures-direct-150k",
-      "ruleset_sha256": "2b2b8c1b199132fbd49ce37feedffdc4fc2cf212f17b0aaff00d39da56e583d8",
+      "ruleset_sha256": "ec033a1721afa168840fdb0e00f9e5379bbb0fe3656ededea4063b7db3d290cf",
       "verification": "unverified",
       "version": 2
     },
@@ -867,7 +867,7 @@
       "firm": "fundednext",
       "path": "rulesets/prop/fundednext/fundednext-futures-direct-50k.v2.yaml",
       "ruleset_id": "fundednext-futures-direct-50k",
-      "ruleset_sha256": "d60caaa446c13988d989cf6c55072e16e4ba1637f975b9f54e704c8727e9d8ca",
+      "ruleset_sha256": "d4fdadc1ee3f831f588c0ee34237126528fb538f4ac3a403045218494585f40b",
       "verification": "unverified",
       "version": 2
     },

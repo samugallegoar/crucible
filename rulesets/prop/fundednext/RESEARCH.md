@@ -2343,16 +2343,23 @@ verify the three verified files did not change.
    with that quote. The engine has no calendar-window suspension; a counterfactual historical run
    uses data strictly before 2025-01-01 and cannot reach the pause window, so the entry is
    immaterial in this engine (`becomes_immaterial_if` names dates in the pause window).
-4. **Direct inactivity wording disagreement (3 Direct files).** Today's Direct Account page and
-   Trading Objectives page say the Direct account must record at least one trade per week (Monday
-   through Friday) and a week without a trade breaches for inactivity, while the inactivity article
-   still says Direct Accounts are breached after "7 consecutive calendar days of no trades." The
-   explicit 7-day inactivity rule remains primary (`funded_inactivity`, 7 calendar days); the
-   Monday-Friday weekly requirement cannot be expressed exactly (no calendar-week rule kind; a
-   rolling `activity_requirement` window is not a Monday-Friday week, and a `conflict` scenario
-   can only replace a field on an existing rule, not swap rule kind), so it is recorded as the
-   material `not_modeled` entry `direct_inactivity_trading_week_requirement` with the Direct
-   page's quote and reported as an unresolved page disagreement. It is not an inert conflict.
+4. **Direct inactivity wording disagreement (3 Direct files).** Today's Direct Account page says
+   "Yes, to keep your account active, you must place at least one trade per week (Monday through
+   Friday). If you don't place any trade during a trading week, your account will be breached due
+   to inactivity ." and the Trading Objectives page says the Direct Funded Account needs a minimum
+   of one trade per week, while the inactivity article states "For Futures Direct Account only, the
+   inactivity period is for 7 calendar days." and "Direct Accounts: Marked as inactive and
+   deactivated after 7 consecutive calendar days of no trades." With ADR-0120 the 7-day rule counts
+   calendar days from the day before the phase's own start before the first trade, so any complete
+   Monday-Friday week with no trade has gap at least 8 by the start of the next Monday's rule-day
+   at the latest and is always caught by the 7-day rule (proved over every start weekday in
+   `tests/integration/test_prop_inactivity.py`): the weekly wording adds no restriction for a full
+   week. The entry `direct_inactivity_trading_week_requirement` is therefore **immaterial**, and
+   the only open point is the partial week of the purchase (for example a Wednesday purchase: the
+   weekly wording does not say whether a trade is required by that Friday, while the 7-day rule
+   allows until the following week), which can move a first idle breach only by days at the very
+   start. It is not an inert conflict scenario; the two quotes are recorded in the entry
+   (Direct page as its source, inactivity article in the description).
 5. **Everything else re-verified unchanged (all 12).** Targets 1,500/3,000/5,000 (Rapid Pro/Daily;
    no target on Direct); Maximum Loss Limits 1,000/2,000/2,500 (Rapid) and 2,000/3,500/5,000
    (Direct) with the locks at the initial balance + $100; daily loss limits 500/1,000/1,250
@@ -2375,7 +2382,7 @@ verify the three verified files did not change.
 | `fundednext-futures-direct-50k`, `-100k`, `-150k` | `account_purchase_fee.amount_usd` | 284.99 / 584.99 / 754.99 | 249.99 / 516.99 / 666.99 | account-prices Base Price and Direct rules page agree today | Lower fixed purchase cost: net cash weakly higher by 35 / 68 / 88 USD per attempt; no funded trading rule changes |
 | `fundednext-futures-direct-50k`, `-100k`, `-150k` | `account_purchase_fee.promotions[0].value` | 144.99 / 309.99 / 399.99 | 129.99 / 269.99 / 349.99 | account-prices First Purchase column (same as Direct page) | Lower first-purchase price for a qualifying new-account run: net cash weakly higher by 15 / 40 / 50 USD; no rule change |
 | `fundednext-futures-rapidpro-25k`, `-100k`, `fundednext-futures-rapiddaily-25k`, `-100k` | `challenge_entry_fee.amount_usd` | 159.98 / 499.98 | 125.99 / 483.99 | account-prices Base Price now equals plan Original Price and reset Current Price | Lower fixed purchase cost: net cash weakly higher by 33.99 / 15.99 USD; no funded trading rule changes |
-| `fundednext-futures-direct-{50k,100k,150k}` | `not_modeled.direct_inactivity_trading_week_requirement` | absent | material, with the Direct page quote | Direct page / Trading Objectives vs inactivity article | Potential optimistic survival: a funded Direct account could survive a Monday-Friday week with no trade that the weekly wording breaches; no rule added |
+| `fundednext-futures-direct-{50k,100k,150k}` | `not_modeled.direct_inactivity_trading_week_requirement` | absent | immaterial, with both the Direct page and inactivity-article quotes | Direct page / Trading Objectives vs inactivity article, with ADR-0120 fixing the calendar-day anchor | None for a complete Monday-Friday idle week: the fixed 7-day rule catches it by the next Monday's rule-day at the latest; only a partial purchase week could differ by days at the start |
 | all 12 | `not_modeled.inactivity_pause_december_2026` | absent | immaterial, with the inactivity-article quote | new temporary pause sentence | None in this engine (runs use data strictly before 2025-01-01; no attempt reaches 22 Dec 2026-4 Jan 2027) |
 | all 12 | attribution URLs / quotes / `snapshot_sha256` / `retrieved_at`, `not_modeled` pause quote | 2026-11-22/24 snapshots | 20261231 snapshots; Rapid pages 18568699/18568768 | today's pages | None: source-only |
 | all 12 | `as_of`, `effective_from`, `version` | 2026-11-22, v1 | 2026-12-31, v2 | today's version | None |
@@ -2395,12 +2402,15 @@ and all other `not_modeled` entries are unchanged (per-field diff; every source 
   `reward_cadence_days_are_trading_days`, `mll_resets_to_initial_plus_100_after_a_payout`,
   `cycle_balance_denominator_is_confirmed`) and `conflicts` on Direct (none) unchanged.
 - **Added `not_modeled.inactivity_pause_december_2026`** (all 12, immaterial, source quote above).
-- **Added `not_modeled.direct_inactivity_trading_week_requirement`** (3 Direct files, material).
-  The two official pages disagree on the Direct inactivity mechanism (7 consecutive calendar days
-  in the inactivity article vs at least one trade per Monday-Friday trading week on the Direct
-  page and Trading Objectives). The numeric 7-day rule stays primary because it is the only
-  expressible reading; the weekly rule is not modelled and is flagged for the owner as an
-  unresolved conflict that the current rule vocabulary cannot express as a sensitivity scenario.
+- **Added `not_modeled.direct_inactivity_trading_week_requirement`** (3 Direct files,
+  **immaterial** after ADR-0120). The Direct page and Trading Objectives state at least one trade
+  per Monday-Friday week; the inactivity article states 7 consecutive calendar days for Direct.
+  With ADR-0120 the 7-day rule counts from the day before the phase's own start until the first
+  trade, so any complete Monday-Friday idle week always fails by the start of the next Monday's
+  rule-day at the latest (tested over every start weekday); the weekly wording adds no restriction
+  for a full week. Only the partial week of the purchase remains open (whether the weekly wording
+  requires a trade by that first Friday while the 7-day rule allows longer); the entry carries
+  both quotes and is not a conflict scenario.
 - **No other assumption or conflict added.** The price differences are resolved by taking the
   highest published list price (the pages now agree on it) with the first-purchase discount as a
   `promotion`; no promotion was invented for a checkout coupon.

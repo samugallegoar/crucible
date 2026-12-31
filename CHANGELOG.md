@@ -8,6 +8,16 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: FundedNext Direct weekly inactivity entry is immaterial after ADR-0120
+- With the ADR-0120 calendar-day anchor fix (commit `32ae8bba4b`), a complete Monday-Friday week
+  without a trade is always caught by the 7-day inactivity rule by the start of the next Monday's
+  rule-day at the latest, so the 3 Direct v2 files' `direct_inactivity_trading_week_requirement`
+  entry is now **immaterial** and carries both the Direct page quote (source) and the inactivity
+  article quotes (description); only the partial purchase week remains open. Only the 3 Direct v2
+  hashes move in `INDEX.json`; no sidecar, no other ruleset/hash and no golden fixture changed.
+- `rulesets/prop/fundednext/RESEARCH.md` section 14 and `tests/unit/test_prop_fundednext_v2.py`
+  updated to match.
+
 ### Fixed: calendar-day inactivity counts from the phase start before a trade (ADR-0120)
 - **Engine bugfix:** `Inactivity.on_new_day` counted rule-days before the first trade of a phase
   even when `unit: calendar_days`, so a phase with an idle start was optimistic: a Monday
