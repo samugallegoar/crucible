@@ -8,6 +8,26 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: calendar-day inactivity counts from the phase start before a trade (ADR-0120)
+- **Engine bugfix:** `Inactivity.on_new_day` counted rule-days before the first trade of a phase
+  even when `unit: calendar_days`, so a phase with an idle start was optimistic: a Monday
+  2024-01-08 start with `max_gap: 7` failed on 2024-01-17 (9 calendar days) instead of 2024-01-15,
+  and `max_gap: 30` failed on 2024-02-19 (42 days) instead of 2024-02-07. Before the first trade
+  the gap now counts from the day before the phase's own `start_day` (the start day is an idle day
+  until a trade happens); after a trade the anchor remains the last trade date and `trading_days`
+  is unchanged. A funded phase after a pass gets its own start from its first bar, and the
+  overlay snapshot stores `last_trade_date` so resume keeps the anchor.
+- **Tests/docs:** new `tests/integration/test_prop_inactivity.py` (7- and 30-day no-trade cases,
+  Wednesday start, Good Friday, last-allowed-day trade and day-after failure, every start weekday
+  failing by the Monday after a complete idle week, funded phase anchor, snapshot/restore,
+  unchanged trading-days count, and fast/reference path identity); `docs/adr/0120-...md`,
+  `docs/modules/prop.md` and `docs/COMPATIBILITY.md`. `tests/unit/test_prop_ftmo_v2.py`'s helper
+  now hands the first bar's trade date `2024-01-08` as `start_day` (it passed `2024-01-07`) so its
+  29/30/31-day cases keep their expected values.
+- **Result scope:** attempts with a long idle start can fail earlier (or where they previously
+  survived). Any run that trades within the limit is unchanged, including the null probe with one
+  entry per session. No ruleset hash changed and no golden fixture changed.
+
 ### Changed: the 12 FundedNext Futures rulesets gain v2 files (follows ADR-0119)
 - **12 FundedNext v2 files** (`rulesets/prop/fundednext/*.v2.yaml`, all unverified; the 15 v1
   files untouched and the 3 verified Flex files stay at v1 with no v2 and no sidecar change):

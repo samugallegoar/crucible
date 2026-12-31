@@ -146,5 +146,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0117](0117-null-probe-one-entry-per-session.md) | The null probe enters exactly once per trade-date session | accepted | Fix the probe, not the engine. `examples/null_probe/futures_signal.py` places every bar in its CME trade-date session with the published calendar (`cme_sessions.assign_bars`, ADR-0091) of the run's … |
 | [0118](0118-batch-prop-confirm.md) | Batch mode for `crucible prop confirm` | accepted | `crucible prop confirm` accepts a batch of rulesets from ONE firm: either several FILE arguments or `--firm FIRM [--root DIR] [--exclude GLOB ...]` |
 | [0119](0119-topstep-rulesets-v2-and-balance-dependent-news-cap.md) | Topstep rulesets v2, and a balance-dependent news cap | accepted | 1. `news_restriction.cap_ladder` (engine) |
+| [0120](0120-inactivity-calendar-days-start-anchor.md) | Calendar-day inactivity counts from the phase start before the first trade | accepted | `Inactivity` receives the phase's own `start_day` when the overlay builds the evaluators (the first bar's trade date of that phase; a funded phase that begins after a pass therefore gets the first … |
 
 <!-- END GENERATED: adr-index -->

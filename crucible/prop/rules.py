@@ -944,14 +944,23 @@ class DailyProfitCap(Evaluator):
 
 
 class Inactivity(Evaluator):
-    """A maximum gap between trading days, in the declared unit (ADR-0107)."""
+    """A maximum gap between trading days, in the declared unit (ADR-0107).
+
+    Before the phase's first trade a ``calendar_days`` gap counts from the day before the
+    phase's start date: the start day itself is an idle day (ADR-0107 amendment 2026-12-31).
+    After a trade the gap counts from the trade's calendar date; ``trading_days`` counts
+    rule-days as before.
+    """
 
     rule: InactivityRule
 
-    def __init__(self, rule: InactivityRule, start_micro: int, weight: Decimal) -> None:
+    def __init__(
+        self, rule: InactivityRule, start_micro: int, weight: Decimal, start_day: dt.date
+    ) -> None:
         super().__init__(rule, start_micro, weight)
         self.last_trade_day: int | None = None
         self.last_trade_date: dt.date | None = None
+        self.start_anchor = start_day - dt.timedelta(days=1)
         self.days_since_trade = 0
 
     def note_trade(self, day: int, trade_date: dt.date) -> None:
@@ -963,8 +972,8 @@ class Inactivity(Evaluator):
         """Whether the gap is now exceeded (``True`` is a breach of this rule)."""
         self.days_since_trade += 1
         if self.rule.unit == "calendar_days":
-            anchor = self.last_trade_date
-            gap = (trade_date - anchor).days if anchor is not None else self.days_since_trade
+            anchor = self.last_trade_date if self.last_trade_date is not None else self.start_anchor
+            gap = (trade_date - anchor).days
         else:
             gap = self.days_since_trade
         return gap > self.rule.max_gap
@@ -1148,7 +1157,8 @@ def build(
     if isinstance(rule, rs.DailyProfitCapRule):
         return DailyProfitCap(rule, start_micro, weight)
     if isinstance(rule, rs.InactivityRule):
-        return Inactivity(rule, start_micro, weight)
+        assert start_day is not None
+        return Inactivity(rule, start_micro, weight, start_day)
     if isinstance(rule, rs.ActivityRequirementRule):
         assert days is not None
         assert start_day is not None

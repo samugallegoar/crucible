@@ -1218,20 +1218,34 @@ class PropAccountOverlay:
             "last_amount",
             "days_since_trade",
             "last_trade_day",
+            "last_trade_date",
             "first_payout",
             "cycle_open_balance",
         ):
             if hasattr(evaluator, name):
                 value = getattr(evaluator, name)
-                state[name] = (
-                    None if value is None else str(value) if isinstance(value, Decimal) else value
-                )
+                if name == "last_trade_date" and value is not None:
+                    state[name] = value.toordinal()
+                else:
+                    state[name] = (
+                        None
+                        if value is None
+                        else str(value)
+                        if isinstance(value, Decimal)
+                        else value
+                    )
         return state
 
     @staticmethod
     def _restore_evaluator(evaluator: rl.Evaluator, saved: Any) -> None:
         for name, value in dict(saved).items():
-            if value is None:
+            if name == "last_trade_date":
+                setattr(
+                    evaluator,
+                    name,
+                    None if value is None else dt.date.fromordinal(int(value)),
+                )
+            elif value is None:
                 setattr(evaluator, name, None)
             elif name in (
                 "hwm",
