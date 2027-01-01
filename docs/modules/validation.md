@@ -150,6 +150,10 @@ bootstrap CIs, contamination flagging.
     parameter rows are excluded) keyed by `COALESCE(candidate_id, 'EXP:' || experiment_id)` — with
     the same representative rule and deterministic order. It is the home-wide DSR's trial set and
     counts registry trials only (other families' declared counts are not stored).
+  - `carrier_cutoff(carrier_id)` persists a carrier's first cutoff in the additive
+    `carrier_cutoffs(carrier_id, cutoff_seq)` table before its first run; the same carrier reuses
+    it across a reproduction or crash/resume, and a different carrier takes a fresh cutoff
+    (current maximum `seq` if no row exists, conservative).
   - `trial_seq_cutoff()` and `earlier_overlaps(family, candidate_ids, start_ns, end_ns,
     cutoff_seq) -> EarlierOverlaps` (C7f, ADR-0124): capture the cutoff before a carrier starts;
     the query considers only rows with `COALESCE(seq, 0) <= cutoff_seq` (so the carrier's own

@@ -153,12 +153,18 @@ CREATE TABLE IF NOT EXISTS submissions (
     PRIMARY KEY (batch_id, position)
 );
 ALTER TABLE submissions ADD COLUMN IF NOT EXISTS candidate_id VARCHAR;
+CREATE TABLE IF NOT EXISTS carrier_cutoffs (
+    carrier_id VARCHAR PRIMARY KEY,
+    cutoff_seq BIGINT NOT NULL
+);
 """
 # period_ns (ADR-0071): the trial's median spacing between equity marks, i.e. the return
 # frequency its per-period Sharpe is measured at. Null for rows from before the column existed.
 # submissions (Fathom C5a): every candidate a futures batch submitted, in submission order. It is
 # ADDITIVE: the trials table keeps one row per distinct experiment_id, and the primary key makes
 # re-running a batch a no-op instead of a duplicate.
+# carrier_cutoffs (ADR-0124): the seq cutoff persisted for a carrier (WFA-) before its first run,
+# so a reproduction or crash/resume excludes its own rows and a different carrier still sees them.
 # candidate_id (ADR-0103 decision 4): the CND- identity of the CANDIDATE a row evaluates, so a
 # family can count distinct candidates instead of distinct run directories. Additive: rows from
 # before the column existed have none and keep counting by experiment_id (see
@@ -601,6 +607,39 @@ class DuckDBTrialRegistry:
                 )
                 for row in rows
             ]
+
+    def carrier_cutoff(self, carrier_id: str) -> int:
+        """The persisted ``seq`` cutoff of a carrier (walk-forward), created on first use.
+
+        The cutoff is captured the first time a carrier id starts and stored in the additive
+        ``carrier_cutoffs`` table, before the carrier's first run. A reproduction, an
+        ``--overwrite`` re-run or a crash/resume of the same carrier reuses it, so its own runs
+        (recorded with higher ``seq`` values) are never mistaken for earlier trials. A different
+        carrier always takes a fresh cutoff, so an earlier different walk-forward over the same
+        dates still counts as earlier. If no row exists but runs do, the new cutoff is the
+        current maximum ``seq``: conservative, because those existing runs count as earlier.
+        """
+        if not isinstance(carrier_id, str) or not carrier_id:
+            msg = f"carrier_id {carrier_id!r} must be a non-empty string (a WFA- id)"
+            raise ValueError(msg)
+        with duckdb.connect(str(self._path)) as conn:
+            conn.execute(_SCHEMA)
+            row = conn.execute(
+                "SELECT cutoff_seq FROM carrier_cutoffs WHERE carrier_id = ?", [carrier_id]
+            ).fetchone()
+            if row is not None:
+                return int(row[0])
+            current = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM trials").fetchone()
+            cutoff = int(current[0]) if current is not None else 0
+            conn.execute(
+                "INSERT INTO carrier_cutoffs (carrier_id, cutoff_seq) VALUES (?, ?) "
+                "ON CONFLICT (carrier_id) DO NOTHING",
+                [carrier_id, cutoff],
+            )
+            saved = conn.execute(
+                "SELECT cutoff_seq FROM carrier_cutoffs WHERE carrier_id = ?", [carrier_id]
+            ).fetchone()
+            return int(saved[0]) if saved is not None else cutoff
 
     def trial_seq_cutoff(self) -> int:
         """The registry's current highest ``seq`` (0 when it has no seq rows).

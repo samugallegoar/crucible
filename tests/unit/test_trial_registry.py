@@ -370,6 +370,33 @@ def test_home_futures_candidates_of_an_empty_registry_is_empty(tmp_path: Path) -
     assert DuckDBTrialRegistry(tmp_path / "empty.duckdb").home_futures_candidates() == []
 
 
+def test_carrier_cutoff_persists_across_reopen_and_other_carrier_takes_a_new_cutoff(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "r.duckdb"
+    registry = DuckDBTrialRegistry(path)
+    registry.record_trial("fam", "PRIOR", mode="futures", candidate_id="CND-1")
+    assert registry.carrier_cutoff("WFA-1") == 1
+    registry.record_trial("fam", "OWN-RUN", mode="futures", candidate_id="CND-2")
+    # the same carrier reuses its persisted cutoff: its own later run stays above it
+    assert registry.carrier_cutoff("WFA-1") == 1
+    reopened = DuckDBTrialRegistry(path)
+    assert reopened.carrier_cutoff("WFA-1") == 1
+    # a different carrier takes a fresh cutoff: the first carrier's runs are earlier to it
+    assert reopened.carrier_cutoff("WFA-2") == 2
+    assert reopened.carrier_cutoff("WFA-2") == 2
+
+
+def test_a_missing_persisted_cutoff_with_runs_existing_takes_the_new_cutoff(tmp_path: Path) -> None:
+    registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
+    registry.record_trial("fam", "OLD-1", mode="futures", candidate_id="CND-1")
+    registry.record_trial("fam", "OLD-2", mode="futures", candidate_id="CND-2")
+    # no row for WFA-NEW yet: the conservative cutoff includes the runs already present
+    assert registry.carrier_cutoff("WFA-NEW") == 2
+    registry.record_trial("fam", "OWN", mode="futures", candidate_id="CND-3")
+    assert registry.carrier_cutoff("WFA-NEW") == 2
+
+
 def test_trial_seq_cutoff_is_the_highest_recorded_seq_and_ignores_duplicates(
     tmp_path: Path,
 ) -> None:
