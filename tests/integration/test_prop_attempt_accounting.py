@@ -615,7 +615,7 @@ def _old_fee_total(ruleset: PropRuleset, start: dt.date, end: dt.date, *, passed
 
 
 def test_only_the_48_released_topstep_combine_files_change_fee_totals() -> None:
-    """All 284 shipped files, every version, one and three started months, pass and fail.
+    """All 374 shipped files, every version, one and three started months, pass and fail.
 
     One started month: every total is unchanged. Three started months: exactly the 48 released
     Topstep Combine files (24 v1 + 24 v2) change, because they declare a per_month evaluation
@@ -628,7 +628,7 @@ def test_only_the_48_released_topstep_combine_files_change_fee_totals() -> None:
         for path in root.glob("*/*.yaml")
         if not path.name.endswith(".verification.yaml") and "cost_assumptions" not in path.parts
     )
-    assert len(files) == 284
+    assert len(files) == 374
     expected = {
         path.name
         for path in files
