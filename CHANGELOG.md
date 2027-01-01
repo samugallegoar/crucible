@@ -8,6 +8,16 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: 19 version 3 prop rulesets confirmed by a delegated agent (ADR-0107 section 2)
+- On 2027-01-01 the owner delegated the review and `crucible prop confirm`, a third one-off time,
+  to a Claude Sonnet 5.6 agent, which found all 19 version 3 files matching the firms' public pages
+  of that day and confirmed them: `mffu` 10, `topstep` 6, `fundednext` 3. Each new sidecar names the
+  agent in `confirmed_by`. No ruleset YAML, hash or earlier sidecar changed; the verified set is now
+  105 of 374. Results of the 19 files now carry `verified`.
+- The owner-only rule is unchanged for every other ruleset, version and future confirmation.
+- **Tests/docs:** `tests/prop_verified.py` gains `THIRD_DELEGATION` and the tests that count the
+  verified set are updated; ADR-0107 section 2 records the exception.
+
 ### Fixed: derived configs keep an unset `periods_per_year` unset (2026-10 audit, M5 follow-up)
 - **Engine bugfix:** every place that derives one `ExperimentConfig` from another — sensitivity
   sweeps, `optimize_1d` (event and vectorized), `walk_forward`, `perturb_execution` /

@@ -555,10 +555,10 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
     section 1): every file (the 201 v1 rulesets plus the 26 Topstep v2, 6 FTMO v2, 20
     MFFU v2 and 12 FundedNext v2 files of ADR-0119 and its follow-ups, the 19 v3 corrections
     and the 90 Apex v2 evaluation-consistency files) must still load to the
-    SAME content hash and the SAME verification value the index states. Exactly the 47 + 39
-    files of the two one-off delegated confirmations of 2026-12-30 and 2026-12-31 (ADR-0107
-    section 2, listed by id and version in ``tests/prop_verified.py``) are verified, each by the
-    agent its delegation names; every other file stays unverified. The one
+    SAME content hash and the SAME verification value the index states. Exactly the 47 + 39 + 19
+    files of the three one-off delegated confirmations of 2026-12-30, 2026-12-31 and 2027-01-01
+    (ADR-0107 section 2, listed by id and version in ``tests/prop_verified.py``) are verified,
+    each by the agent its delegation names; every other file stays unverified. The one
     non-ruleset entry is the versioned upper-bound cost file (kind ``cost_assumption``), which
     carries a name and a sha256 and has no firm, version or verification to keep (ADR-0107,
     2026-11-23 owner decision).
@@ -614,7 +614,7 @@ def test_every_ruleset_still_validates_and_has_its_recorded_verification_status(
         assert ruleset.ruleset_sha256 == entry["ruleset_sha256"]
         assert ruleset.verification.status == entry["verification"]
         assert ruleset.verification.confirmed_by == CONFIRMED_BY.get(key)
-    assert confirmed == len(CONFIRMED_BY) == 47 + 39
+    assert confirmed == len(CONFIRMED_BY) == 47 + 39 + 19
     for entry in assumptions:
         assert entry["path"].startswith("rulesets/prop/cost_assumptions/")
         assert set(entry) == {"kind", "name", "assumption_kind", "path", "sha256"}
