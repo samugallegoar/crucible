@@ -38,7 +38,7 @@ unknown parameter name/type/bounds, unknown signal input or unparsable pool entr
 through the structured error path (exit 1), naming the offending pool key when one does not parse.
 `crucible schema --kind dsl-analysis` prints the document's JSON Schema. There is no MCP tool.
 
-`crucible futures prop --config RUN --ruleset FILE --horizon H --execution-mode
+`crucible futures prop --config RUN --ruleset FILE [FILE ...] --horizon H --execution-mode
 automated|manual [--payout-policy max_eligible|none] [--cost-assumption FILE] [--participant-profile
 NAME] [--scenarios primary|all] [--news-dataset NAME] [--exchange-fees-dataset NAME] [--store DIR]
 [--artifacts DIR]
@@ -49,10 +49,15 @@ ADR-0107 section 6; the verdict is C7e, ADR-0114). It writes
 the name its estimate earned (`pass_probability` or `conditional_pass_probability`), its interval,
 its all-start bounds, the mean net cash per attempt, the practical eligibility and the verdict
 line; `--null-reference` attaches the C7e verdict (without it: `not_conclusive` /
-`null_not_assessed`); `--json` prints `summary.json` itself, so the command and the file cannot drift. `--horizon`
+`null_not_assessed`); `--json` prints `summary.json` itself for one ruleset, so the command and the
+file cannot drift. `--horizon`
 is a positive integer in TRADING days, `--execution-mode` is required (practical eligibility
-depends on it) and `--ruleset` is one prop-firm YAML whose exact bytes are copied into the
-artifact. stdout and
+depends on it) and `--ruleset` is one or more prop-firm YAMLs whose exact bytes are copied into
+each artifact; repeat the flag or list several files (ADR-0123). Several rulesets share one run
+preparation and one process pool, each still writes its own sealed artifact (byte-identical to a
+single call), and `--json` prints the batch document (`kind: prop_evaluation_batch`); a refused
+ruleset is reported beside the others, never hidden, and the command exits 1 while the others are
+still sealed. stdout and
 stderr are reconfigured to UTF-8 (unencodable text is replaced) so a table never raises
 `UnicodeEncodeError` on a legacy Windows code page.
 

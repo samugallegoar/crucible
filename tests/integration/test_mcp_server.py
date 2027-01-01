@@ -393,6 +393,42 @@ def test_every_tool_builds_an_argv_the_real_parser_accepts() -> None:
         build_parser().parse_args(argv)  # a mistyped flag would exit(2) here
 
 
+def test_the_prop_tool_accepts_a_list_of_rulesets(monkeypatch: pytest.MonkeyPatch) -> None:
+    import crucible.mcp_server.server as server_module
+    from crucible.mcp_server.server import absolute
+
+    calls: list[list[str]] = []
+
+    async def fake(argv: Any, **_: Any) -> dict[str, object]:
+        calls.append(list(argv))
+        return {}
+
+    original = server_module.ainvoke
+    server_module.ainvoke = fake  # type: ignore[assignment]
+    try:
+        is_error, _text_result = _call(
+            "crucible_futures_prop",
+            {
+                "config": "c.yaml",
+                "ruleset": ["a.yaml", "b.yaml"],
+                "horizon": 20,
+                "execution_mode": "automated",
+                "store": "s",
+                "artifacts": "art",
+            },
+        )
+    finally:
+        server_module.ainvoke = original  # type: ignore[assignment]
+    assert not is_error
+    assert len(calls) == 1
+    argv = calls[0]
+    ruleset_flags = [arg for arg in argv if arg.startswith("--ruleset=")]
+    assert ruleset_flags == [
+        f"--ruleset={absolute('a.yaml')}",
+        f"--ruleset={absolute('b.yaml')}",
+    ]
+
+
 def test_option_values_cannot_become_flags() -> None:
     from crucible.cli.main import build_parser
 

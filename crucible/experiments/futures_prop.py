@@ -94,6 +94,7 @@ from crucible.data.store import ParquetDataStore
 from crucible.data.vault import refuse_protected_window
 from crucible.execution.futures_sim import CostSchedule, ExecutionPolicy
 from crucible.experiments.artifact_id import read_seal, seal_artifact, write_manifest
+from crucible.experiments.contracts import OUTPUT_SCHEMA_VERSION
 from crucible.experiments.futures_config import (
     BAR_SECONDS,
     FuturesRunConfig,
@@ -155,7 +156,7 @@ from crucible.prop.cuts import (
     tally_cuts,
     trend_labels,
 )
-from crucible.prop.list import superseded_by_path
+from crucible.prop.list import directory_identities, superseded_from_identities
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.null_reference import (
     SCHEMA_VERSION as NULL_REFERENCE_SCHEMA_VERSION,
@@ -2171,11 +2172,13 @@ def _runner_frames(
 
 @dataclass(frozen=True, slots=True)
 class _AttemptPoolInputs:
-    """Everything a worker process needs to simulate attempts, written once per pool.
+    """The RULESET-INDEPENDENT inputs a worker process loads once per pool (ADR-0123).
 
-    ``fee_source`` is the one per-attempt input that is not picklable (a ``StoreComponentFees``
-    wraps the store's DuckDB connection), so a worker re-derives it from ``store_root`` when
-    ``needs_fees`` is set; every other input is a pure function of the run and pickles.
+    A batch evaluates several rulesets over one prepared run: these frames, the plan, the cost
+    schedule, the policy and the store identity are shared by every ruleset, so a worker builds
+    its read-only ``_AttemptInputs`` once and keeps it for the whole pool. ``fee_source`` is the
+    one input that does not pickle (a ``StoreComponentFees`` wraps the store's DuckDB connection),
+    so a worker derives it from ``store_root`` when a ruleset's bundle asks for it.
     """
 
     bars: pl.DataFrame
@@ -2184,34 +2187,57 @@ class _AttemptPoolInputs:
     raw: pl.DataFrame
     calendar: SessionCalendar
     spec: FuturesContractSpec
-    scenarios: tuple[RulesetScenario, ...]
     plan: _EvaluationPlan
     costs: CostSchedule
     policy: ExecutionPolicy
     payout_policy: str
     execution_mode: ExecutionMode
-    news_events: tuple[NewsEvent, ...]
-    news_coverage: Coverage
     cost_assumption: CostAssumption | None
     profile: ParticipantProfile | None
     store_root: Path
     exchange_fees_dataset: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RulesetPoolInputs:
+    """The RULESET-SPECIFIC inputs a worker loads on the first task of one ruleset (ADR-0123).
+
+    Small enough to pickle once per ruleset: its scenario list, the news rows and coverage its
+    event types need, and whether its commissions charge components on top (so a worker knows
+    whether to hand the runner the shared ``StoreComponentFees`` adapter).
+    """
+
+    scenarios: tuple[RulesetScenario, ...]
+    news_events: tuple[NewsEvent, ...]
+    news_coverage: Coverage
     needs_fees: bool
 
 
+_ATTEMPT_WORKER_INPUTS: _AttemptPoolInputs | None = None
+"""The shared read-only inputs of the worker process, loaded by ``_init_attempt_worker``."""
+
+_ATTEMPT_WORKER_CONTEXT: _AttemptInputs | None = None
+"""The shared fast-path context, built once per worker process (ADR-0116)."""
+
+_ATTEMPT_WORKER_FEE_SOURCE: ComponentFeeSource | None = None
+"""The shared ``StoreComponentFees`` adapter, built on demand (a ruleset may need none)."""
+
+_ATTEMPT_WORKER_BUNDLE_PATH: str | None = None
+"""The bundle file the current ``_ATTEMPT_WORKER_RUNNERS`` were built from."""
+
 _ATTEMPT_WORKER_RUNNERS: tuple[_CellRunner, ...] = ()
-"""The per-scenario runners of the worker process, set by ``_init_attempt_worker``."""
+"""The per-scenario runners of the current ruleset bundle in the worker process."""
 
 
 def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
-    """Load the shared, read-only attempt inputs once per worker process (ADR-0112)."""
-    global _ATTEMPT_WORKER_RUNNERS
-    fee_source: ComponentFeeSource | None = None
-    if inputs.needs_fees:
-        fee_source = store_component_fees(
-            ParquetDataStore(inputs.store_root), dataset=inputs.exchange_fees_dataset
-        )
-    context = (
+    """Load the shared, read-only attempt inputs once per worker process (ADR-0112, ADR-0123)."""
+    global _ATTEMPT_WORKER_INPUTS, _ATTEMPT_WORKER_CONTEXT, _ATTEMPT_WORKER_FEE_SOURCE
+    global _ATTEMPT_WORKER_BUNDLE_PATH, _ATTEMPT_WORKER_RUNNERS
+    _ATTEMPT_WORKER_INPUTS = inputs
+    _ATTEMPT_WORKER_FEE_SOURCE = None
+    _ATTEMPT_WORKER_BUNDLE_PATH = None
+    _ATTEMPT_WORKER_RUNNERS = ()
+    _ATTEMPT_WORKER_CONTEXT = (
         _build_attempt_inputs(
             bars=inputs.bars,
             targets=inputs.targets,
@@ -2224,29 +2250,6 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
         )
         if _fast_path_enabled()
         else None
-    )
-    _ATTEMPT_WORKER_RUNNERS = tuple(
-        _CellRunner(
-            scenario=scenario,
-            plan=inputs.plan,
-            spec=inputs.spec,
-            targets=inputs.targets,
-            rolls=inputs.rolls,
-            raw=inputs.raw,
-            bars_now=inputs.bars,
-            calendar=inputs.calendar,
-            costs=inputs.costs,
-            policy=inputs.policy,
-            payout_policy=inputs.payout_policy,
-            execution_mode=inputs.execution_mode,
-            news_events=inputs.news_events,
-            news_coverage=inputs.news_coverage,
-            fee_source=fee_source,
-            cost_assumption=inputs.cost_assumption,
-            profile=inputs.profile,
-            context=context,
-        )
-        for scenario in inputs.scenarios
     )
 
 
@@ -2264,11 +2267,57 @@ def _init_attempt_worker_from_file(path: str, fast_path: bool) -> None:
     _init_attempt_worker(inputs)
 
 
-def _attempt_worker(task: tuple[int, dt.date, StressCell | None]) -> AttemptResult:
-    """One attempt from a worker process: ``(scenario_index, start, cell)``."""
-    scenario_index, start, cell = task
-    assert _ATTEMPT_WORKER_RUNNERS
-    return _ATTEMPT_WORKER_RUNNERS[scenario_index].attempt(start, cell)
+def _worker_runners(bundle_path: str) -> tuple[_CellRunner, ...]:
+    """The runners of ``bundle_path``, built once per worker and replaced on a ruleset switch."""
+    global _ATTEMPT_WORKER_RUNNERS, _ATTEMPT_WORKER_BUNDLE_PATH, _ATTEMPT_WORKER_FEE_SOURCE
+    if bundle_path == _ATTEMPT_WORKER_BUNDLE_PATH and _ATTEMPT_WORKER_RUNNERS:
+        return _ATTEMPT_WORKER_RUNNERS
+    shared = _ATTEMPT_WORKER_INPUTS
+    assert shared is not None
+    with open(bundle_path, "rb") as handle:
+        bundle = pickle.load(handle)
+    assert isinstance(bundle, _RulesetPoolInputs)
+    if _ATTEMPT_WORKER_CONTEXT is not None:
+        # the rule-day cache grows with distinct reset clocks; one ruleset at a time is enough
+        _ATTEMPT_WORKER_CONTEXT.rule_day_arrays.clear()
+    fee_source: ComponentFeeSource | None = None
+    if bundle.needs_fees:
+        if _ATTEMPT_WORKER_FEE_SOURCE is None:
+            _ATTEMPT_WORKER_FEE_SOURCE = store_component_fees(
+                ParquetDataStore(shared.store_root), dataset=shared.exchange_fees_dataset
+            )
+        fee_source = _ATTEMPT_WORKER_FEE_SOURCE
+    _ATTEMPT_WORKER_RUNNERS = tuple(
+        _CellRunner(
+            scenario=scenario,
+            plan=shared.plan,
+            spec=shared.spec,
+            targets=shared.targets,
+            rolls=shared.rolls,
+            raw=shared.raw,
+            bars_now=shared.bars,
+            calendar=shared.calendar,
+            costs=shared.costs,
+            policy=shared.policy,
+            payout_policy=shared.payout_policy,
+            execution_mode=shared.execution_mode,
+            news_events=bundle.news_events,
+            news_coverage=bundle.news_coverage,
+            fee_source=fee_source,
+            cost_assumption=shared.cost_assumption,
+            profile=shared.profile,
+            context=_ATTEMPT_WORKER_CONTEXT,
+        )
+        for scenario in bundle.scenarios
+    )
+    _ATTEMPT_WORKER_BUNDLE_PATH = bundle_path
+    return _ATTEMPT_WORKER_RUNNERS
+
+
+def _attempt_worker(task: tuple[str, int, dt.date, StressCell | None]) -> AttemptResult:
+    """One attempt from a worker process: ``(bundle_path, scenario_index, start, cell)``."""
+    bundle_path, scenario_index, start, cell = task
+    return _worker_runners(bundle_path)[scenario_index].attempt(start, cell)
 
 
 def _attempt_workers(n_tasks: int, max_workers: int | None) -> int | None:
@@ -2285,35 +2334,84 @@ def _attempt_workers(n_tasks: int, max_workers: int | None) -> int | None:
     return None if n_tasks < _PARALLEL_MIN_ATTEMPTS else (os.cpu_count() or 1)
 
 
-def _simulate_attempts(
-    runners: Sequence[_CellRunner],
-    tasks: Sequence[tuple[int, dt.date, StressCell | None]],
-    inputs: _AttemptPoolInputs | None,
-    max_workers: int | None,
-) -> list[AttemptResult]:
-    """Every attempt of ``tasks`` in the canonical order, sequential or in a spawn pool.
+def _open_attempt_pool(payload_path: str, workers: int) -> ProcessPoolExecutor:
+    """Open one spawn pool whose workers read the shared payload file (ADR-0112, ADR-0116)."""
+    return ProcessPoolExecutor(
+        max_workers=workers,
+        initializer=_init_attempt_worker_from_file,
+        initargs=(payload_path, _fast_path_enabled()),
+        mp_context=multiprocessing.get_context("spawn"),
+    )
 
-    ``pool.map`` returns results in input order, so the merge is deterministic regardless of the
-    worker count (ADR-0112): the list equals a sequential loop byte for byte.
+
+class _AttemptPoolSession:
+    """One spawn pool shared by every ruleset and stress cell of a batch (ADR-0123).
+
+    The shared, ruleset-independent payload is written once; each ruleset's small bundle is written
+    when its first task runs. A worker keeps its ``_AttemptInputs`` for the life of the pool and
+    swaps only its runner bundle, so the preparation and the spawn cost are paid once per process
+    instead of once per ruleset. ``max_workers=1`` never opens a pool and runs in-process.
     """
-    workers = _attempt_workers(len(tasks), max_workers)
-    if workers is None:
-        return [runners[i].attempt(start, cell) for i, start, cell in tasks]
-    assert inputs is not None
-    scratch = Path(tempfile.mkdtemp(prefix="crucible-prop-pool-"))
-    try:
-        payload = scratch / "inputs.pkl"
-        with payload.open("wb") as handle:
-            pickle.dump(inputs, handle, protocol=pickle.HIGHEST_PROTOCOL)
-        with ProcessPoolExecutor(
-            max_workers=workers,
-            initializer=_init_attempt_worker_from_file,
-            initargs=(str(payload), _fast_path_enabled()),
-            mp_context=multiprocessing.get_context("spawn"),
-        ) as pool:
-            return list(pool.map(_attempt_worker, list(tasks)))
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+
+    def __init__(self, shared: _AttemptPoolInputs, max_workers: int | None) -> None:
+        self.shared = shared
+        self.max_workers = max_workers
+        self._pool: ProcessPoolExecutor | None = None
+        self._scratch: Path | None = None
+        self._bundle: _RulesetPoolInputs | None = None
+        self._bundle_path: str | None = None
+        self._bundles = 0
+
+    def __enter__(self) -> _AttemptPoolSession:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Stop the pool (if any) and remove its private temp files."""
+        if self._pool is not None:
+            self._pool.shutdown(wait=True, cancel_futures=True)
+            self._pool = None
+        if self._scratch is not None:
+            shutil.rmtree(self._scratch, ignore_errors=True)
+            self._scratch = None
+
+    def _ensure_pool(self, workers: int) -> ProcessPoolExecutor:
+        if self._pool is None:
+            self._scratch = Path(tempfile.mkdtemp(prefix="crucible-prop-pool-"))
+            payload = self._scratch / "inputs.pkl"
+            with payload.open("wb") as handle:
+                pickle.dump(self.shared, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            self._pool = _open_attempt_pool(str(payload), workers)
+        return self._pool
+
+    def _bundle_file(self, bundle: _RulesetPoolInputs) -> str:
+        if bundle is not self._bundle or self._bundle_path is None:
+            assert self._scratch is not None
+            path = self._scratch / f"ruleset-{self._bundles}.pkl"
+            with path.open("wb") as handle:
+                pickle.dump(bundle, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            self._bundles += 1
+            self._bundle = bundle
+            self._bundle_path = str(path)
+        return self._bundle_path
+
+    def simulate(
+        self,
+        runners: Sequence[_CellRunner] | Callable[[], Sequence[_CellRunner]],
+        tasks: Sequence[tuple[int, dt.date, StressCell | None]],
+        bundle: _RulesetPoolInputs,
+    ) -> list[AttemptResult]:
+        """Every attempt of ``tasks`` in task order, in-process or through the shared pool."""
+        workers = _attempt_workers(len(tasks), self.max_workers)
+        if workers is None:
+            ready = runners() if callable(runners) else runners
+            return [ready[i].attempt(start, cell) for i, start, cell in tasks]
+        pool = self._ensure_pool(workers)
+        bundle_path = self._bundle_file(bundle)
+        wire_tasks = [(bundle_path, i, start, cell) for i, start, cell in tasks]
+        return list(pool.map(_attempt_worker, wire_tasks))
 
 
 def _cell_observations(
@@ -2400,9 +2498,9 @@ def _run_stress_grid(
     resamples: int,
     confidence: float,
     session_hash: str,
-    runners: Sequence[_CellRunner],
-    pool_inputs: _AttemptPoolInputs,
-    max_workers: int | None,
+    session: _AttemptPoolSession,
+    bundle: _RulesetPoolInputs,
+    runners: Callable[[], Sequence[_CellRunner]],
 ) -> tuple[PropStress, list[tuple[str, StressCell, Mapping[dt.date, CellObservation]]]]:
     """Replay every cell of the grid over the baseline's starts and build the stress report.
 
@@ -2442,7 +2540,7 @@ def _run_stress_grid(
                 # a cost/execution cell replays the baseline's prepared run: the same attempts the
                 # baseline simulated, under the cell's assumptions, in a pool (ADR-0112)
                 cell_tasks = [(scenario_index, start, cell) for start in plan.start_dates]
-                cell_attempts = _simulate_attempts(runners, cell_tasks, pool_inputs, max_workers)
+                cell_attempts = session.simulate(runners, cell_tasks, bundle)
                 observations = _as_observations(
                     _cell_observations(plan, plan.start_dates, cell_attempts)
                 )
@@ -2824,6 +2922,360 @@ class PropEvaluationResult:
     summary: dict[str, object]
 
 
+EVALUATION_BATCH_KIND: Final[Literal["prop_evaluation_batch"]] = "prop_evaluation_batch"
+"""Kind of the document ``run_prop_evaluations`` describes (ADR-0123)."""
+
+EVALUATION_BATCH_SCHEMA_VERSION: Final = 1
+"""Version of the batch document; additive changes keep it, renames bump it."""
+
+
+@dataclass(frozen=True, slots=True)
+class PropEvaluationRefusal:
+    """Why one ruleset of a batch was refused, in the CLI's machine-readable error shape."""
+
+    code: str
+    type: str
+    message: str
+    location: Mapping[str, object] | None = None
+
+    def document(self) -> dict[str, object]:
+        """The ``{"schema_version", "code", "type", "message", "location"}`` error document."""
+        return {
+            "schema_version": OUTPUT_SCHEMA_VERSION,
+            "code": self.code,
+            "type": self.type,
+            "message": self.message,
+            "location": dict(self.location or {}),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PropEvaluationOutcome:
+    """One ruleset of a batch: its sealed evaluation, or the refusal that stopped only it."""
+
+    ruleset_path: Path
+    status: Literal["evaluated", "refused"]
+    result: PropEvaluationResult | None = None
+    refusal: PropEvaluationRefusal | None = None
+
+    @property
+    def ok(self) -> bool:
+        """Whether this ruleset was evaluated and sealed."""
+        return self.status == "evaluated"
+
+
+@dataclass(frozen=True, slots=True)
+class PropEvaluationBatchResult:
+    """What ``run_prop_evaluations`` hands back: one outcome per ruleset, in input order.
+
+    A refused ruleset never removes another one's artifact. ``document`` is the ``--json``
+    document of the batch form: the summaries of the evaluated rulesets plus each refusal, and a
+    top-level error when at least one ruleset was refused (the CLI then exits non-zero).
+    """
+
+    outcomes: tuple[PropEvaluationOutcome, ...]
+
+    @property
+    def evaluated(self) -> tuple[PropEvaluationOutcome, ...]:
+        return tuple(outcome for outcome in self.outcomes if outcome.ok)
+
+    @property
+    def refused(self) -> tuple[PropEvaluationOutcome, ...]:
+        return tuple(outcome for outcome in self.outcomes if not outcome.ok)
+
+    @property
+    def ok(self) -> bool:
+        """Whether every ruleset was evaluated."""
+        return not self.refused
+
+    def document(self) -> dict[str, object]:
+        """The batch's ``--json`` document (ADR-0123)."""
+        entries: list[dict[str, object]] = []
+        for outcome in self.outcomes:
+            entry: dict[str, object] = {
+                "ruleset": str(outcome.ruleset_path),
+                "status": outcome.status,
+            }
+            if outcome.ok:
+                result = outcome.result
+                assert result is not None
+                ruleset_entry = result.summary.get("ruleset")
+                if isinstance(ruleset_entry, dict):
+                    entry["ruleset_id"] = ruleset_entry.get("ruleset_id")
+                    entry["version"] = ruleset_entry.get("version")
+                    entry["ruleset_sha256"] = ruleset_entry.get("ruleset_sha256")
+                entry["evaluation_id"] = result.evaluation_id
+                entry["artifact_id"] = result.artifact_id
+                entry["evaluation_dir"] = str(result.evaluation_dir)
+                entry["summary"] = result.summary
+            else:
+                refusal = outcome.refusal
+                assert refusal is not None
+                entry["error"] = refusal.document()
+            entries.append(entry)
+        document: dict[str, object] = {
+            "schema_version": EVALUATION_BATCH_SCHEMA_VERSION,
+            "kind": EVALUATION_BATCH_KIND,
+            "evaluations": entries,
+            "evaluated": len(self.evaluated),
+            "refused": len(self.refused),
+        }
+        if self.refused:
+            details = "; ".join(
+                f"{outcome.ruleset_path.name}: "
+                f"{outcome.refusal.message if outcome.refusal is not None else 'refused'}"
+                for outcome in self.refused
+            )
+            document["error"] = {
+                "schema_version": OUTPUT_SCHEMA_VERSION,
+                "code": "rulesets_refused",
+                "type": "RulesetBatchRefusal",
+                "message": (
+                    f"{len(self.refused)} of {len(self.outcomes)} ruleset(s) refused: {details}"
+                ),
+                "location": {
+                    "command": "futures prop",
+                    "refused": [str(outcome.ruleset_path) for outcome in self.refused],
+                },
+            }
+        return document
+
+
+class _SharedRun:
+    """Everything a prop evaluation derives from the run configuration, not the ruleset.
+
+    One instance serves every ruleset of a ``run_prop_evaluations`` batch: the prepared bars,
+    targets, rolls and raw bars, the session calendar and evaluation plan, the calendar coverage,
+    cost assumption, auxiliary content hashes, run basis/id, cost schedule, execution policy, slim
+    runner frames, shared ``_AttemptInputs`` context and one process pool. The fields start empty
+    and are filled at the same point as a single evaluation (after the ruleset's own checks), so a
+    batch check happens exactly where the single call makes it; the ruleset-specific parts (the
+    ruleset and its scenarios, news rows/coverage for its event types, evaluation id and artifact,
+    summaries, verdict, stress and cuts blocks) are rebuilt per ruleset.
+    """
+
+    def __init__(
+        self,
+        config: FuturesRunConfig,
+        *,
+        store_root: Path,
+        artifacts_root: Path,
+        home: Path | None,
+        horizon_trading_days: int,
+        execution_mode: ExecutionMode,
+        payout_policy: str,
+        cost_assumption: str | Path | None,
+        participant_profile: ParticipantProfile | None,
+        scenarios: str,
+        news_dataset: str,
+        exchange_fees_dataset: str,
+        overwrite: bool,
+        stress: StressGrid | None,
+        cuts: PropCuts | None,
+        null_reference: str | Path | None,
+        max_workers: int | None,
+        prepared: _Prepared | None = None,
+        plan: _EvaluationPlan | None = None,
+    ) -> None:
+        self.config = config
+        self.store_root = store_root
+        self.artifacts_root = artifacts_root
+        self.home = home
+        self.horizon_trading_days = horizon_trading_days
+        self.execution_mode = execution_mode
+        self.payout_policy = payout_policy
+        self.cost_assumption_path = cost_assumption
+        self.participant_profile = participant_profile
+        self.scenarios = scenarios
+        self.news_dataset = news_dataset
+        self.exchange_fees_dataset = exchange_fees_dataset
+        self.overwrite = overwrite
+        self.stress = stress
+        self.cuts = cuts
+        self.null_reference = null_reference
+        self.max_workers = max_workers
+        refuse_protected_window(
+            root=config.root,
+            start=config.window.start,
+            end=config.window.end,
+            store_root=store_root,
+            home=home,
+            what=f"the prop evaluation of {config.run.name!r}",
+        )
+        self.prepared = import_prepared_run(config, store_root) if prepared is None else prepared
+        self.calendar = self.prepared.calendar
+        self.plan = (
+            _evaluation_plan(self.prepared, self.calendar, horizon_trading_days)
+            if plan is None
+            else plan
+        )
+        self.store: ParquetDataStore | None = None
+        self.calendar_coverage: EconCalendarCoverage | None = None
+        self.assumption: CostAssumption | None = None
+        self._aux_ready = False
+        self._news_hash: str | None = None
+        self._news_hash_ready = False
+        self._fees_hash: str | None = None
+        self._fees_hash_ready = False
+        self._fee_store: ComponentFeeSource | None = None
+        self._fee_store_ready = False
+        self._run_basis = ""
+        self._run_id = ""
+        self._cost_schedule: CostSchedule | None = None
+        self._execution_policy: ExecutionPolicy | None = None
+        self._frames: tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame] | None = None
+        self._pool_inputs: _AttemptPoolInputs | None = None
+        self._context: _AttemptInputs | None = None
+        self._identities: dict[Path, dict[Path, tuple[str, int, str] | None]] = {}
+        self._effective_trials: tuple[int, str] | None = None
+        self._session: _AttemptPoolSession | None = None
+        self._cuts_closes: pl.DataFrame | None = None
+
+    def ensure_aux(self) -> None:
+        """Load the shared auxiliary inputs at the position the single call loads them."""
+        if self._aux_ready:
+            return
+        self.assumption = (
+            None
+            if self.cost_assumption_path is None
+            else load_cost_assumption(Path(self.cost_assumption_path))
+        )
+        self.store = ParquetDataStore(self.store_root)
+        self.calendar_coverage = econ_calendar_coverage(
+            self.store, dataset=DatasetId(self.news_dataset)
+        )
+        self._run_basis = run_id_basis(
+            self.config, self.prepared.refs, _session_table_hash(self.calendar)
+        )
+        self._run_id = (
+            f"{RUN_ID_PREFIX}"
+            f"{hashlib.sha256(self._run_basis.encode('utf-8')).hexdigest()[:RUN_ID_HEX]}"
+        )
+        self._cost_schedule = self.config.cost_schedule()
+        self._execution_policy = self.config.execution_policy()
+        self._aux_ready = True
+
+    @property
+    def run_basis(self) -> str:
+        assert self._aux_ready
+        return self._run_basis
+
+    @property
+    def run_id(self) -> str:
+        assert self._aux_ready
+        return self._run_id
+
+    @property
+    def cost_schedule(self) -> CostSchedule:
+        assert self._cost_schedule is not None
+        return self._cost_schedule
+
+    @property
+    def execution_policy(self) -> ExecutionPolicy:
+        assert self._execution_policy is not None
+        return self._execution_policy
+
+    def news_hash(self) -> str | None:
+        assert self.store is not None
+        if not self._news_hash_ready:
+            self._news_hash = _content_hash(self.store, self.news_dataset)
+            self._news_hash_ready = True
+        return self._news_hash
+
+    def fee_source(self, needs_fees: bool) -> ComponentFeeSource | None:
+        """The shared fee table adapter, built only when a ruleset charges components on top."""
+        if not needs_fees:
+            return None
+        assert self.store is not None
+        if not self._fee_store_ready:
+            self._fee_store = store_component_fees(self.store, dataset=self.exchange_fees_dataset)
+            self._fee_store_ready = True
+        return self._fee_store
+
+    def fees_hash(self) -> str | None:
+        assert self.store is not None
+        if not self._fees_hash_ready:
+            self._fees_hash = _content_hash(self.store, self.exchange_fees_dataset)
+            self._fees_hash_ready = True
+        return self._fees_hash
+
+    def baseline_frames(self) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+        if self._frames is None:
+            self._frames = _runner_frames(self.prepared)
+        return self._frames
+
+    def pool_inputs(self) -> _AttemptPoolInputs:
+        if self._pool_inputs is None:
+            bars, targets, rolls, raw = self.baseline_frames()
+            self._pool_inputs = _AttemptPoolInputs(
+                bars=bars,
+                targets=targets,
+                rolls=rolls,
+                raw=raw,
+                calendar=self.calendar,
+                spec=self.prepared.spec,
+                plan=self.plan,
+                costs=self.cost_schedule,
+                policy=self.execution_policy,
+                payout_policy=self.payout_policy,
+                execution_mode=self.execution_mode,
+                cost_assumption=self.assumption,
+                profile=self.participant_profile,
+                store_root=self.store_root,
+                exchange_fees_dataset=self.exchange_fees_dataset,
+            )
+        return self._pool_inputs
+
+    def attempt_session(self) -> _AttemptPoolSession:
+        if self._session is None:
+            self._session = _AttemptPoolSession(self.pool_inputs(), self.max_workers)
+        return self._session
+
+    def close(self) -> None:
+        if self._session is not None:
+            self._session.close()
+            self._session = None
+
+    def clear_rule_day_cache(self) -> None:
+        """Drop the shared context's per-clock rule-day arrays between rulesets (ADR-0123)."""
+        if self._context is not None:
+            self._context.rule_day_arrays.clear()
+
+    def superseded_identities(self, path: Path) -> dict[Path, tuple[str, int, str] | None]:
+        key = path.parent.resolve()
+        cached = self._identities.get(key)
+        if cached is None:
+            cached = directory_identities(path)
+            self._identities[key] = cached
+        return cached
+
+    def effective_trials(self, family: str) -> tuple[int, str]:
+        """The C6 effective trials; cached only when no stress parameter cell can record a trial."""
+        cacheable = self.stress is None or not self.stress.parameter_neighbourhood.enabled
+        if not cacheable:
+            return _effective_trials(family, self.artifacts_root)
+        if self._effective_trials is None:
+            self._effective_trials = _effective_trials(family, self.artifacts_root)
+        return self._effective_trials
+
+    def cuts_closes(self) -> pl.DataFrame:
+        if self._cuts_closes is None:
+            assert self.store is not None
+            assert self.cuts is not None
+            cuts = self.cuts
+            self._cuts_closes = _daily_closes(
+                self.store,
+                self.config.datasets.signal,
+                self.calendar,
+                window_start=self.config.window.start,
+                window_end=self.plan.trade_dates[-1],
+                warmup_trade_dates=cuts.regime_warmup
+                + max(cuts.regime.vol_lookback, cuts.trend.trend_lookback)
+                + 2,
+            )
+        return self._cuts_closes
+
+
 def _scenario_mode(value: str) -> Literal["primary", "all"]:
     """The scenario selection as its literal type; anything else is refused by name."""
     if value == "primary":
@@ -3095,9 +3547,14 @@ def _verdict_inputs(
     participant_profile: ParticipantProfile | None,
     data_fingerprint: str,
     artifacts_root: Path,
+    effective_trials: tuple[int, str] | None = None,
 ) -> PropVerdictInputs:
     """Collect every number the verdict compares from the summary pieces (C7e, ADR-0114)."""
-    trials, trials_source = _effective_trials(config.run.family, artifacts_root)
+    trials, trials_source = (
+        _effective_trials(config.run.family, artifacts_root)
+        if effective_trials is None
+        else effective_trials
+    )
     stress_scenario = None
     if stress_block is not None:
         for scenario in stress_block.scenarios:
@@ -3196,6 +3653,9 @@ def run_prop_evaluation(
     cuts: PropCuts | None = None,
     null_reference: str | Path | None = None,
     max_workers: int | None = None,
+    _shared: _SharedRun | None = None,
+    _prepared: _Prepared | None = None,
+    _plan: _EvaluationPlan | None = None,
 ) -> PropEvaluationResult:
     """Evaluate one ruleset over one futures run's attempt sequence and seal the artifact.
 
@@ -3267,21 +3727,70 @@ def run_prop_evaluation(
         payout_policy=payout_policy,
         scenarios_requested=scenarios,
     )
-    refuse_protected_window(
-        root=config.root,
-        start=config.window.start,
-        end=config.window.end,
-        store_root=store_root,
-        home=home,
-        what=f"the prop evaluation of {config.run.name!r}",
+    shared = (
+        _shared
+        if _shared is not None
+        else _SharedRun(
+            config,
+            store_root=store_root,
+            artifacts_root=artifacts_root,
+            home=home,
+            horizon_trading_days=horizon_trading_days,
+            execution_mode=execution_mode,
+            payout_policy=payout_policy,
+            cost_assumption=cost_assumption,
+            participant_profile=participant_profile,
+            scenarios=scenarios,
+            news_dataset=news_dataset,
+            exchange_fees_dataset=exchange_fees_dataset,
+            overwrite=overwrite,
+            stress=stress,
+            cuts=cuts,
+            null_reference=null_reference,
+            max_workers=max_workers,
+            prepared=_prepared,
+            plan=_plan,
+        )
     )
-    prepared = import_prepared_run(config, store_root)
-    calendar = prepared.calendar
-    plan = _evaluation_plan(prepared, calendar, horizon_trading_days)
+    try:
+        return _evaluate_ruleset(shared, ruleset_path=ruleset_path)
+    finally:
+        if _shared is None:
+            shared.close()
+
+
+def _evaluate_ruleset(shared: _SharedRun, *, ruleset_path: str | Path) -> PropEvaluationResult:
+    """Evaluate one ruleset on the shared run preparation and seal its own artifact."""
+    config = shared.config
+    horizon_trading_days = shared.horizon_trading_days
+    execution_mode = shared.execution_mode
+    payout_policy = shared.payout_policy
+    participant_profile = shared.participant_profile
+    scenarios = shared.scenarios
+    news_dataset = shared.news_dataset
+    exchange_fees_dataset = shared.exchange_fees_dataset
+    store_root = shared.store_root
+    artifacts_root = shared.artifacts_root
+    overwrite = shared.overwrite
+    stress = shared.stress
+    cuts = shared.cuts
+    null_reference = shared.null_reference
+    prepared = shared.prepared
+    calendar = shared.calendar
+    plan = shared.plan
     ruleset_file = Path(ruleset_path)
-    ruleset_bytes = ruleset_file.read_bytes()
+    try:
+        ruleset_bytes = ruleset_file.read_bytes()
+    except OSError as exc:
+        msg = f"cannot read ruleset {ruleset_file}: {exc}"
+        raise DataQualityError(msg).at(path=str(ruleset_file)) from exc
     ruleset = load_ruleset(ruleset_file)
-    superseded = superseded_by_path(ruleset_file, ruleset.ruleset_id, ruleset.version)
+    superseded = superseded_from_identities(
+        ruleset_file,
+        ruleset.ruleset_id,
+        ruleset.version,
+        shared.superseded_identities(ruleset_file),
+    )
     superseded_block: dict[str, object] | None = None
     if superseded is not None:
         superseded_block = {
@@ -3313,26 +3822,28 @@ def run_prop_evaluation(
 
     # the auxiliary datasets: the calendar is always read (its coverage labels every attempt); the
     # fee table only when a component is charged on top of the commission
-    assumption = None if cost_assumption is None else load_cost_assumption(Path(cost_assumption))
-    store = ParquetDataStore(store_root)
-    calendar_coverage = econ_calendar_coverage(store, dataset=DatasetId(news_dataset))
+    shared.ensure_aux()
+    assumption = shared.assumption
+    store = shared.store
+    assert store is not None
+    calendar_coverage = shared.calendar_coverage
+    assert calendar_coverage is not None
     event_types = calendar_event_types(item.ruleset for item in chosen)
     start_ns = _midnight_ns(config.window.start)
     end_ns = _midnight_ns(plan.trade_dates[-1]) + _NS_PER_DAY
     news_events = _news_events(store, news_dataset, event_types, start_ns, end_ns)
     news_coverage: Coverage = covered_intervals(calendar_coverage, event_types)
     news_gaps = _calendar_gaps(calendar_coverage, event_types, start_ns, end_ns)
-    fee_source = None
-    if _needs_exchange_fees(item.ruleset for item in chosen):
-        fee_source = store_component_fees(store, dataset=exchange_fees_dataset)
-    fees_hash = _content_hash(store, exchange_fees_dataset) if fee_source is not None else None
-    news_hash = _content_hash(store, news_dataset)
+    needs_fees = _needs_exchange_fees(item.ruleset for item in chosen)
+    fee_source = shared.fee_source(needs_fees)
+    fees_hash = shared.fees_hash() if fee_source is not None else None
+    news_hash = shared.news_hash()
     _refuse_missing_profile(
         (item.ruleset for item in chosen), selected=chosen[0].ruleset, value=participant_profile
     )
 
-    run_basis = run_id_basis(config, prepared.refs, _session_table_hash(calendar))
-    run_id = f"{RUN_ID_PREFIX}{hashlib.sha256(run_basis.encode('utf-8')).hexdigest()[:RUN_ID_HEX]}"
+    run_basis = shared.run_basis
+    run_id = shared.run_id
     basis = evaluation_basis(
         run_basis=run_basis,
         ruleset_sha256=ruleset.ruleset_sha256,
@@ -3355,18 +3866,24 @@ def run_prop_evaluation(
     evaluation_dir = artifacts_root / evaluation_id
     prior = read_seal(evaluation_dir) if evaluation_dir.is_dir() else None
 
-    cost_schedule = config.cost_schedule()
-    execution_policy_now = config.execution_policy()
+    cost_schedule = shared.cost_schedule
+    execution_policy_now = shared.execution_policy
 
     contexts: dict[int, _AttemptInputs] = {}
     frames_cache: dict[int, tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]] = {}
+    if shared._context is not None:
+        contexts[id(prepared)] = shared._context
 
     def runner_frames(
         prepared_now: _Prepared,
     ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
         cached = frames_cache.get(id(prepared_now))
         if cached is None:
-            cached = _runner_frames(prepared_now)
+            cached = (
+                shared.baseline_frames()
+                if prepared_now is prepared
+                else _runner_frames(prepared_now)
+            )
             frames_cache[id(prepared_now)] = cached
         return cached
 
@@ -3386,6 +3903,8 @@ def run_prop_evaluation(
                 policy=execution_policy_now,
             )
             contexts[id(prepared_now)] = context
+            if prepared_now is prepared:
+                shared._context = context
         return _CellRunner(
             scenario=scenario,
             plan=plan,
@@ -3408,31 +3927,19 @@ def run_prop_evaluation(
         )
 
     classifications: list[_Classified] = []
-    runners = [make_runner(scenario, prepared) for scenario in chosen]
-    bars_now, targets_now, rolls_now, raw_now = runner_frames(prepared)
-    pool_inputs = _AttemptPoolInputs(
-        bars=bars_now,
-        targets=targets_now,
-        rolls=rolls_now,
-        raw=raw_now,
-        calendar=prepared.calendar,
-        spec=prepared.spec,
+
+    def runners_for_prepared() -> list[_CellRunner]:
+        return [make_runner(scenario, prepared) for scenario in chosen]
+
+    session = shared.attempt_session()
+    bundle = _RulesetPoolInputs(
         scenarios=tuple(chosen),
-        plan=plan,
-        costs=cost_schedule,
-        policy=execution_policy_now,
-        payout_policy=payout_policy,
-        execution_mode=execution_mode,
         news_events=news_events,
         news_coverage=news_coverage,
-        cost_assumption=assumption,
-        profile=participant_profile,
-        store_root=store_root,
-        exchange_fees_dataset=exchange_fees_dataset,
-        needs_fees=fee_source is not None,
+        needs_fees=needs_fees,
     )
     tasks = [(i, start, None) for i in range(len(chosen)) for start in plan.start_dates]
-    attempts = _simulate_attempts(runners, tasks, pool_inputs, max_workers)
+    attempts = session.simulate(runners_for_prepared, tasks, bundle)
     for (scenario_index, start, _), attempt in zip(tasks, attempts, strict=True):
         scenario = chosen[scenario_index]
         classifications.append(
@@ -3482,9 +3989,9 @@ def run_prop_evaluation(
             resamples=config.statistics.resamples,
             confidence=config.statistics.confidence,
             session_hash=_session_table_hash(calendar),
-            runners=runners,
-            pool_inputs=pool_inputs,
-            max_workers=max_workers,
+            session=session,
+            bundle=bundle,
+            runners=runners_for_prepared,
         )
     cuts_block: PropCutsReport | None = None
     cuts_frame_now: pl.DataFrame | None = None
@@ -3492,16 +3999,7 @@ def run_prop_evaluation(
         primary_items = [
             item for item in classifications if item.scenario.scenario_id == PRIMARY_SCENARIO_ID
         ]
-        closes = _daily_closes(
-            store,
-            config.datasets.signal,
-            calendar,
-            window_start=config.window.start,
-            window_end=plan.trade_dates[-1],
-            warmup_trade_dates=cuts.regime_warmup
-            + max(cuts.regime.vol_lookback, cuts.trend.trend_lookback)
-            + 2,
-        )
+        closes = shared.cuts_closes()
         observations = _cut_observations(
             primary_items,
             cuts=cuts,
@@ -3551,6 +4049,7 @@ def run_prop_evaluation(
                 participant_profile=participant_profile,
                 data_fingerprint=_data_fingerprint(prepared.refs),
                 artifacts_root=artifacts_root,
+                effective_trials=shared.effective_trials(config.run.family),
             ),
             reference,
         ).document()
@@ -3808,6 +4307,109 @@ def run_prop_evaluation(
     )
 
 
+def run_prop_evaluations(
+    config: FuturesRunConfig,
+    *,
+    ruleset_paths: Sequence[str | Path],
+    horizon_trading_days: int,
+    execution_mode: ExecutionMode,
+    payout_policy: str = "max_eligible",
+    cost_assumption: str | Path | None = None,
+    participant_profile: ParticipantProfile | None = None,
+    scenarios: str = "primary",
+    news_dataset: str = "econ_events_v2",
+    exchange_fees_dataset: str = "exchange_fees_v1",
+    store_root: Path,
+    artifacts_root: Path,
+    home: Path | None = None,
+    overwrite: bool = False,
+    stress: StressGrid | None = None,
+    cuts: PropCuts | None = None,
+    null_reference: str | Path | None = None,
+    max_workers: int | None = None,
+) -> PropEvaluationBatchResult:
+    """Evaluate several rulesets over ONE futures run and seal one artifact per ruleset (ADR-0123).
+
+    The run's preparation (``import_prepared_run``, the session calendar and evaluation plan, the
+    calendar coverage, the cost assumption and hash, the run basis/id, the slim runner frames and
+    the shared attempt context) is done ONCE, and one process pool is reused by every ruleset and
+    stress cell. Every ruleset still makes every check ``run_prop_evaluation`` makes and writes its
+    own sealed ``PRP-<16 hex>/`` artifact with the same id and bytes as the single call (only the
+    seal's ``created_at`` is a clock). A ruleset that is refused is reported in its
+    :class:`PropEvaluationOutcome` with its error; the other rulesets still run and seal, and the
+    caller sees ``not batch.ok`` (the CLI exits non-zero). Only a failure of the shared run itself
+    (options, vault guard, prepared data or shared auxiliary input) raises.
+
+    ``max_workers`` has the same meaning as in :func:`run_prop_evaluation`; ``1`` runs in-process,
+    ``N >= 2`` uses one spawn pool of ``N`` workers for the whole batch, and ``None`` decides from
+    the attempt count exactly as the single call does. Units, timing and pessimism are the single
+    call's: the only wall-clock read is each artifact's ``created_at``, and a refused ruleset never
+    changes another's numbers.
+    """
+    _refuse_options(
+        horizon_trading_days=horizon_trading_days,
+        execution_mode=execution_mode,
+        payout_policy=payout_policy,
+        scenarios_requested=scenarios,
+    )
+    paths = tuple(Path(path) for path in ruleset_paths)
+    if not paths:
+        msg = (
+            "run_prop_evaluations needs at least one ruleset path: pass one or more ruleset YAML "
+            "files (--ruleset FILE)"
+        )
+        raise ConfigurationError(msg)
+    shared = _SharedRun(
+        config,
+        store_root=store_root,
+        artifacts_root=artifacts_root,
+        home=home,
+        horizon_trading_days=horizon_trading_days,
+        execution_mode=execution_mode,
+        payout_policy=payout_policy,
+        cost_assumption=cost_assumption,
+        participant_profile=participant_profile,
+        scenarios=scenarios,
+        news_dataset=news_dataset,
+        exchange_fees_dataset=exchange_fees_dataset,
+        overwrite=overwrite,
+        stress=stress,
+        cuts=cuts,
+        null_reference=null_reference,
+        max_workers=max_workers,
+    )
+    outcomes: list[PropEvaluationOutcome] = []
+    try:
+        for path in paths:
+            shared.clear_rule_day_cache()
+            try:
+                result = _evaluate_ruleset(shared, ruleset_path=path)
+            except CrucibleError as exc:
+                outcomes.append(
+                    PropEvaluationOutcome(
+                        ruleset_path=path,
+                        status="refused",
+                        refusal=PropEvaluationRefusal(
+                            code=exc.code,
+                            type=type(exc).__name__,
+                            message=str(exc),
+                            location=dict(exc.location or {}),
+                        ),
+                    )
+                )
+            else:
+                outcomes.append(
+                    PropEvaluationOutcome(
+                        ruleset_path=path,
+                        status="evaluated",
+                        result=result,
+                    )
+                )
+    finally:
+        shared.close()
+    return PropEvaluationBatchResult(outcomes=tuple(outcomes))
+
+
 NULL_REFERENCE_SOURCE_NOTE = (
     "The null bar is the MAXIMUM pass probability over the null probe's risk grid x seeds: the "
     "best result a zero-edge strategy reached at any risk size under this ruleset, window, "
@@ -3824,6 +4426,17 @@ class NullProbeCell:
     risk_fraction: str
     seed: int
     config: FuturesRunConfig
+
+
+def _preparation_key(config: FuturesRunConfig) -> str:
+    """What ``import_prepared_run`` reads: the config minus execution and run identity.
+
+    Used by the null reference to prepare one cell's run once for every risk fraction that asks
+    for the same signal seed: the probe's execution brackets and run name do not enter the
+    prepared bars, targets, rolls or raw bars.
+    """
+    dumped = config.model_dump(mode="json", exclude={"execution", "run"})
+    return hashlib.sha256(json.dumps(dumped, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def run_prop_null_reference(
@@ -3853,6 +4466,11 @@ def run_prop_null_reference(
     The result is deterministic: cells keep the caller's order, no wall-clock value is recorded and
     the bar is the first maximum in that order.
 
+    Preparation is reused across cells that differ only in their execution brackets and run name
+    (the risk fractions of one seed): their prepared bars, targets, rolls and raw bars are the
+    same, so ``import_prepared_run`` runs once per distinct preparation (ADR-0123), with at most
+    one prepared copy alive at a time.
+
     ``null_bar`` is the maximum pass probability over every cell (``None`` cells -- no complete
     start -- cannot be the bar). The artifact records the ruleset, the EFFECTIVE window (the first
     attempt start and the last trade date the data holds, which may be narrower than the cells'
@@ -3881,60 +4499,85 @@ def run_prop_null_reference(
             )
             raise ConfigurationError(msg)
     ruleset = load_ruleset(Path(ruleset_path))
-    records: list[NullReferenceCell] = []
+    records_by_index: list[NullReferenceCell | None] = [None] * len(cells)
+    groups: dict[str, list[int]] = {}
+    for index, cell in enumerate(cells):
+        groups.setdefault(_preparation_key(cell.config), []).append(index)
     fingerprint: str | None = None
     effective_start: str | None = None
     effective_end: str | None = None
     scratch_root = Path(tempfile.mkdtemp(prefix="crucible-prop-null-"))
     try:
-        for cell in cells:
-            result = run_prop_evaluation(
-                cell.config,
-                ruleset_path=ruleset_path,
-                horizon_trading_days=horizon_trading_days,
-                execution_mode=execution_mode,
-                payout_policy=payout_policy,
-                cost_assumption=cost_assumption,
-                participant_profile=participant_profile,
-                scenarios=scenarios,
-                news_dataset=news_dataset,
-                exchange_fees_dataset=exchange_fees_dataset,
+        for indices in groups.values():
+            first = cells[indices[0]]
+            refuse_protected_window(
+                root=first.config.root,
+                start=first.config.window.start,
+                end=first.config.window.end,
                 store_root=store_root,
-                artifacts_root=scratch_root,
                 home=home,
-                overwrite=True,
-                max_workers=max_workers,
+                what=f"the prop evaluation of {first.config.run.name!r}",
             )
-            summary = result.summary
-            entries = summary["scenarios"]
-            assert isinstance(entries, list)
-            primary = cast("Mapping[str, object]", entries[0])
-            probability = cast("Mapping[str, object]", primary["probability"])
-            records.append(
-                NullReferenceCell(
-                    risk_fraction=cell.risk_fraction,
-                    seed=cell.seed,
-                    pass_probability=cast("float | None", probability["value"]),
-                    starts=cast("int", primary["starts"]),
-                    complete_starts=cast("int", primary["complete_starts"]),
-                )
-            )
-            if fingerprint is None:
-                manifest = json.loads(
-                    (result.evaluation_dir / "manifest.json").read_text(encoding="utf-8")
-                )
-                datasets = cast("Mapping[str, Mapping[str, object]]", manifest["datasets"])
-                fingerprint = _fingerprint_of(
-                    (role, cast("str", entry["content_hash"])) for role, entry in datasets.items()
-                )
-            if effective_start is None:
-                # the window the cell's evaluation actually ran, not the one its config asked for
-                starts = cast("Mapping[str, object]", summary["start_dates"])
-                window = cast("Mapping[str, object]", summary["window"])
-                effective_start = cast("str", starts["first"])
-                effective_end = cast("str", window["last_trade_date"])
+            prepared = import_prepared_run(first.config, store_root)
+            plan = _evaluation_plan(prepared, prepared.calendar, horizon_trading_days)
+            try:
+                for index in indices:
+                    cell = cells[index]
+                    result = run_prop_evaluation(
+                        cell.config,
+                        ruleset_path=ruleset_path,
+                        horizon_trading_days=horizon_trading_days,
+                        execution_mode=execution_mode,
+                        payout_policy=payout_policy,
+                        cost_assumption=cost_assumption,
+                        participant_profile=participant_profile,
+                        scenarios=scenarios,
+                        news_dataset=news_dataset,
+                        exchange_fees_dataset=exchange_fees_dataset,
+                        store_root=store_root,
+                        artifacts_root=scratch_root,
+                        home=home,
+                        overwrite=True,
+                        max_workers=max_workers,
+                        _prepared=prepared,
+                        _plan=plan,
+                    )
+                    summary = result.summary
+                    entries = summary["scenarios"]
+                    assert isinstance(entries, list)
+                    primary = cast("Mapping[str, object]", entries[0])
+                    probability = cast("Mapping[str, object]", primary["probability"])
+                    records_by_index[index] = NullReferenceCell(
+                        risk_fraction=cell.risk_fraction,
+                        seed=cell.seed,
+                        pass_probability=cast("float | None", probability["value"]),
+                        starts=cast("int", primary["starts"]),
+                        complete_starts=cast("int", primary["complete_starts"]),
+                    )
+                    if fingerprint is None:
+                        manifest = json.loads(
+                            (result.evaluation_dir / "manifest.json").read_text(encoding="utf-8")
+                        )
+                        datasets = cast("Mapping[str, Mapping[str, object]]", manifest["datasets"])
+                        fingerprint = _fingerprint_of(
+                            (role, cast("str", entry["content_hash"]))
+                            for role, entry in datasets.items()
+                        )
+                    if effective_start is None:
+                        # the window the cell's evaluation actually ran, not the one its config
+                        # asked for
+                        starts = cast("Mapping[str, object]", summary["start_dates"])
+                        window = cast("Mapping[str, object]", summary["window"])
+                        effective_start = cast("str", starts["first"])
+                        effective_end = cast("str", window["last_trade_date"])
+            finally:
+                del prepared
     finally:
         shutil.rmtree(scratch_root, ignore_errors=True)
+    records: list[NullReferenceCell] = []
+    for record in records_by_index:
+        assert record is not None
+        records.append(record)
     assert fingerprint is not None  # the loop ran at least once
     assert effective_start is not None  # the loop ran at least once
     assert effective_end is not None  # the loop ran at least once
@@ -3968,6 +4611,8 @@ __all__ = [
     "BLOCK_LENGTH_POLICY",
     "CONDITIONAL_PASS_PROBABILITY",
     "CUTS_RESULT_FILE",
+    "EVALUATION_BATCH_KIND",
+    "EVALUATION_BATCH_SCHEMA_VERSION",
     "EVALUATION_PREFIX",
     "EVALUATION_VERSION",
     "KIND",
@@ -3984,6 +4629,9 @@ __all__ = [
     "STRESS_RESULT_FILES",
     "NullProbeCell",
     "PropCutsReport",
+    "PropEvaluationBatchResult",
+    "PropEvaluationOutcome",
+    "PropEvaluationRefusal",
     "PropEvaluationResult",
     "PropEvaluationSummary",
     "PropScenarioSummary",
@@ -4004,6 +4652,7 @@ __all__ = [
     "prop_evaluation_json_schema",
     "prop_stress_json_schema",
     "run_prop_evaluation",
+    "run_prop_evaluations",
     "run_prop_null_reference",
     "stress_frame",
 ]

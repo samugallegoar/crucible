@@ -8,7 +8,7 @@ validate <file>`` is the command that refuses, and it still does.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,14 +57,28 @@ def _siblings(path: Path) -> list[Path]:
     return [item for item in ruleset_files(path.parent) if item.parent == path.parent]
 
 
-def superseded_by_path(path: Path, ruleset_id: str, version: int) -> SupersededFile | None:
+def directory_identities(path: Path) -> dict[Path, tuple[str, int, str] | None]:
+    """``(ruleset_id, version, firm)`` of every sibling of ``path``, read ONCE per directory.
+
+    ``superseded_by_path`` scans the directory on every call; a caller that evaluates many files
+    of one directory (``futures prop`` with several rulesets) reads the YAML once and passes the
+    mapping to :func:`superseded_from_identities`, instead of parsing every sibling per file.
+    """
+    return {sibling: file_identity(sibling) for sibling in _siblings(path)}
+
+
+def superseded_from_identities(
+    path: Path,
+    ruleset_id: str,
+    version: int,
+    identities: Mapping[Path, tuple[str, int, str] | None],
+) -> SupersededFile | None:
     """The highest-version sibling of ``path`` declaring the same ruleset id, if newer."""
     best_version = version
     best_path: Path | None = None
-    for sibling in _siblings(path):
+    for sibling, identity in identities.items():
         if sibling.resolve() == path.resolve():
             continue
-        identity = file_identity(sibling)
         if identity is None or identity[0] != ruleset_id:
             continue
         if identity[1] > best_version:
@@ -73,6 +87,11 @@ def superseded_by_path(path: Path, ruleset_id: str, version: int) -> SupersededF
     if best_path is None:
         return None
     return SupersededFile(path, version, best_path, best_version)
+
+
+def superseded_by_path(path: Path, ruleset_id: str, version: int) -> SupersededFile | None:
+    """The highest-version sibling of ``path`` declaring the same ruleset id, if newer."""
+    return superseded_from_identities(path, ruleset_id, version, directory_identities(path))
 
 
 def latest_selection(files: Iterable[Path]) -> tuple[list[Path], list[SupersededFile]]:

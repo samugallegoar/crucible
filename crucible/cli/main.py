@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from crucible.core.types import TimestampNs
     from crucible.data.interfaces import DatasetManifest
+    from crucible.experiments.futures_config import FuturesRunConfig
+    from crucible.experiments.futures_prop import PropEvaluationResult
 
 
 def _add_detail(parser: argparse.ArgumentParser) -> None:
@@ -516,16 +518,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     futures_prop = futures_sub.add_parser(
         "prop",
-        help="Evaluate one firm's ruleset over a futures run's attempt sequence (C7b, ADR-0107): "
-        "the attempt classes, the pass probability with its overlapping-attempt interval and the "
-        "labels, never a verdict",
+        help="Evaluate one or more firms' rulesets over a futures run's attempt sequence (C7b, "
+        "ADR-0107; several rulesets share one preparation and one pool, ADR-0123): the attempt "
+        "classes, the pass probability with its overlapping-attempt interval and the labels, "
+        "never a verdict",
     )
     futures_prop.add_argument("--config", required=True, help="Path to a futures-run YAML")
     futures_prop.add_argument(
         "--ruleset",
+        action="extend",
+        nargs="+",
         required=True,
-        help="Path to one prop-firm ruleset YAML (schema version 2). Its exact bytes are copied "
-        "into the artifact and its content hash locks the evaluation",
+        metavar="FILE",
+        help="Path to one or more prop-firm ruleset YAMLs (schema version 2). Each ruleset gets "
+        "its own sealed artifact with its exact bytes copied in and its content hash locking the "
+        "evaluation; the run is prepared once and one process pool is reused. Repeat the flag or "
+        "list several files after one --ruleset",
     )
     futures_prop.add_argument(
         "--horizon",
@@ -2246,67 +2254,21 @@ def _cmd_futures_trials(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_futures_prop(args: argparse.Namespace) -> int:
-    """``crucible futures prop``: one ruleset over a run's attempt sequence (C7b, ADR-0107).
-
-    ``--json`` prints ``summary.json`` itself (``<artifacts>/<PRP-ID>/summary.json``), so the CLI
-    and the file cannot drift. The text rendering lists, per scenario, the attempt classes, the
-    pass probability under the name the estimate earned, its interval and its bounds, and the
-    practical eligibility; it prints no threshold. It always prints the C7e verdict (level, text,
-    null bar, blockers and flags): without ``--null-reference`` it is ``not_conclusive`` with
-    ``null_not_assessed``. With ``--stress`` it also prints the per-cell table (pass probability,
-    cash, label, dominant failure rule, flips), which is descriptive only: the verdict is computed
-    from the baseline against the bar, never from one cell.
-    """
-    from crucible.data.exchange_fees import load_participant_profile
-    from crucible.experiments.futures_config import load_futures_config
-    from crucible.experiments.futures_prop import run_prop_evaluation
-    from crucible.prop.cuts import load_prop_cuts
-    from crucible.prop.stress import load_stress_grid
-
-    config = load_futures_config(Path(args.config))
-    stress = None if args.stress is None else load_stress_grid(Path(args.stress))
-    cuts = None if args.cuts is None else load_prop_cuts(Path(args.cuts))
-    profile = (
-        None
-        if args.participant_profile is None
-        else load_participant_profile(Path(args.participant_profile))
-    )
-    result = run_prop_evaluation(
-        config,
-        ruleset_path=Path(args.ruleset),
-        horizon_trading_days=args.horizon,
-        execution_mode=args.execution_mode,
-        payout_policy=args.payout_policy,
-        cost_assumption=args.cost_assumption,
-        participant_profile=profile,
-        scenarios=args.scenarios,
-        news_dataset=args.news_dataset,
-        exchange_fees_dataset=args.exchange_fees_dataset,
-        store_root=_store_root(args),
-        artifacts_root=_artifacts_root(args),
-        home=None if args.home is None else Path(args.home),
-        overwrite=args.overwrite,
-        stress=stress,
-        cuts=cuts,
-        null_reference=args.null_reference,
-        max_workers=args.max_workers,
-    )
-    if args.json:
-        machine.emit(result.summary)
-        return 0
+def _prop_evaluation_lines(result: PropEvaluationResult, config: FuturesRunConfig) -> list[str]:
+    """The text rendering of one sealed prop evaluation (shared by the single and batch forms)."""
     summary = result.summary
     ruleset_entry = summary["ruleset"]
     assert isinstance(ruleset_entry, dict)
     start_dates = summary["start_dates"]
     assert isinstance(start_dates, dict)
+    window = config.window
     lines = [
         f"evaluation:   {result.evaluation_id}",
         f"artifact:     {result.artifact_id}",
         f"ruleset:      {ruleset_entry['ruleset_id']} v{ruleset_entry['version']} "
         f"({ruleset_entry['verification_status']})",
         f"candidate:    {summary['candidate_id']} (family {summary['trial_family']})",
-        f"window:       {config.window.start} .. {config.window.end}, "
+        f"window:       {window.start} .. {window.end}, "
         f"H = {summary['horizon_trading_days']} trading days, {start_dates['count']} start date(s)",
         f"execution:    {summary['execution_mode']}, payout policy {summary['payout_policy']}",
     ]
@@ -2332,7 +2294,107 @@ def _cmd_futures_prop(args: argparse.Namespace) -> int:
     if isinstance(verdict, dict):
         lines.extend(_prop_verdict_lines(verdict))
     lines.append(f"evaluation dir: {result.evaluation_dir}")
-    sys.stdout.write(chr(10).join(lines) + chr(10))
+    return lines
+
+
+def _cmd_futures_prop(args: argparse.Namespace) -> int:
+    """``crucible futures prop``: one or more rulesets over a run's attempt sequence (ADR-0107).
+
+    ``--json`` prints ``summary.json`` itself for one ruleset (the artifact's own file), so the CLI
+    and the file cannot drift, and the batch document for several rulesets. The text
+    rendering lists, per scenario, the attempt classes, the pass probability under the name the
+    estimate earned, its interval and its bounds, and the practical eligibility; it prints no
+    threshold. It always prints the C7e verdict (level, text, null bar, blockers and flags):
+    without ``--null-reference`` it is ``not_conclusive`` with ``null_not_assessed``. With
+    ``--stress`` it also prints the per-cell table (pass probability, cash, label, dominant
+    failure rule, flips), which is descriptive only: the verdict is computed from the baseline
+    against the bar, never from one cell. Several rulesets are evaluated with one preparation and
+    one process pool (ADR-0123); each gets its own sealed artifact, and a refused ruleset is
+    reported beside the others and makes the exit code non-zero without losing them.
+    """
+    from crucible.data.exchange_fees import load_participant_profile
+    from crucible.experiments.futures_config import load_futures_config
+    from crucible.experiments.futures_prop import run_prop_evaluation, run_prop_evaluations
+    from crucible.prop.cuts import load_prop_cuts
+    from crucible.prop.stress import load_stress_grid
+
+    config = load_futures_config(Path(args.config))
+    stress = None if args.stress is None else load_stress_grid(Path(args.stress))
+    cuts = None if args.cuts is None else load_prop_cuts(Path(args.cuts))
+    profile = (
+        None
+        if args.participant_profile is None
+        else load_participant_profile(Path(args.participant_profile))
+    )
+    rulesets = [Path(path) for path in args.ruleset]
+    store_root = _store_root(args)
+    artifacts_root = _artifacts_root(args)
+    home = None if args.home is None else Path(args.home)
+    if len(rulesets) == 1:
+        result = run_prop_evaluation(
+            config,
+            ruleset_path=rulesets[0],
+            horizon_trading_days=args.horizon,
+            execution_mode=args.execution_mode,
+            payout_policy=args.payout_policy,
+            cost_assumption=args.cost_assumption,
+            participant_profile=profile,
+            scenarios=args.scenarios,
+            news_dataset=args.news_dataset,
+            exchange_fees_dataset=args.exchange_fees_dataset,
+            store_root=store_root,
+            artifacts_root=artifacts_root,
+            home=home,
+            overwrite=args.overwrite,
+            stress=stress,
+            cuts=cuts,
+            null_reference=args.null_reference,
+            max_workers=args.max_workers,
+        )
+        if args.json:
+            machine.emit(result.summary)
+            return 0
+        sys.stdout.write(chr(10).join(_prop_evaluation_lines(result, config)) + chr(10))
+        return 0
+    batch = run_prop_evaluations(
+        config,
+        ruleset_paths=rulesets,
+        horizon_trading_days=args.horizon,
+        execution_mode=args.execution_mode,
+        payout_policy=args.payout_policy,
+        cost_assumption=args.cost_assumption,
+        participant_profile=profile,
+        scenarios=args.scenarios,
+        news_dataset=args.news_dataset,
+        exchange_fees_dataset=args.exchange_fees_dataset,
+        store_root=store_root,
+        artifacts_root=artifacts_root,
+        home=home,
+        overwrite=args.overwrite,
+        stress=stress,
+        cuts=cuts,
+        null_reference=args.null_reference,
+        max_workers=args.max_workers,
+    )
+    if args.json:
+        machine.emit(batch.document())
+    else:
+        blocks: list[str] = []
+        for outcome in batch.outcomes:
+            if outcome.ok:
+                evaluated_result = outcome.result
+                assert evaluated_result is not None
+                blocks.append(f"=== ruleset: {outcome.ruleset_path} ===")
+                blocks.extend(_prop_evaluation_lines(evaluated_result, config))
+            else:
+                refusal = outcome.refusal
+                assert refusal is not None
+                blocks.append(f"=== ruleset: {outcome.ruleset_path} ===")
+                blocks.append(f"refused:      {refusal.type}: {refusal.message}")
+        blocks.append(f"evaluated: {len(batch.evaluated)}, refused: {len(batch.refused)}")
+        sys.stdout.write(chr(10).join(blocks) + chr(10))
+    if not batch.ok:
+        return 1
     return 0
 
 
