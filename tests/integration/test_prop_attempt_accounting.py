@@ -355,3 +355,309 @@ def test_a_requested_event_type_without_coverage_still_reports_the_gap() -> None
     )
     assert result.news_covered is False
     assert any("does not cover the attempt period" in reason for reason in result.estimate_reasons)
+
+
+# ----------------------------------------------------------- ADR-0121: fee timing
+
+
+def _fee_amount(
+    rule_id: str = "monthly",
+    *,
+    fee_kind: str = "evaluation",
+    amount: str = "100",
+    when: str = "per_month",
+    promotions: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    fee: dict[str, object] = {
+        "kind": "fee",
+        "rule_id": rule_id,
+        "fee_kind": fee_kind,
+        "amount_usd": amount,
+        "when": when,
+        "comparison": ">=",
+        "action": "charge",
+        "evidence": "official_quote",
+    }
+    if promotions is not None:
+        fee["promotions"] = promotions
+    return fee
+
+
+def _three_month_rows() -> list[tuple[int, float, float]]:
+    return _session(dt.date(2024, 1, 8), breach_bar=None, low=ENTRY) + _session(
+        dt.date(2024, 3, 8), breach_bar=None, low=ENTRY
+    )
+
+
+def test_a_topstep_combine_evaluation_fee_is_charged_every_started_month() -> None:
+    """``topstep-trading-combine-50k.v2``: 49.00 for one month, 147.00 for Jan-Mar.
+
+    The shipped file declares the $49 subscription with ``fee_kind: evaluation`` and
+    ``when: per_month``. Before ADR-0121 the old ``_fees`` charged it once (49.00 for both
+    windows); it is now 3 x 49 = 147.00 for the three started months and stays 49.00 for one.
+    """
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "rulesets"
+        / "prop"
+        / "topstep"
+        / "topstep-trading-combine-50k.v2.yaml"
+    )
+    ruleset = load_ruleset(path)
+    one = _fees(
+        ruleset,
+        dt.date(2026, 1, 8),
+        dt.date(2026, 1, 20),
+        passed=False,
+        resets_purchased=0,
+    )
+    three = _fees(
+        ruleset,
+        dt.date(2026, 1, 8),
+        dt.date(2026, 3, 9),
+        passed=False,
+        resets_purchased=0,
+    )
+    assert one.evaluation_usd == Decimal("0")
+    assert one.monthly_usd == Decimal("49")
+    assert one.total_usd == Decimal("49")
+    assert three.evaluation_usd == Decimal("0")
+    assert three.monthly_usd == Decimal("147")
+    assert three.total_usd == Decimal("147")
+
+
+def test_an_activation_fee_is_charged_on_a_pass_and_at_start_ignores_the_pass() -> None:
+    """``at_pass`` pays only on a pass; a nonzero ``at_start`` activation pays either way.
+
+    ``topstep-trading-combine-50k.v2`` charges its $149 activation fee at pass: one month with
+    the $49 monthly fee is 49.00 without the pass and 49 + 149 = 198.00 with it. The MFFU files
+    declare activation at_start with amount 0 (50 entries), so no MFFU result changes; a synthetic
+    nonzero at_start activation proves the bucket is charged even when the attempt did not pass.
+    """
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "rulesets"
+        / "prop"
+        / "topstep"
+        / "topstep-trading-combine-50k.v2.yaml"
+    )
+    ruleset = load_ruleset(path)
+    failed = _fees(
+        ruleset,
+        dt.date(2026, 1, 8),
+        dt.date(2026, 1, 20),
+        passed=False,
+        resets_purchased=0,
+    )
+    passed = _fees(
+        ruleset,
+        dt.date(2026, 1, 8),
+        dt.date(2026, 1, 20),
+        passed=True,
+        resets_purchased=0,
+    )
+    assert (failed.monthly_usd, failed.activation_usd, failed.total_usd) == (
+        Decimal("49"),
+        Decimal("0"),
+        Decimal("49"),
+    )
+    assert (passed.monthly_usd, passed.activation_usd, passed.total_usd) == (
+        Decimal("49"),
+        Decimal("149"),
+        Decimal("198"),
+    )
+
+    mffu = load_ruleset(
+        Path(__file__).resolve().parents[2]
+        / "rulesets"
+        / "prop"
+        / "mffu"
+        / "mffu-builder-50k.v3.yaml"
+    )
+    for is_passed in (False, True):
+        mffu_fee = _fees(
+            mffu,
+            dt.date(2026, 1, 8),
+            dt.date(2026, 1, 20),
+            passed=is_passed,
+            resets_purchased=0,
+        )
+        assert mffu_fee.activation_usd == Decimal("0")
+
+    synthetic = _ruleset(
+        fees=[_fee_amount("activation", fee_kind="activation", amount="12", when="at_start")]
+    )
+    for is_passed in (False, True):
+        activation = _fees(
+            synthetic,
+            dt.date(2024, 1, 1),
+            dt.date(2024, 1, 31),
+            passed=is_passed,
+            resets_purchased=0,
+        )
+        assert activation.activation_usd == Decimal("12")
+        assert activation.total_usd == Decimal("12")
+
+
+def test_a_promotion_on_a_per_month_evaluation_fee_is_applied_every_month() -> None:
+    """A promoted per_month evaluation fee is 3 x 80 = 240.00, not 300.00 or one-month-only.
+
+    The fee is declared ``fee_kind: evaluation`` and ``when: per_month`` (the Topstep v2 shape)
+    with a synthetic promotion replacing 100 with 80 for a new purchase. The simulated attempt
+    spans January through March 2024 and must use the promoted value in every month AND in the
+    fee breakdown (``_fees`` reads the promoted ruleset), proving the run applies it.
+    """
+    promotion = {
+        "id": "eighty_per_month",
+        "field": "amount_usd",
+        "value": "80",
+        "starts_on": "2024-01-01",
+        "ends_on": "2024-12-31",
+        "purchase_on_or_after": "2024-01-01",
+        "requires": {"account_purchase": "new"},
+        "source": _source().model_dump(mode="json"),
+    }
+    ruleset = _ruleset(
+        fees=[
+            _fee_amount(
+                "evaluation_fee",
+                fee_kind="evaluation",
+                amount="100",
+                when="per_month",
+                promotions=[promotion],
+            )
+        ]
+    )
+    rows = _three_month_rows()
+    base = _attempt(rows, ruleset, start=dt.date(2024, 1, 8), horizon=70)
+    assert base.outcome == "censored"
+    assert base.fees.evaluation_usd == Decimal("0")
+    assert base.fees.monthly_usd == Decimal("300")
+    assert base.fees.total_usd == Decimal("300")
+
+    eligible = ParticipantProfile.from_mapping(
+        {"account_purchase": "new", "purchase_date": "2024-01-08"}
+    )
+    promoted = _attempt(
+        rows,
+        ruleset,
+        start=dt.date(2024, 1, 8),
+        horizon=70,
+        profile=eligible,
+    )
+    assert promoted.outcome == "censored"
+    assert promoted.fees.evaluation_usd == Decimal("0")
+    assert promoted.fees.monthly_usd == Decimal("240")
+    assert promoted.fees.total_usd == Decimal("240")
+    assert promoted.net_cash_usd == Decimal("-240")
+    assert any("eighty_per_month" in entry for entry in promoted.promotions_applied)
+
+
+def test_an_unhandled_fee_when_raises_instead_of_using_a_default_bucket() -> None:
+    """A fee whose ``when`` is outside the four declared values is refused, never bucketed."""
+    ruleset = _ruleset(fees=[_fee_amount()])
+    fee = ruleset.phases[0].fees[0]
+    bad_fee = fee.model_copy(update={"when": "at_maturity"})
+    phase = ruleset.phases[0].model_copy(update={"fees": (bad_fee,)})
+    bad_ruleset = ruleset.model_copy(update={"phases": (phase,)})
+    with pytest.raises(ConfigurationError, match="at_maturity"):
+        _fees(
+            bad_ruleset,
+            dt.date(2024, 1, 1),
+            dt.date(2024, 3, 1),
+            passed=False,
+            resets_purchased=0,
+        )
+
+
+def test_fixed_fee_multiplier_scales_every_per_month_fee_in_the_attempt() -> None:
+    """The C7c ``fixed_fee_multiplier`` axis multiplies the 3 x 100 per_month fee by 1.5.
+
+    Baseline: 3 months x 100 = 300.00 in ``monthly_usd``; at multiplier 1.5 it is 450.00, not
+    300.00 plus a separately scaled bucket, and the result records the multiplier it ran under.
+    """
+    ruleset = _ruleset(fees=[_fee_amount("evaluation_fee", fee_kind="evaluation", amount="100")])
+    rows = _three_month_rows()
+    base = _attempt(rows, ruleset, start=dt.date(2024, 1, 8), horizon=70)
+    assert base.fees.monthly_usd == Decimal("300")
+    assert base.fees.total_usd == Decimal("300")
+    stressed = _attempt(
+        rows,
+        ruleset,
+        start=dt.date(2024, 1, 8),
+        horizon=70,
+        fixed_fee_multiplier=Decimal("1.5"),
+    )
+    assert stressed.outcome == "censored"
+    assert stressed.fixed_fee_multiplier == Decimal("1.5")
+    assert stressed.fees.evaluation_usd == Decimal("0")
+    assert stressed.fees.monthly_usd == Decimal("450")
+    assert stressed.fees.total_usd == Decimal("450")
+    assert stressed.net_cash_usd == Decimal("-450")
+
+
+def _old_fee_total(ruleset: PropRuleset, start: dt.date, end: dt.date, *, passed: bool) -> Decimal:
+    """The pre-ADR-0121 ``_fees`` total, kept here only to prove the size of the change."""
+    months = max(1, (end.year - start.year) * 12 + (end.month - start.month) + 1)
+    total = Decimal(0)
+    for phase in ruleset.phases:
+        for fee in phase.fees:
+            if fee.fee_kind == "monthly":
+                total += fee.amount_usd * months
+            elif fee.fee_kind == "reset":
+                total += Decimal(0)
+            elif fee.fee_kind == "activation":
+                if passed:
+                    total += fee.amount_usd
+            else:
+                total += fee.amount_usd
+    return total
+
+
+def test_only_the_48_released_topstep_combine_files_change_fee_totals() -> None:
+    """All 284 shipped files, every version, one and three started months, pass and fail.
+
+    One started month: every total is unchanged. Three started months: exactly the 48 released
+    Topstep Combine files (24 v1 + 24 v2) change, because they declare a per_month evaluation
+    fee that was previously charged once; the six v3 files already declare ``fee_kind: monthly``
+    and do not change. Nothing else in the repository's shipped rulesets moves.
+    """
+    root = Path(__file__).resolve().parents[2] / "rulesets" / "prop"
+    files = sorted(
+        path
+        for path in root.glob("*/*.yaml")
+        if not path.name.endswith(".verification.yaml") and "cost_assumptions" not in path.parts
+    )
+    assert len(files) == 284
+    expected = {
+        path.name
+        for path in files
+        if path.parent.name == "topstep"
+        and path.name.startswith("topstep-trading-combine-")
+        and path.name.endswith((".v1.yaml", ".v2.yaml"))
+    }
+    assert len(expected) == 48
+    changed: set[str] = set()
+    rows: list[tuple[Path, Decimal, Decimal]] = []
+    one_start, one_end = dt.date(2026, 1, 8), dt.date(2026, 1, 20)
+    three_start, three_end = dt.date(2026, 1, 8), dt.date(2026, 3, 9)
+    for path in files:
+        ruleset = load_ruleset(path)
+        for passed in (False, True):
+            old_one = _old_fee_total(ruleset, one_start, one_end, passed=passed)
+            new_one = _fees(
+                ruleset, one_start, one_end, passed=passed, resets_purchased=0
+            ).total_usd
+            assert old_one == new_one, path.name
+            old_three = _old_fee_total(ruleset, three_start, three_end, passed=passed)
+            new_three = _fees(
+                ruleset, three_start, three_end, passed=passed, resets_purchased=0
+            ).total_usd
+            if old_three != new_three:
+                changed.add(path.name)
+                if passed is False:
+                    rows.append((path, old_three, new_three))
+                    assert new_three > old_three
+    assert changed == expected
+    assert {path.name for path, _, _ in rows} == expected
+    assert len(rows) == 48
