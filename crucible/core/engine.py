@@ -1356,6 +1356,12 @@ class BacktestEngine:
         return entry_id, tp_id, sl_id
 
     def submit_oco(self, first: OrderSpec, second: OrderSpec) -> tuple[OrderId, OrderId]:
+        """Submits two OCO-linked orders that MUST be on the same side.
+
+        An opposite-side pair (for example a breakout straddle) raises
+        ``ConfigurationError``: the adverse-leg rule compares signed cash flow and would always
+        pick the buy leg. Submit the two sides as separate orders instead.
+        """
         self._require_composite_level("OCO")
         if first.side is not second.side:
             msg = (

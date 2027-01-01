@@ -19,11 +19,12 @@ is a genuine parameter search).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
 from crucible.core.errors import ConfigurationError
+from crucible.experiments.config import derive_config
 from crucible.experiments.runner import run_experiment
 from crucible.experiments.sensitivity import _cast_like, _derived_param_config
 from crucible.validation.monte_carlo import DEFAULT_DRAWDOWN_THRESHOLD
@@ -77,9 +78,13 @@ def _derived_execution_config(
     if current is None:
         msg = f"execution config has no scalar field {field_name!r} to perturb"
         raise ConfigurationError(msg)
-    dumped = config.model_dump(mode="python")
-    dumped["execution"][field_name] = _cast_like(current, value)
-    return type(config).model_validate(dumped)
+    replacement = _cast_like(current, value)
+
+    def edit(raw: dict[str, object]) -> None:
+        execution = cast("dict[str, object]", raw.setdefault("execution", {}))
+        execution[field_name] = replacement
+
+    return derive_config(config, edit)
 
 
 def perturb_execution(
