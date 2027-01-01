@@ -1,0 +1,18 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "crucible-native"
+version = "0.1.0"
+description = "Optional C++20 simulation engine for Crucible prop attempts"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Samuel Gallego", email = "gallego80aristizabal@gmail.com" }]
+dependencies = []
+
+[tool.scikit-build]
+cmake.build-type = "Release"
+cmake.version = ">=3.15"
+wheel.packages = []
+sdist.include = ["CMakeLists.txt", "src/**", "README.md"]

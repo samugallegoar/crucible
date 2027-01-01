@@ -1,37 +1,65 @@
-"""Property (ADR-0116): the prop fast path and the reference path produce identical attempts.
+"""The engine-equivalence proof harness for prop attempts (ADR-0116, ADR-0122).
 
 Random synthetic bars on the real CME session calendar, random sparse entry schedules and random
 rulesets drawn from the built-in rule types are simulated through both paths: the fast shared
 context and the bar-by-bar reference path (``_reference_path()``). Every field of the
-``AttemptResult`` -- outcomes, phases, events, payouts, buffer, coverage and cash labels -- must be
-identical. Hypothesis is derandomized and the examples stay small so the suite stays fast.
+``AttemptResult`` -- outcomes, phases, events, payouts, buffer, coverage and cash labels -- is
+compared field by field through ``crucible.prop.equivalence``. The same harness runs over every
+shipped ruleset, and four planted faults (a price, an event order, a payout and a fee) prove that
+a difference is caught rather than tolerated. Hypothesis is derandomized and the examples stay
+small so the suite stays fast.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 
+import numpy as np
 import polars as pl
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from crucible.data.cme_session_table import cme_session_table
 from crucible.data.cme_sessions import SessionCalendar
 from crucible.data.contracts import ROLL_SCHEMA
-from crucible.data.futures_specs import futures_spec
+from crucible.data.exchange_fees import ParticipantProfile
+from crucible.data.futures_specs import FuturesContractSpec, futures_spec
 from crucible.execution.futures_sim import CostSchedule, ExecutionPolicy
 from crucible.prop.attempt import (
+    AttemptResult,
+    PayoutRecord,
     _build_attempt_inputs,
     _reference_path,
     simulate_attempt,
 )
-from crucible.prop.ruleset import Attribution, PropRuleset
+from crucible.prop.equivalence import assert_attempts_identical, attempt_differences
+from crucible.prop.ruleset import Attribution, PropRuleset, load_ruleset
 
 CALENDAR = SessionCalendar(cme_session_table(), "ES")
 ES = futures_spec("ES")
 COSTS = CostSchedule(commission=Decimal("2.00"), spread_ticks=Decimal(0), slippage_ticks=Decimal(0))
 DAYS = (dt.date(2024, 6, 3), dt.date(2024, 6, 4), dt.date(2024, 6, 5))
+RULE_DAYS = (
+    dt.date(2024, 6, 3),
+    dt.date(2024, 6, 4),
+    dt.date(2024, 6, 5),
+    dt.date(2024, 6, 6),
+    dt.date(2024, 6, 7),
+    dt.date(2024, 6, 10),
+    dt.date(2024, 6, 11),
+    dt.date(2024, 6, 12),
+)
+RULESET_ROOT = Path(__file__).resolve().parents[2] / "rulesets" / "prop"
+PROFILE = ParticipantProfile.from_mapping(
+    {
+        "cme_membership_status": "non_member",
+        "nfa_assessment_eligibility": "fcm_member",
+    }
+)
 NS = 1_000_000_000
 MINUTE = 60 * NS
 TICK = 0.25
@@ -233,6 +261,16 @@ def _ruleset_document(draw: st.DrawFn) -> dict[str, object]:
                 }
             )
         )
+    return _base_document(rules, pass_conditions)
+
+
+def _base_document(
+    rules: list[dict[str, object]],
+    pass_conditions: list[dict[str, object]],
+    *,
+    fees: list[dict[str, object]] | None = None,
+    phases: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
     source = _source()
     return {
         "schema_version": 2,
@@ -261,14 +299,16 @@ def _ruleset_document(draw: st.DrawFn) -> dict[str, object]:
         },
         "conflicts": [],
         "not_modeled": [],
-        "phases": [
+        "phases": phases
+        if phases is not None
+        else [
             {
                 "phase_id": "evaluation",
                 "kind": "evaluation",
                 "starting_balance_usd": "50000",
                 "rules": rules,
                 "pass_conditions": pass_conditions,
-                "fees": [],
+                "fees": fees or [],
             }
         ],
     }
@@ -367,5 +407,318 @@ def test_fast_and_reference_attempts_are_identical(
     direct = simulate_attempt(**common)  # type: ignore[arg-type]
     with _reference_path():
         reference = simulate_attempt(**common)  # type: ignore[arg-type]
-    assert fast == reference
-    assert direct == reference
+    assert_attempts_identical(reference, fast, label="fast context vs reference")
+    assert_attempts_identical(reference, direct, label="direct fast vs reference")
+
+
+def _attempt(
+    bars: pl.DataFrame,
+    decided: pl.DataFrame,
+    ruleset: PropRuleset,
+    *,
+    horizon: int,
+    policy: ExecutionPolicy | None = None,
+    context: object | None = None,
+    profile: ParticipantProfile | None = None,
+    spec: FuturesContractSpec | None = None,
+) -> AttemptResult:
+    rolls = pl.DataFrame(schema=ROLL_SCHEMA)
+    kwargs: dict[str, object] = {
+        "bars": bars,
+        "targets": decided,
+        "rolls": rolls,
+        "spec": spec or ES,
+        "costs": COSTS,
+        "ruleset": ruleset,
+        "start_trade_date": DAYS[0],
+        "max_horizon_days": horizon,
+        "calendar": CALENDAR,
+        "raw": None,
+        "policy": policy or ExecutionPolicy(),
+        "payout_policy": "max_eligible",
+        "execution_mode": "manual",
+        "profile": profile,
+    }
+    if context is not None:
+        kwargs["_context"] = context
+    return simulate_attempt(**kwargs)  # type: ignore[arg-type]
+
+
+def _bars_and_targets(
+    day: dt.date,
+    rows: list[tuple[int, int, int, int]],
+    targets: list[int],
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    session = CALENDAR.sessions(day, day)[0]
+    opened = session.segments[0][0]
+    stamps = [opened + (index + 1) * MINUTE for index in range(len(rows))]
+    bars = pl.DataFrame(
+        {
+            "event_time": stamps,
+            "open": [row[2] * TICK for row in rows],
+            "high": [row[1] * TICK for row in rows],
+            "low": [row[0] * TICK for row in rows],
+            "close": [row[3] * TICK for row in rows],
+            "contract": ["ESH2024"] * len(rows),
+            "on_schedule": [True] * len(rows),
+        },
+        schema={
+            "event_time": pl.Int64(),
+            "open": pl.Float64(),
+            "high": pl.Float64(),
+            "low": pl.Float64(),
+            "close": pl.Float64(),
+            "contract": pl.String(),
+            "on_schedule": pl.Boolean(),
+        },
+    )
+    decided = pl.DataFrame(
+        {
+            "event_time": pl.Series(stamps, dtype=pl.Int64),
+            "target": pl.Series(targets, dtype=pl.Int64),
+        }
+    )
+    return bars, decided
+
+
+def _one_phase_ruleset(
+    rules: list[dict[str, object]],
+    *,
+    pass_conditions: list[dict[str, object]] | None = None,
+    fees: list[dict[str, object]] | None = None,
+) -> PropRuleset:
+    return PropRuleset.model_validate(_base_document(rules, pass_conditions or [], fees=fees or []))
+
+
+def _random_synthetic_case(
+    seed: int,
+) -> tuple[pl.DataFrame, pl.DataFrame, ExecutionPolicy]:
+    rng = np.random.default_rng(seed)
+    stamps: list[int] = []
+    rows: list[tuple[int, int, int, int, bool]] = []
+    mid = 20_000
+    for day in RULE_DAYS:
+        session = CALENDAR.sessions(day, day)[0]
+        opened = session.segments[0][0]
+        closed = session.segments[-1][1]
+        offsets = sorted(
+            int(value) for value in rng.choice(np.arange(1, 700), size=4, replace=False)
+        )
+        for offset in offsets:
+            mid = int(np.clip(mid + int(rng.integers(-40, 50)), 19_000, 21_000))
+            spread = int(rng.integers(0, 25))
+            low = mid - spread
+            high = mid + spread
+            open_ = int(rng.integers(low, high + 1))
+            close = int(rng.integers(low, high + 1))
+            stamps.append(opened + offset * MINUTE)
+            rows.append((low, high, open_, close, bool(rng.random() > 0.05)))
+        mid = int(np.clip(mid + int(rng.integers(-40, 50)), 19_000, 21_000))
+        low = mid - 5
+        high = mid + 5
+        stamps.append(closed)
+        rows.append((low, high, mid, mid, True))
+    targets = [int(value) for value in rng.choice([0, 0, 0, 0, 1, -1, 1, -1, 2, -2], len(rows))]
+    bars = pl.DataFrame(
+        {
+            "event_time": stamps,
+            "open": [row[2] * TICK for row in rows],
+            "high": [row[1] * TICK for row in rows],
+            "low": [row[0] * TICK for row in rows],
+            "close": [row[3] * TICK for row in rows],
+            "contract": ["ESH2024"] * len(rows),
+            "on_schedule": [row[4] for row in rows],
+        },
+        schema={
+            "event_time": pl.Int64(),
+            "open": pl.Float64(),
+            "high": pl.Float64(),
+            "low": pl.Float64(),
+            "close": pl.Float64(),
+            "contract": pl.String(),
+            "on_schedule": pl.Boolean(),
+        },
+    )
+    decided = pl.DataFrame(
+        {
+            "event_time": pl.Series(stamps, dtype=pl.Int64),
+            "target": pl.Series(targets, dtype=pl.Int64),
+        }
+    )
+    return bars, decided, ExecutionPolicy(stop_ticks=16, target_ticks=32)
+
+
+@pytest.fixture(scope="module")
+def shipped_rulesets() -> list[PropRuleset]:
+    paths = sorted(
+        path
+        for path in RULESET_ROOT.rglob("*.yaml")
+        if not path.name.endswith(".verification.yaml") and "cost_assumptions" not in path.parts
+    )
+    assert paths, f"no shipped rulesets found under {RULESET_ROOT}"
+    return [load_ruleset(path) for path in paths]
+
+
+def test_fast_and_reference_agree_on_every_shipped_ruleset(
+    shipped_rulesets: list[PropRuleset],
+) -> None:
+    bars, decided, policy = _random_synthetic_case(20270101)
+    rolls = pl.DataFrame(schema=ROLL_SCHEMA)
+    context = _build_attempt_inputs(
+        bars=bars,
+        targets=decided,
+        rolls=rolls,
+        raw=None,
+        calendar=CALENDAR,
+        spec=ES,
+        costs=COSTS,
+        policy=policy,
+    )
+    for ruleset in shipped_rulesets:
+        roots = sorted(instrument.root for instrument in ruleset.instruments)
+        root = "ES" if "ES" in roots else roots[0]
+        spec = ES if root == "ES" else replace(ES, root=root, point_value=ES.point_value / 10)
+        use_context = context if root == "ES" else None
+        fast = _attempt(
+            bars,
+            decided,
+            ruleset,
+            horizon=14,
+            policy=policy,
+            context=use_context,
+            profile=PROFILE,
+            spec=spec,
+        )
+        with _reference_path():
+            reference = _attempt(
+                bars, decided, ruleset, horizon=14, policy=policy, profile=PROFILE, spec=spec
+            )
+        assert_attempts_identical(
+            reference,
+            fast,
+            label=f"{ruleset.ruleset_id} v{ruleset.version} ({root})",
+        )
+
+
+def test_harness_catches_a_planted_price_difference() -> None:
+    ruleset = _one_phase_ruleset(
+        [
+            _rule(
+                {
+                    "kind": "static_drawdown",
+                    "rule_id": "max_loss",
+                    "amount_usd": "1000",
+                    "basis": "equity",
+                    "evaluated": "intraday",
+                    "comparison": "<=",
+                    "action": "fail",
+                }
+            )
+        ]
+    )
+    rows = [
+        (19_990, 20_010, 20_000, 20_000),
+        (19_995, 20_010, 20_000, 20_005),
+        (19_980, 20_010, 20_005, 20_000),
+        (19_999, 20_001, 20_000, 20_000),
+    ]
+    bars, decided = _bars_and_targets(DAYS[0], rows, [0, 1, 1, 1])
+    baseline = _attempt(bars, decided, ruleset, horizon=2)
+    planted_rows = [*rows]
+    planted_rows[2] = (19_780, 20_010, 20_005, 20_000)
+    planted_bars, planted_decided = _bars_and_targets(DAYS[0], planted_rows, [0, 1, 1, 1])
+    planted = _attempt(planted_bars, planted_decided, ruleset, horizon=2)
+    differences = attempt_differences(baseline, planted)
+    assert differences
+    assert any(line.startswith("outcome:") for line in differences)
+    assert any("min_buffer_usd" in line for line in differences)
+
+
+def test_harness_catches_a_planted_event_order_difference() -> None:
+    ruleset = _one_phase_ruleset(
+        [
+            _rule(
+                {
+                    "kind": "max_contracts",
+                    "rule_id": "max_size",
+                    "per_instrument": 1,
+                    "comparison": "<=",
+                    "action": "clip",
+                }
+            )
+        ]
+    )
+    rows = [(19_999, 20_001, 20_000, 20_000)] * 4
+    bars, decided = _bars_and_targets(DAYS[0], rows, [0, 2, 2, 2])
+    result = _attempt(bars, decided, ruleset, horizon=2)
+    assert len(result.overlay_events) >= 2
+    events = result.overlay_events
+    reordered = replace(result, overlay_events=(events[1], events[0], *events[2:]))
+    differences = attempt_differences(result, reordered)
+    assert any(line.startswith("overlay_events[0]") for line in differences)
+    assert any(line.startswith("overlay_events[1]") for line in differences)
+
+
+def test_harness_catches_a_planted_payout_difference() -> None:
+    ruleset = _one_phase_ruleset([])
+    rows = [(19_999, 20_001, 20_000, 20_000)] * 4
+    bars, decided = _bars_and_targets(DAYS[0], rows, [0, 0, 0, 0])
+    result = _attempt(bars, decided, ruleset, horizon=2)
+    payout = PayoutRecord(
+        time_ns=123,
+        gross_usd=Decimal("100.000000"),
+        net_usd=Decimal("90.000000"),
+        rule_id="payout_1",
+    )
+    with_payout = replace(
+        result,
+        payouts=(payout,),
+        payouts_usd=payout.net_usd,
+        net_cash_usd=payout.net_usd - result.fees_usd,
+    )
+    planted = replace(
+        with_payout,
+        payouts=(replace(payout, net_usd=Decimal("80.000000")),),
+        payouts_usd=Decimal("80.000000"),
+        net_cash_usd=Decimal("80.000000") - result.fees_usd,
+    )
+    differences = attempt_differences(with_payout, planted)
+    assert any("payouts[0].net_usd" in line for line in differences)
+    assert any(line.startswith("payouts_usd") for line in differences)
+
+
+def test_harness_catches_a_planted_fee_difference() -> None:
+    def fee_rule(amount: str) -> dict[str, object]:
+        return _rule(
+            {
+                "kind": "fee",
+                "rule_id": "evaluation_fee",
+                "fee_kind": "evaluation",
+                "amount_usd": amount,
+                "when": "at_start",
+                "comparison": ">=",
+                "action": "charge",
+            }
+        )
+
+    rules = [
+        _rule(
+            {
+                "kind": "max_contracts",
+                "rule_id": "max_size",
+                "per_instrument": 1,
+                "comparison": "<=",
+                "action": "clip",
+            }
+        )
+    ]
+    rows = [(19_999, 20_001, 20_000, 20_000)] * 4
+    bars, decided = _bars_and_targets(DAYS[0], rows, [0, 1, 1, 1])
+    baseline = _attempt(
+        bars, decided, _one_phase_ruleset(rules, fees=[fee_rule("5.00")]), horizon=2
+    )
+    planted = _attempt(bars, decided, _one_phase_ruleset(rules, fees=[fee_rule("6.00")]), horizon=2)
+    differences = attempt_differences(baseline, planted)
+    assert any("fees.evaluation_usd" in line for line in differences)
+    assert any(line.startswith("fees_usd") for line in differences)
+    assert any(line.startswith("net_cash_usd") for line in differences)

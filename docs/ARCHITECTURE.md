@@ -183,6 +183,14 @@ tools/         docgen.py: regenerates docs/INVENTORY.md, docs/SCHEMAS.md, docs/a
 Registered components, CLI commands, schemas and errors are enumerated (and kept current by
 tests) in `docs/INVENTORY.md`; Protocols and how to implement them in `docs/EXTENSION_POINTS.md`.
 
+**Optional native prop engine (ADR-0122).** `native/` is a separate, optional `crucible-native`
+distribution (C++20 + nanobind, scikit-build-core) outside the `crucible` package and outside the
+layering contract; it is never a core dependency. `crucible/prop/engine.py` is the thin typed
+selection seam (`auto | python | native`) and loads `crucible_native` dynamically; `crucible` keeps
+Python as the reference engine and does all preparation and post-processing. The phase layout and
+the milestone-1 skeleton are documented in `docs/adr/0122-native-prop-simulation-engine.md` and
+`native/README.md`.
+
 ## Load-bearing decisions in force
 
 - Time: UTC int64 ns everywhere; naive datetimes refused (ADR-0004).

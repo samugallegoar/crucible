@@ -1,4 +1,4 @@
-# Module `crucible/prop` — prop-firm simulation (ADR-0106, ADR-0107)
+# Module `crucible/prop` — prop-firm simulation (ADR-0106, ADR-0107, ADR-0122)
 
 ## What exists
 
@@ -174,6 +174,18 @@
   `amounts` per root) that prices exactly the gaps it names; its SHA-256 is recorded.
   `price_components(...)` is the one function that applies the order: commission, then each
   component by its declared status, then the assumption.
+- **`engine.py`** (ADR-0122): the internal engine-selection seam. `EngineChoice` is
+  `auto | python | native` (process-level switch and `engine_choice_context`, never a config field
+  and never written to an artifact); `EngineResolution`/`resolve_engine` choose Python unless the
+  optional `crucible_native` module is installed, its interface version matches, it is
+  simulation-ready and its explicit rule-kind whitelist covers every kind of the ruleset
+  (fees and pass conditions included); `native` refuses with `ConfigurationError` when it cannot.
+  `rule_kinds_of` is the whitelist input; `native_capabilities` reads the module's capabilities.
+  Milestone 1 of ADR-0122 wires the seam while Python still does all the work.
+- **`equivalence.py`** (ADR-0122): the proof harness `attempt_differences` /
+  `assert_attempts_identical`, comparing every field of `AttemptResult` (nested dataclasses and
+  exact `Decimal` representations included) and reporting every differing path. It is the
+  comparison gate for the native port and the planted-fault tests.
 - **`attempt.py`**: `simulate_attempt(...) -> AttemptResult`, one attempt from one start trade
   date: phases in order, each a fresh `PropAccountOverlay` inside `simulate_futures`; outcome
   `pass`/`fail`/`timeout`/`censored`, `PhaseOutcome` per phase, `min_buffer_usd` with where it
@@ -708,6 +720,11 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
 
 ## Known gaps
 
+- The native C++ engine (ADR-0122) is milestone 1 only: `crucible_native` is an optional skeleton
+  with an interface probe and no rule simulation; `auto` therefore resolves to Python and
+  `native` refuses. Milestone 2 ports the rules under an explicit kind/field whitelist, and
+  milestone 3 adds threading and measurements. The optional native CI workflow is planned in
+  ADR-0122 but not switched on.
 - The stress axes are one-at-a-time plus the joint corner, not the full product: a grid cannot ask
   for "1.5x cost AND 2 ticks" unless the worst corner happens to be exactly that, and a delay is
   never combined with a cost except in the corner. A full cross would multiply the run's cost for

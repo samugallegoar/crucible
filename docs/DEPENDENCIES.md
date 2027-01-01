@@ -45,6 +45,18 @@
 |-------|---------|-----|-------|------------|
 | `databento` | `databento` >= 0.40 | Reads Databento DBN files (`crucible data build` with `kind: databento_dbn`, ADR-0085) | `data/importers/databento.py` only, imported when a DBN file is opened; a missing install raises `ConfigurationError` with `uv sync --extra databento` | Its decoder (`databento-dbn`) is Rust: that is why it is an extra and not core (AGENTS.md §9). Pulls pandas, pyarrow, aiohttp, requests and zstandard; the importer reads numpy arrays and never imports pandas. |
 
+### Optional native distribution (`native/`, ADR-0122)
+
+`native/` is a separate distribution, `crucible-native`, that is **not** listed in
+`[project].dependencies` or any root extra: `crucible` installs, runs and passes its suite with or
+without it (the native probe test imports it with `pytest.importorskip`). It is built on demand
+with `uv build --wheel native`, using build-only requirements `scikit-build-core` and `nanobind`
+(plus the CMake and Ninja wheels that scikit-build-core injects into its isolated build
+environment); it is never imported as a runtime dependency of `crucible` (the seam loads it
+dynamically through `importlib`). Tests that need it skip when it is absent; the planned optional
+CI workflow builds wheels on Windows, Linux and macOS without touching the core dependency table.
+AGENTS.md section 9 is unchanged: a native extension is never a core dependency.
+
 ## 3. Development dependencies (`[dependency-groups].dev`)
 
 | Package | Why | Where |

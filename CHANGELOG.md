@@ -8,6 +8,28 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: native C++ prop simulation engine milestone 1 (ADR-0122, proposed)
+- **Design (ADR-0122):** optional `crucible-native` distribution (`native/`, C++20, nanobind,
+  scikit-build-core, not in `[project].dependencies`), Python remains the reference, portable
+  standard C++20 with strict FP flags and checked 64-bit money/ticks, internal `auto | python |
+  native` selection seam, one batch call per attempt sequence with one shared read-only array copy,
+  threads following `max_workers` (default cores, 1 works) in milestone 3. The ADR carries the
+  full input/output/state/conversion inventory, the rule-kind counts over all 374 shipped rulesets,
+  the measured present pool memory (2.62 GB peak summed RSS at 4 workers, 2.13 GB at 1) and the
+  proposed design estimate (2.1–2.3 GB), alternatives, risks and the written but not-switched-on
+  CI plan.
+- **Skeleton and seam:** `native/` builds with MSVC 2022 on this machine, exposes interface
+  version 1, `simulation_ready() == False` and a `probe_phase` over the real per-phase integer
+  array layout with an FNV-1a checksum; `crucible/prop/engine.py` adds the typed selection seam
+  (Python still does all work; `auto` selects Python, `native` refuses with a clear error);
+  `crucible/prop/equivalence.py` adds the field-by-field `AttemptResult` comparison harness.
+- **Proof harness:** `tests/property/test_prop_fast_path_identity.py` compares every field of
+  `AttemptResult` between the fast path and the reference path over random synthetic bars and all
+  374 shipped rulesets (using each ruleset's supported root and a participant profile), and proves
+  the harness catches planted differences in a price, an event order, a payout and a fee. New unit
+  tests pin the selection seam (`tests/unit/test_prop_engine_selection.py`) and the native probe
+  (`tests/unit/test_native_probe.py`, skipped when the optional module is absent). No rule is
+  ported, no golden fixture or artifact byte changes, and no ruleset is edited.
 ### Changed: 90 Apex Trader Funding v2 rulesets remove the evaluation consistency rule (follows ADR-0119)
 - **90 new v2 files** (`rulesets/prop/apex/*.v2.yaml`, all `unverified`; the 90 v1 files, the 201 v1
   hashes, all sidecars and the 86 verified files are untouched; no `crucible prop confirm` ran):
