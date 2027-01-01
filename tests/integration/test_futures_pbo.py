@@ -385,6 +385,8 @@ def test_the_panel_runs_do_not_grow_the_trial_count(
     assert result.document["trials"] == {
         "submission_count": 15,
         "unique_candidate_count": 4,
+        "registry_total_trials": 4,
+        "declared_total_trials": None,
         "total_trials": 4,
     }
     assert registry.total_trials(PBO_FAMILY) == 4
