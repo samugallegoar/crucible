@@ -1351,6 +1351,8 @@ def test_a_payout_group_pays_at_most_once_per_close_and_takes_the_largest_net() 
     )
     book = _marks(0, "53000", open_ns=open_ns, close_ns=close_ns)
     assert overlay.begin_bar(0, book) is None
+    # no trade yet means no payout: a first fill sets the phase's first trade date (ADR-0126)
+    overlay.fill(0, book, 1, 20_000, "signal", int(close_ns))
     overlay.end_bar(0, book)
     assert [record[3] for record in overlay.payouts] == ["b"]
     assert overlay.withdrawn == 1_500_000_000  # 1,500.00

@@ -931,8 +931,18 @@ class Payout(Evaluator):
         return self.start_micro + value if kind == "start_plus_usd" else value
 
     def apply(self, decision: PayoutDecision, *, day: int, trading_days: int, balance: int) -> None:
-        """Record the payout: the balance has already fallen by ``gross``; update the base."""
+        """Record the payout: the balance has already fallen by ``gross``; update the base.
+
+        ``count`` (which indexes ``max_usd_by_payout`` and is capped by ``max_payouts``) is PER
+        PATH and increments only for the path that paid. The cycle state (the last-payout window
+        anchors and the post-payout base) is SHARED with every path of the same ``payout_group``
+        (ADR-0126).
+        """
         self.count += 1
+        self.apply_cycle(day=day, trading_days=trading_days, balance=balance)
+
+    def apply_cycle(self, *, day: int, trading_days: int, balance: int) -> None:
+        """Reset the shared payout-cycle state without incrementing this path's own count."""
         self.last_payout_day = day
         self.last_payout_trading_day = trading_days
         self.last_payout_balance = balance
@@ -955,6 +965,19 @@ class DailyProfitCap(Evaluator):
         value = basis_at(marks, marks.close_ticks, self.rule.basis)
         cap = micro(self.rule.amount_usd, "daily_profit_cap.amount_usd")
         return max(0, (value - day_start) - cap)
+
+    def triggered(self, marks: AccountMarks, day_start: int) -> bool:
+        """Whether ``promote_phase`` fires: the declared comparison against the cap.
+
+        ``>=`` ("meet or exceed") passes at the exact cap; ``>`` needs profit above it.
+        ``forfeit_excess`` still takes only what is above the cap (``excess``, ADR-0126).
+        """
+        value = basis_at(marks, marks.close_ticks, self.rule.basis)
+        cap = micro(self.rule.amount_usd, "daily_profit_cap.amount_usd")
+        profit = value - day_start
+        if self.rule.comparison == ">":
+            return profit > cap
+        return profit >= cap
 
 
 class Inactivity(Evaluator):
