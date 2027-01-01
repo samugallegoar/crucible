@@ -370,7 +370,9 @@ def test_home_futures_candidates_of_an_empty_registry_is_empty(tmp_path: Path) -
     assert DuckDBTrialRegistry(tmp_path / "empty.duckdb").home_futures_candidates() == []
 
 
-def test_trial_seq_cutoff_is_the_highest_recorded_seq_and_ignores_duplicates(tmp_path: Path) -> None:
+def test_trial_seq_cutoff_is_the_highest_recorded_seq_and_ignores_duplicates(
+    tmp_path: Path,
+) -> None:
     registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
     assert registry.trial_seq_cutoff() == 0
     registry.record_trial("f", "E1", mode="futures", candidate_id="CND-1")

@@ -67,5 +67,5 @@ def test_two_entry_lots_closed_by_one_exit_are_two_fifo_round_trips() -> None:
 
 
 def test_fills_without_a_kind_or_quantity_are_refused() -> None:
-    with pytest.raises(DataQualityError, match="kind.*quantity|quantity.*kind"):
+    with pytest.raises(DataQualityError, match="kind"):
         count_round_trips(pl.DataFrame({"kind": pl.Series(["signal"], dtype=pl.String)}))

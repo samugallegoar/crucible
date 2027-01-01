@@ -233,9 +233,10 @@ class VerdictObservation:
 class VerdictMonotonicity:
     """I17: more blockers never raise a verdict level.
 
-    The prop verdict (``crucible/prop/verdict.py``) computes a base level from the numbers and
-    then caps it at ``not_conclusive`` when any blocker fires, and ``no_edge_detected`` is the
-    floor. ``check`` refuses an ``after`` observation whose level is stronger than its ``before``
+    The prop verdict (``crucible/prop/verdict.py``) and the general futures verdict
+    (``crucible/experiments/futures_verdict.py``) compute a base level from the numbers and then
+    cap it at ``not_conclusive`` when any blocker fires, and ``no_edge_detected`` is the floor.
+    ``check`` refuses an ``after`` observation whose level is stronger than its ``before``
     and whose blocker set contains the before set: that is exactly the direction a bug in the cap
     would take, and it would let a caveat turn into evidence.
     """

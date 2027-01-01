@@ -56,6 +56,11 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   - **Interfaces:** `crucible futures run|check|batch|walkforward|compare|trials` and MCP
     `crucible_futures_run|check|batch|walkforward|compare|trials`.
     The schemas are in `docs/SCHEMAS.md`, and the marking policy is in the manifest.
+- `futures_artifacts.py` `count_round_trips(fills)` (C7f, ADR-0124): the pure FIFO completed
+  round-trip count over fills, with `roll_close`/`roll_open` legs excluded so a position carried
+  through a roll is one round trip, not two, and a position still open at the end is not completed.
+  It is not yet wired into `build_metrics` or a sealed artifact (that would change the seal and
+  artifact id).
 - `futures_stats.py` — the futures statistics (C6a, ADR-0103): the ONE returns function and the
   inferential report every futures path (standalone, batch, walk-forward, comparison) reads.
   - **`daily_returns(daily, *, initial_capital, calendar, window) -> ReturnsSeries`**: the daily
@@ -139,6 +144,17 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
     move no count at all — `submission_count`, `unique_candidate_count` and `total_trials` are
     exactly what the same walk-forward reports without the option — because nothing submitted
     or selected them.
+- `futures_verdict.py` — the general futures verdict (C7f, ADR-0124): `futures_verdict(inputs)` is
+  a pure function of sealed numbers returning `FuturesVerdict` (level, fixed wording, sorted
+  blockers, flags and `compared`), composed through `VerdictMonotonicity` (I17). Levels are
+  `some_evidence`, `not_conclusive`, `no_edge_detected`; blockers include `dsr_unavailable`,
+  `dsr_low`, `dsr_low_home_wide`, `no_interval`, `ci_includes_zero`, `very_few_round_trips`,
+  `few_round_trips`, `very_short_sample`, `short_sample`, `commission_only_costs`,
+  `signal_bar_close_fills`, `interval_confidence_too_low` and `contaminated`; flags include
+  `wide_interval`, `multiple_trials`, `declared_trials_below_registry`, `home_wide_not_assessed`,
+  `null_not_assessed`, `family_seen_oos_dates`, `prior_runs_not_checkable`, `resampled_bars`,
+  `reference_roll_approximation` and `unverified_sessions`. `total_trials_for(registry, declared)`
+  uses the larger of the two counts and refuses a declared value below 1.
 - `futures_document.py` — the futures-run document (ADR-0097): `futures_document(run_dir)` builds
   one versioned document (`FUTURES_DOCUMENT_SCHEMA_VERSION`) from the sealed run directory alone
   (manifest + metrics, after `verify_artifact`), so `futures run --json`, `futures run`'s human
