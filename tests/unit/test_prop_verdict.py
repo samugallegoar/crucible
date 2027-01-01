@@ -335,7 +335,7 @@ def test_the_verdict_never_says_a_strategy_works_passes_or_is_recommended() -> N
 def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
     """With every other guard passing, ``ruleset_unverified`` decides it for each shipped file.
 
-    The verified files are exactly the two one-off delegated confirmations of ADR-0107 section 2
+    The verified files are exactly the three one-off delegated confirmations of ADR-0107 section 2
     (``tests/prop_verified.py``); every other one must never be ``some_evidence``.
     """
     rulesets = sorted(
@@ -355,4 +355,4 @@ def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
         verdict = prop_verdict(_inputs(ruleset_unverified=not loaded.verified), _reference())
         assert ("ruleset_unverified" in verdict.blockers) is not confirmed, path
         assert (verdict.level == SOME_EVIDENCE) is confirmed, path
-    assert (verified, len(rulesets) - verified) == (47 + 39, 374 - 47 - 39)
+    assert (verified, len(rulesets) - verified) == (47 + 39 + 19, 374 - 47 - 39 - 19)

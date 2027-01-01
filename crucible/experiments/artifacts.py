@@ -124,8 +124,9 @@ MANIFEST_FIELDS: dict[str, ManifestField] = {
     "code_fingerprint": ManifestField(
         "string",
         False,
-        "SHA-256 over HEAD, `git status` and the working-tree diff: the code identity the "
-        "overwrite guard compares (ADR-0079). `unknown` outside a readable checkout.",
+        "SHA-256 over HEAD, `git status` and the working-tree diff (raw bytes, never decoded): "
+        "the code identity the overwrite guard compares (ADR-0079). `unknown` outside a "
+        "readable checkout.",
     ),
     "data_manifests": ManifestField(
         "object",

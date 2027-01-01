@@ -17,7 +17,7 @@ import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, get_origin
 
 import yaml
 from pydantic import (
@@ -33,7 +33,7 @@ from crucible.core.errors import ConfigurationError
 from crucible.core.types import RealismLevel, RunMode, TimestampNs, to_timestamp_ns
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 class _FrozenModel(BaseModel):
@@ -546,6 +546,59 @@ def _list_index(node: list[object], part: str, walked: str, override: str) -> in
         )
         raise ConfigurationError(msg)
     return int(part)
+
+
+def _configured_fields(model: BaseModel) -> dict[str, object]:
+    """The model's fields the caller SET, at every depth, as a raw mapping for re-validation.
+
+    ``model_dump(exclude_unset=True)`` is almost this, but it also drops a defaulted
+    discriminated-union tag (``NoSpreadConfig().type == "none"``), and a union without its tag
+    cannot re-validate ("unable to extract tag"). A ``Literal`` tag is the union's identity, not a
+    setting, so it is kept. Everything else the caller did not set is omitted: ``model_fields_set``
+    survives validation, which is what makes a derived config keep deriving
+    ``periods_per_year`` from the bars.
+    """
+    dumped = model.model_dump(mode="python")
+    declared = type(model).model_fields
+    return {
+        name: _prune_value(getattr(model, name), value)
+        for name, value in dumped.items()
+        if name in model.model_fields_set or get_origin(declared[name].annotation) is Literal
+    }
+
+
+def _prune_value(value: object, dumped: object) -> object:
+    if isinstance(value, BaseModel):
+        return _configured_fields(value)
+    if isinstance(value, (list, tuple)):
+        raw_items = list(dumped) if isinstance(dumped, (list, tuple)) else []
+        pruned = [_prune_value(item, raw) for item, raw in zip(value, raw_items, strict=True)]
+        return tuple(pruned) if isinstance(value, tuple) else pruned
+    if isinstance(value, dict):
+        raw_map = dumped if isinstance(dumped, dict) else {}
+        return {
+            key: _prune_value(item, raw_map.get(key))
+            for key, item in value.items()
+            if key in raw_map
+        }
+    return dumped
+
+
+def derive_config(
+    config: ExperimentConfig, edit: Callable[[dict[str, object]], None]
+) -> ExperimentConfig:
+    """Re-validates ``config`` after ``edit`` mutates its raw mapping.
+
+    The ONE way a derived config is rebuilt (sensitivity sweeps, optimize, walk-forward folds,
+    perturbations, null-test stores, scenario fan-out). A full ``model_dump`` would write every
+    default explicitly, putting ``periods_per_year`` into ``model_fields_set`` and making an
+    intraday derived config annualize with the daily 252 instead of the bars' own factor
+    (2026-10 audit, M5). The raw values are the same either way, so ``config_hash``, the
+    experiment id and the canonical ``config.yaml`` do not move.
+    """
+    raw = _configured_fields(config)
+    edit(raw)
+    return ExperimentConfig.model_validate(raw)
 
 
 def load_config(path: Path, overrides: Sequence[str] = ()) -> ExperimentConfig:

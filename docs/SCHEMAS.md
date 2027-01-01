@@ -737,7 +737,7 @@ Current `schema_version`: **1**.
 | `crucible_version` | string | no | both | `crucible.__version__` of the code that ran; unlike `commit`, a wheel install records it. |
 | `commit` | string | no | both | Git commit of the code that ran (`unknown` outside git). |
 | `dirty` | boolean | no | both | True if the working tree had uncommitted changes. |
-| `code_fingerprint` | string | no | both | SHA-256 over HEAD, `git status` and the working-tree diff: the code identity the overwrite guard compares (ADR-0079). `unknown` outside a readable checkout. |
+| `code_fingerprint` | string | no | both | SHA-256 over HEAD, `git status` and the working-tree diff (raw bytes, never decoded): the code identity the overwrite guard compares (ADR-0079). `unknown` outside a readable checkout. |
 | `data_manifests` | object | no | both | Role (`bars`, `corporate_actions`, `universe`, `fx_rates`) -> dataset content hash. |
 | `bars_price_basis` | string | no | both | The bars dataset's declared price basis: `adjusted` (a research series, not historical quotes), `raw`, or `undeclared` (ADR-0071). |
 | `seed` | integer | no | both | `experiment.seed`. |

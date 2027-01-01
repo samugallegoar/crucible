@@ -50,7 +50,7 @@ from crucible.prop.rules_schema import (
     TrailingDrawdownRule,
 )
 from crucible.prop.ruleset import PropRuleset, load_ruleset
-from tests.prop_verified import CONFIRMED_BY
+from tests.prop_verified import CONFIRMED_BY, THIRD_DELEGATION
 
 ROOT = Path(__file__).resolve().parents[2]
 PROP = ROOT / "rulesets" / "prop"
@@ -179,22 +179,24 @@ def _join(path: str, key: str) -> str:
 # ------------------------------------------------------------------ the files and the diff
 
 
-def test_the_19_v3_files_exist_at_version_3_and_stay_unverified() -> None:
+def test_the_19_v3_files_exist_at_version_3_and_are_the_third_delegation() -> None:
     assert len(V3_FILES) == 19
     assert (
         set(BUILDERS) | set(STUDIOS) | set(RAPIDEOD_DLL) | set(FUNDEDNEXT_DAILY) | set(TOPSTEP_DLL)
     ) == V3_IDS
+    assert set(THIRD_DELEGATION) == {(ruleset_id, 3) for ruleset_id in V3_IDS}
     for path in V3_FILES:
         ruleset = load_ruleset(path)
         assert ruleset.version == 3, path.name
-        assert ruleset.verified is False, path.name
+        assert ruleset.verified is True, path.name
+        assert ruleset.verification.confirmed_by == CONFIRMED_BY[ruleset.ruleset_id, 3]
         assert (path.with_name(f"{ruleset.ruleset_id}.v1.yaml")).is_file()
         assert (path.with_name(f"{ruleset.ruleset_id}.v2.yaml")).is_file()
         assert ruleset.as_of == dt.date(2026, 12, 31), path.name
         assert ruleset.effective_from == dt.date(2026, 12, 31), path.name
 
 
-def test_the_index_gains_the_19_v3_entries_and_the_verified_set_is_unchanged() -> None:
+def test_the_index_gains_the_19_v3_entries_and_the_verified_set_is_the_delegations() -> None:
     document = json.loads((PROP / "INDEX.json").read_text(encoding="utf-8"))
     entries = document["entries"]
     by_path = {entry["path"]: entry for entry in entries}
@@ -203,7 +205,7 @@ def test_the_index_gains_the_19_v3_entries_and_the_verified_set_is_unchanged() -
         entry = by_path[relative]
         ruleset = load_ruleset(path)
         assert entry["version"] == 3
-        assert entry["verification"] == "unverified"
+        assert entry["verification"] == "verified"
         assert entry["ruleset_sha256"] == ruleset.ruleset_sha256
     verified = {
         (entry["ruleset_id"], entry["version"])
@@ -211,7 +213,7 @@ def test_the_index_gains_the_19_v3_entries_and_the_verified_set_is_unchanged() -
         if entry.get("verification") == "verified"
     }
     assert verified == set(CONFIRMED_BY)
-    assert len(verified) == 47 + 39
+    assert len(verified) == 47 + 39 + 19
 
 
 IGNORED = {"snapshot_sha256", "retrieved_at", "section", "version", "as_of", "effective_from"}
