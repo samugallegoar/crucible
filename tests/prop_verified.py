@@ -1,4 +1,4 @@
-"""The exact rulesets that may be verified: two one-off delegations (ADR-0107 section 2).
+"""The exact rulesets that may be verified: three one-off delegations (ADR-0107 section 2).
 
 Every other shipped ruleset must stay unverified. The ids are written out, not derived from a
 pattern, so a sidecar that appears for any other file fails the tests that import this."""
@@ -97,6 +97,28 @@ SECOND_DELEGATION: tuple[tuple[str, int], ...] = (
     ("topstep-trading-combine-50k", 2),
 )
 
+THIRD_DELEGATION: tuple[tuple[str, int], ...] = (
+    ("fundednext-futures-rapiddaily-100k", 3),
+    ("fundednext-futures-rapiddaily-25k", 3),
+    ("fundednext-futures-rapiddaily-50k", 3),
+    ("mffu-builder-100k", 3),
+    ("mffu-builder-150k", 3),
+    ("mffu-builder-25k", 3),
+    ("mffu-builder-50k", 3),
+    ("mffu-builder-50k-addon", 3),
+    ("mffu-rapideod-25k-dll", 3),
+    ("mffu-rapideod-50k-dll", 3),
+    ("mffu-studio001-10k", 3),
+    ("mffu-studio002-20k", 3),
+    ("mffu-studio003-5k", 3),
+    ("topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit", 3),
+    ("topstep-trading-combine-100k-no-activation-fee-daily-loss-limit", 3),
+    ("topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit", 3),
+    ("topstep-trading-combine-150k-no-activation-fee-daily-loss-limit", 3),
+    ("topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit", 3),
+    ("topstep-trading-combine-50k-no-activation-fee-daily-loss-limit", 3),
+)
+
 CONFIRMED_BY: dict[tuple[str, int], str] = {
     **dict.fromkeys(
         FIRST_DELEGATION,
@@ -105,5 +127,9 @@ CONFIRMED_BY: dict[tuple[str, int], str] = {
     **dict.fromkeys(
         SECOND_DELEGATION,
         "Claude Sonnet 5.6 agent, delegated by the owner on 2026-12-31",
+    ),
+    **dict.fromkeys(
+        THIRD_DELEGATION,
+        "Claude Sonnet 5.6 agent, delegated by the owner on 2027-01-01",
     ),
 }
