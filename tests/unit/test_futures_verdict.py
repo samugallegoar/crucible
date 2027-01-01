@@ -84,8 +84,40 @@ def test_clean_result_reaches_some_evidence_with_the_fixed_sentence() -> None:
     assert verdict.text == SOME_EVIDENCE_TEXT
     assert verdict.blockers == []
     assert [flag.code for flag in verdict.flags] == ["null_not_assessed"]
-    assert verdict.document()["level"] == SOME_EVIDENCE
-    assert verdict.document()["blockers"] == []
+    document = verdict.document()
+    assert document["verdict_level"] == SOME_EVIDENCE
+    assert document["verdict_reason"] is None
+    assert document["vocabulary"] == ["some_evidence", "not_conclusive", "no_edge_detected"]
+    assert document["blockers"] == []
+    assert document["text"] == SOME_EVIDENCE_TEXT
+    assert "level" not in document
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in (
+            "sharpe_per_period",
+            "sharpe_ci_low",
+            "sharpe_ci_high",
+            "mean_daily_return",
+            "net_pnl_usd",
+            "dsr",
+            "home_dsr",
+            "bootstrap_confidence",
+        )
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ],
+)
+def test_non_finite_numeric_inputs_are_refused_naming_the_field(
+    field: str, value: float
+) -> None:
+    overrides: dict[str, object] = {field: value}
+    if field == "home_dsr":
+        overrides["home_trials"] = 5
+    with pytest.raises(ConfigurationError, match=field):
+        futures_verdict(_inputs(**overrides))
 
 
 @pytest.mark.parametrize(
@@ -96,6 +128,7 @@ def test_clean_result_reaches_some_evidence_with_the_fixed_sentence() -> None:
         ({"home_trials": 5, "home_dsr": 0.94}, "dsr_low_home_wide"),
         ({"sharpe_ci_low": None}, "no_interval"),
         ({"sharpe_ci_low": 0.0}, "ci_includes_zero"),
+        ({"round_trips": None}, "round_trips_unavailable"),
         ({"round_trips": VERY_FEW_TRADES - 1}, "very_few_round_trips"),
         ({"round_trips": VERY_FEW_TRADES}, "few_round_trips"),
         ({"round_trips": MIN_TRADES - 1}, "few_round_trips"),
@@ -153,7 +186,7 @@ def test_non_positive_result_is_the_floor_even_with_blockers() -> None:
         "non_positive_result",
         "very_few_round_trips",
     ]
-    assert verdict.document()["level"] == NO_EDGE_DETECTED
+    assert verdict.document()["verdict_level"] == NO_EDGE_DETECTED
 
 
 @pytest.mark.parametrize(

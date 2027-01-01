@@ -20,6 +20,7 @@ fixed one below; everything else describes the evidence and its blockers.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Final
 
@@ -90,7 +91,7 @@ class FuturesVerdictInputs:
     sharpe_ci_high: float | None
     mean_daily_return: float
     net_pnl_usd: float | None
-    round_trips: int
+    round_trips: int | None
     fills: int | None
     dsr: float | None
     dsr_reason: str | None
@@ -111,6 +112,7 @@ class FuturesVerdictInputs:
     resolution: str = "1m"
     roll_execution: str = "causal"
     allow_unverified_sessions: bool = False
+    cutoff_seq: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,9 +126,15 @@ class FuturesVerdict:
     compared: dict[str, object]
 
     def document(self) -> dict[str, object]:
-        """The JSON-ready verdict block: deterministic, no wall-clock values."""
+        """The JSON-ready verdict block (ADR-0124 decision 7): deterministic, no wall-clock value.
+
+        The key names are the document's: ``verdict_level``, ``verdict_reason`` (null for an
+        assigned level), ``vocabulary``, ``text``, ``blockers``, ``flags`` and ``compared``.
+        """
         return {
-            "level": self.level,
+            "verdict_level": self.level,
+            "verdict_reason": None,
+            "vocabulary": list(VERDICT_LEVELS),
             "text": self.text,
             "blockers": list(self.blockers),
             "flags": [{"code": flag.code, "text": flag.text} for flag in self.flags],
@@ -181,7 +189,9 @@ def _guard_blockers(i: FuturesVerdictInputs, total_trials: int, years: float) ->
         blockers.add("no_interval")
     if i.sharpe_ci_low is not None and i.sharpe_ci_low <= 0.0:
         blockers.add("ci_includes_zero")
-    if i.round_trips < VERY_FEW_TRADES:
+    if i.round_trips is None:
+        blockers.add("round_trips_unavailable")
+    elif i.round_trips < VERY_FEW_TRADES:
         blockers.add("very_few_round_trips")
     elif i.round_trips < MIN_TRADES:
         blockers.add("few_round_trips")
@@ -305,12 +315,38 @@ def _text(level: str, blockers: list[str]) -> str:
     return NOT_CONCLUSIVE_TEXT
 
 
+def _finite(name: str, value: float) -> None:
+    if not math.isfinite(value):
+        msg = (
+            f"{name} = {value!r} is not finite: every numeric verdict input must be a finite "
+            "number, because NaN or infinity would make every comparison silently false"
+        )
+        raise ConfigurationError(msg)
+
+
+def _validate_finite(inputs: FuturesVerdictInputs) -> None:
+    for name, value in (
+        ("sharpe_per_period", inputs.sharpe_per_period),
+        ("sharpe_ci_low", inputs.sharpe_ci_low),
+        ("sharpe_ci_high", inputs.sharpe_ci_high),
+        ("mean_daily_return", inputs.mean_daily_return),
+        ("net_pnl_usd", inputs.net_pnl_usd),
+        ("dsr", inputs.dsr),
+        ("home_dsr", inputs.home_dsr),
+        ("bootstrap_confidence", inputs.bootstrap_confidence),
+    ):
+        if value is not None:
+            _finite(name, value)
+
+
 def futures_verdict(inputs: FuturesVerdictInputs) -> FuturesVerdict:
     """The general futures verdict of one carrier (ADR-0124).
 
     Pure: no market data, no simulation, no wall-clock value, no registry read. Refuses a
-    declaration below 1 and a total trial count below 1 (``ConfigurationError``).
+    declaration below 1, a total trial count below 1, and any non-finite numeric input
+    (``ConfigurationError`` naming the field).
     """
+    _validate_finite(inputs)
     total_trials = total_trials_for(inputs.registry_total_trials, inputs.declared_total_trials)
     years = inputs.observations / ANNUALIZATION_PERIODS_PER_YEAR
     negative = inputs.mean_daily_return <= 0.0 or (
@@ -365,6 +401,7 @@ def futures_verdict(inputs: FuturesVerdictInputs) -> FuturesVerdict:
         "resolution": inputs.resolution,
         "roll_execution": inputs.roll_execution,
         "allow_unverified_sessions": inputs.allow_unverified_sessions,
+        "cutoff_seq": inputs.cutoff_seq,
         "zero_edge_benchmark": (
             "per-period Sharpe against benchmark 0, deflated by total_trials over distinct "
             "candidate Sharpes"
