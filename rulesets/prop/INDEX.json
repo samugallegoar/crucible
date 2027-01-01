@@ -10,11 +10,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-100k-5pack",
+      "ruleset_sha256": "7d961314637c30f2e97f25d295883999e1d8853028f98612c384a9d12254edb5",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-100k-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-100k-no-activation-fee",
       "ruleset_sha256": "e513ee72242ea524ff02c23e12bf4dedcbf6d8399f655501d04354c0fdbb25c8",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-100k-no-activation-fee",
+      "ruleset_sha256": "d084e477e03f0c27c9c99c6263c54b80d647ee257984d83cb08bc86e433d5dc9",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -26,11 +42,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-100k-tradovate-5pack",
+      "ruleset_sha256": "0c3a45d4bf5c19871908de52b47a098599d16be335280af3e8d791da675b5406",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-100k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-100k-tradovate-no-activation-fee",
       "ruleset_sha256": "a516ca672d0032fbf817ab90c0715fe5bea9e86ba08de372c16604563f4165d3",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-100k-tradovate-no-activation-fee",
+      "ruleset_sha256": "920b00a07e3812c9ae5bae91ff14992ebdf95c506a5604488f613d22ab42a99f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -42,11 +74,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-tradovate.v2.yaml",
+      "ruleset_id": "apex-eod-100k-tradovate",
+      "ruleset_sha256": "9c3c7fd6051006226a1107531645e5904e12782b5fac17e0f0d22f7dc4b309bc",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-100k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-eod-100k-wealthcharts-5pack",
       "ruleset_sha256": "bb4351aca815f2bd737ef461fafc414e6dfcedcb17958d902dad67a4c21a787d",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-100k-wealthcharts-5pack",
+      "ruleset_sha256": "420956afd1f3ae6bcda86c83396f3883f20864f50e0373dea631824cb34085b3",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -58,11 +106,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-100k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "0cc5eb4027d0b77f3755ad211b2bdd70d8735e2767c10e3a04459334c26fea55",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-100k-wealthcharts.v1.yaml",
       "ruleset_id": "apex-eod-100k-wealthcharts",
       "ruleset_sha256": "b45f941d94d672ab9ba15eb4ed5283727b3cbbeec3de477ab43210ee4f82301f",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-eod-100k-wealthcharts",
+      "ruleset_sha256": "68b37e53bf7ae58c04a2b94acc9fd5615353ef14859ebc92d7b9c06a210310f8",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -74,11 +138,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-100k.v2.yaml",
+      "ruleset_id": "apex-eod-100k",
+      "ruleset_sha256": "8838a7c89f139d0ce1c526f2b78b195f7cccf853113426cca419315c0438435f",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-150k-5pack.v1.yaml",
       "ruleset_id": "apex-eod-150k-5pack",
       "ruleset_sha256": "45bd04aa77ffa5b6a4fb388e20f439acae6ad24df9113ed0b04ad1855d46c26b",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-150k-5pack",
+      "ruleset_sha256": "6854438d66781ed8dc55ec58f10335d5ce7771eac37933253969ed898f0f2c79",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -90,11 +170,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-150k-no-activation-fee",
+      "ruleset_sha256": "fafe55cd42f36929c80e12c0930e2008aa66ec8230225de297be14ee2dedd016",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-150k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-eod-150k-tradovate-5pack",
       "ruleset_sha256": "48ea2cba4b6e2b78a0b085e0dd2b09077eb7e87feed9cf35e670fbdecb257f4f",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-150k-tradovate-5pack",
+      "ruleset_sha256": "988a64fce4352fcbcffac911858946f098a37672c1a9bca733996d86ce735c63",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -106,11 +202,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-150k-tradovate-no-activation-fee",
+      "ruleset_sha256": "31640afbd16278afed3dfe840006316d3f22d8b2ee949c0ab6c56dcae16dc6d1",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-150k-tradovate.v1.yaml",
       "ruleset_id": "apex-eod-150k-tradovate",
       "ruleset_sha256": "dbc8ad3ab2b557f68be636f5c137775c2b6ce17046347db53dabe410fc2facbe",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-tradovate.v2.yaml",
+      "ruleset_id": "apex-eod-150k-tradovate",
+      "ruleset_sha256": "0e350d4af8c5fe0f20aa2dfdfca2e564886462fae29336f9ad08e452bca4b073",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -122,11 +234,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-150k-wealthcharts-5pack",
+      "ruleset_sha256": "60040ea1187dca453adcb8bffc2617cb6558f4dc372d70ef5ffda43d7d4c6b91",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-150k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-150k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "1a2b8e12ed94cfd30bc1e3f0cdfe2d15d1e56d879dc4ae36ff6b9c8b4440eed0",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-150k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "7f361e41e447a6931725689b12477b7c6f3793deb44aa1878fe68148ddad8f08",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -138,11 +266,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-eod-150k-wealthcharts",
+      "ruleset_sha256": "f1c37c5924bdbb0230c9e80250f644a7506ee0d983f9b681aad5290f9ada0290",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-150k.v1.yaml",
       "ruleset_id": "apex-eod-150k",
       "ruleset_sha256": "e6bf114e1de45d8a31c030eea0a9f106732ade088dd5a099330bae23deda50e4",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-150k.v2.yaml",
+      "ruleset_id": "apex-eod-150k",
+      "ruleset_sha256": "b3336eb2676bc2cde29e12e9d48cf08ae5b6d63c71e53b53d94814006cbe9ca7",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -154,11 +298,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-5pack",
+      "ruleset_sha256": "85ab78184df39e8601d191db6b5522c871d7bd25d3ab195bde452f82566aa463",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-eod-25k-no-activation-fee-5pack",
       "ruleset_sha256": "be67ca62837f3130be4d7288f11e65de05e035eb84b29351966ce7592cd51581",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-no-activation-fee-5pack",
+      "ruleset_sha256": "b329e2b7116b91e66f1541f18aa09d8cd8e055928ce43dc6466f780b2828806e",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -170,11 +330,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-25k-no-activation-fee",
+      "ruleset_sha256": "1e99a4ea5c074a211dd315584d33207de1f3742e0a6fbc56e13244c52bfe2053",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-eod-25k-tradovate-5pack",
       "ruleset_sha256": "553b83ae03e6d34200e1ad15b6ea1b302bd7ffa239404fc45f77264bbb348260",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-tradovate-5pack",
+      "ruleset_sha256": "83388d82bfec67bc824f159c933f5233fcd3e10ef121d4fa755ea11d898a8e86",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -186,11 +362,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "b2a0eb733539f8adcdc7601b58424d249e33c0a7f266d272865847e18936338e",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-25k-tradovate-no-activation-fee",
       "ruleset_sha256": "b3e4f710cc2ab1d5a9cd2e594867e0fd57c9833b08b4cfef3f9951122f237930",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-25k-tradovate-no-activation-fee",
+      "ruleset_sha256": "9519c3d9766bdf77113fcc8edc74b123b5eb8cb09030019326eaf2e7904ffc91",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -202,11 +394,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-tradovate.v2.yaml",
+      "ruleset_id": "apex-eod-25k-tradovate",
+      "ruleset_sha256": "096b56ace86b86ab772483fa7bade3abebcac0beff53e861cee894d345017fd2",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-eod-25k-wealthcharts-5pack",
       "ruleset_sha256": "234628d020ee991a84b13bdf37469d653a896e45a1affa3a94d084ca9d57773e",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-wealthcharts-5pack",
+      "ruleset_sha256": "3cc7aacdfb5cee05c32a734cc071b1d622f0d5a3a2a5b55064e9934a1b664efd",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -218,11 +426,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-25k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "9598d5c581595ddc9b87b119f7e53ed8e9ce1c57109430e8a408aaac0d24a8d5",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-25k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "ce510b6c5eb04a3e7db0a541411acaa7cb847a79f29dd44137b16f67d8a46b4a",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-25k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "d45c0bb1c12ddc6879d85723f537956b8d504c583c1d781afa4ad2b0d474bde8",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -234,11 +458,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-eod-25k-wealthcharts",
+      "ruleset_sha256": "d457d659e3a7a6d7372ab829cae98147772ffa16bff193e29fa7cdca27c76515",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-25k.v1.yaml",
       "ruleset_id": "apex-eod-25k",
       "ruleset_sha256": "c31e0d9921836b1ff3b943b909cd90994b2d03fa78aa0e13f4fbf82ceaa2d650",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-25k.v2.yaml",
+      "ruleset_id": "apex-eod-25k",
+      "ruleset_sha256": "f0bd034f4ca165bed656ff91f95c28494b75e8b2dca73379c7efad857e3e4d3a",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -250,11 +490,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-5pack",
+      "ruleset_sha256": "6f13e6d4c49c4b462ed63ae9ac9dcd71bbde6aadabad3f03c81bac873ed5e500",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-eod-50k-no-activation-fee-5pack",
       "ruleset_sha256": "9ae7a62ad2ca1658a392bef83fafb534517cdef593d1e9729bb6158828920449",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-no-activation-fee-5pack",
+      "ruleset_sha256": "62e68ba8836cf1eb16ceab57970c36a4a97baec0011b9d5278dbff735aa513d5",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -266,11 +522,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-50k-no-activation-fee",
+      "ruleset_sha256": "b9f2e78a7bd27f83c6187e94a33ce8dd41c61e9a433bf12d052692483964e1bd",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-eod-50k-tradovate-5pack",
       "ruleset_sha256": "b926cb91d5c7829bdc42c0402243b1639cca030d0acfe335fbc1f9bc9bec2ab9",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-tradovate-5pack",
+      "ruleset_sha256": "d431cfba0f7b92e0ff4cdbd27ce66a336376d7b733bedd55b18562a672cf4db8",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -282,11 +554,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "82dd52954a039f8d7fae6846510eb3db5313c928eed891a3d6c91e0fbcaaf13e",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-50k-tradovate-no-activation-fee",
       "ruleset_sha256": "7c5f4a85ed59898ebc8789e2322d9a47a731e7efcac556c66d44607c0939a645",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-50k-tradovate-no-activation-fee",
+      "ruleset_sha256": "2b7ab87835016ce171f11fd068f8936baccad847c5d9e5c5832bd37d64da0cb7",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -298,11 +586,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-tradovate.v2.yaml",
+      "ruleset_id": "apex-eod-50k-tradovate",
+      "ruleset_sha256": "f798ae97e7e7678316d87f60bf5a55c4aaee23144fdabfd28bdad78e3d3bdd84",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-eod-50k-wealthcharts-5pack",
       "ruleset_sha256": "91524340f97a9884477e3e8bc30aa9c86d840397e0651b5e73e2c0e854f33ec5",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-wealthcharts-5pack",
+      "ruleset_sha256": "e5e8baec9ebf9cd9ccffdd46e99238b35ee225ee530d9465f46e215c428a51d1",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -314,11 +618,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-eod-50k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "4aca11fa065f8637109399db8c6aa68efdb2adb4c33cb4e690fc4d614adb3417",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-eod-50k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "74b4c2fc60a1712fb28d893f66a56db816d5331615cad72f7e070cec9b1e07a4",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-eod-50k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "3c99e90e031116fc34afc6aa40cb73ceaf55831f84b039b8b5d0bb0a06af7ef8",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -330,11 +650,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-eod-50k-wealthcharts",
+      "ruleset_sha256": "8dcfa7012eec805ca204cd7cedec010692ed6b447c6f0ed2b709b89823f1d05b",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-eod-50k.v1.yaml",
       "ruleset_id": "apex-eod-50k",
       "ruleset_sha256": "759c71e3cc076d041b704134ba02c18e93ad6d3226108180e3163f8a39ca24d8",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-eod-50k.v2.yaml",
+      "ruleset_id": "apex-eod-50k",
+      "ruleset_sha256": "14cbf4d05aee86b347a69b88aa26a6fa4fb172c94d420fe6cc77e42a49e6c3a2",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -346,11 +682,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-5pack",
+      "ruleset_sha256": "299b6d125a912a21e9c5f698245a9400595d49b95157ead4c3413dc1c442b67d",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-100k-no-activation-fee-5pack",
       "ruleset_sha256": "a31d781d2a1519c8707b18aee4e946a7a22d9e320f08418de1dbaac87fe1364d",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-no-activation-fee-5pack",
+      "ruleset_sha256": "8497438b84a0c47d22d2eb97c82c5477fc06f6094b63fde19b9c7dc3d2ddbc49",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -362,11 +714,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-no-activation-fee",
+      "ruleset_sha256": "d2f4cedd992863f4c70736e4ae80f5db50a44ef90b49eba449c4efd6933018f3",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-100k-tradovate-5pack",
       "ruleset_sha256": "b091aef523da67cd62a62bd1354a379a589349474a75725d8ed329a3484252fe",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-tradovate-5pack",
+      "ruleset_sha256": "7def41a0ae4518445f611537c2ca5c7149cae7337937337d5ef3e254ac288aae",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -378,11 +746,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "764706158816c056e9bac53b7b2965a3474aab58cbf29ddec26c6226b52ada3f",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-100k-tradovate-no-activation-fee",
       "ruleset_sha256": "959be88ec842e31385623982dbd30cfbcbf554f2e5406da371fe863997a56e63",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-tradovate-no-activation-fee",
+      "ruleset_sha256": "f75de71727b183144728912b8188d652621388150d82dc1094f11fbd378e7ab1",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -394,11 +778,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-tradovate.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-tradovate",
+      "ruleset_sha256": "b760892e8f59fad8d7129a4232abdced92811018df298b5dd480ae99aab34cd1",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-100k-wealthcharts-5pack",
       "ruleset_sha256": "bbd7d2f9e11aaf68c96705044538ae75cce93affee345f71b01ee922bc539bb3",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-wealthcharts-5pack",
+      "ruleset_sha256": "4572ce9ceced1288b6331bb7237f31f982c5bce260b49ecdd8959645024a4334",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -410,11 +810,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "ec3fa36e7cd3611cbe37df2e6c1d9ac4a11ba6983938500b52705c35ce845bc4",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-100k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "0cabd8edcedd3832a9470df5e5b4e8d3ed50d704bf1df8cd2149b67b300b1224",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "dbc2d1320831e071925682fc1a3f34e75c50d70b8571487fc464bdab73b70ebe",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -426,11 +842,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-intraday-100k-wealthcharts",
+      "ruleset_sha256": "8c4f048335d588a9bf80fef499045cdad83a2a650a997e462379724ea35b5c0a",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-100k.v1.yaml",
       "ruleset_id": "apex-intraday-100k",
       "ruleset_sha256": "5e98f020e53a37085867b3f93c218a017a30567d648b27c5ae39007412b35668",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-100k.v2.yaml",
+      "ruleset_id": "apex-intraday-100k",
+      "ruleset_sha256": "38b09de769506779ca42cb2c603be526d50585f5bbcda694c945081d6bd7370a",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -442,11 +874,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-5pack",
+      "ruleset_sha256": "e3b1c05b8985417f17de30998b15476f2cb0b7839cfedf15ee839918980d35af",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-150k-no-activation-fee-5pack",
       "ruleset_sha256": "3d8e7ee6691462930c41c8d7072d9b7f447fae5e79e44c23cfa87a705da7fe1f",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-no-activation-fee-5pack",
+      "ruleset_sha256": "306c709b26804b0b6c39472553fe9ebfa89f00c68284434663f74f7da3ad978e",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -458,11 +906,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-no-activation-fee",
+      "ruleset_sha256": "889ec13a298eb67a05f9cbd67d70fb9ceb1549a4767d77249824ab20b33da5fd",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-150k-tradovate-5pack",
       "ruleset_sha256": "f8d6a3ba001121196174a13996a54ceb34f4480680e6fa0d7df156a141ca93c7",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-tradovate-5pack",
+      "ruleset_sha256": "ae36531e7ae2881a5b54cf44410d7e5388acfcfd9c9421069cbddca53dcc6801",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -474,11 +938,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "fd54629b77904b384e019c2800746a6bb80821ba8ec1fab18c4ab6288a21fdff",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-150k-tradovate-no-activation-fee",
       "ruleset_sha256": "37cc0a7d64d02c8008101d02b5152037de4286836c776c68e2ac79245d8834f5",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-tradovate-no-activation-fee",
+      "ruleset_sha256": "450dab5e0d2ad022b03a2fe58a9a35a187e4d2556dae359450af26ad046fa1ac",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -490,11 +970,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-tradovate.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-tradovate",
+      "ruleset_sha256": "c66b37a8d6724188176eb713bdddcf8b11ddb14b45586b0527c4bbc0a63c39d4",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-150k-wealthcharts-5pack",
       "ruleset_sha256": "ddd1457719c594c56825ef882831282abac3494fbd76c12bb7e91bf1daa22325",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-wealthcharts-5pack",
+      "ruleset_sha256": "266f2aa3dcb4183e3eb5f70633fd3898dfdf5d6c8186aa950d9ea48db775007b",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -506,11 +1002,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "9c8c48fea27d9547b5c4c1c46343424944222439509cb1573d24f3775dd1c4dc",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-150k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "814f6f6f28c2fe0cb03934d0795a3b894d459bf638b02b95da2f41bfeb732c78",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "1c9360d4d09dee2800804d1a2a7027c285b68c83762148d0f044d9415a3ec52f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -522,11 +1034,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-intraday-150k-wealthcharts",
+      "ruleset_sha256": "39beef43259039509b2957621ace7f6a4cc09a98ac3e21fae6b22032db308c51",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-150k.v1.yaml",
       "ruleset_id": "apex-intraday-150k",
       "ruleset_sha256": "515dfceb43343a10c7fb2e5f2aee0e875eccec87e983e0be81ff2a844503f5b0",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-150k.v2.yaml",
+      "ruleset_id": "apex-intraday-150k",
+      "ruleset_sha256": "2780366739b281a7d968c8e4516d61dc4239761dac7ef5f0a3e292f9f3c23778",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -538,11 +1066,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-5pack",
+      "ruleset_sha256": "f5cf169e4a22ffb73fca56a897b760a42e8caf6035814caf6dfaec2a73e54517",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-25k-no-activation-fee-5pack",
       "ruleset_sha256": "a0382a1c6eee12c4be7244b917a370983f6df65c098b8b12363403740e69d5bf",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-no-activation-fee-5pack",
+      "ruleset_sha256": "2f0c9da62e4fa108ec1b6fb28c42f7d95fd449315d44381873353a35102f3a6c",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -554,11 +1098,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-no-activation-fee",
+      "ruleset_sha256": "f27be9b7b102b4bf4c61496f260e9af6914c69c52465aa66bbba9cac9f8bd913",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-25k-tradovate-5pack",
       "ruleset_sha256": "302058be5511e24b782682e8b375f610c9ec3daf1fc7642b7c008776734f1d83",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-tradovate-5pack",
+      "ruleset_sha256": "c4331e15e6edcae3c68da79f292243ccbd8c518a29cb5c4cd0b6397aa63bc994",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -570,11 +1130,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "0deb0dd59169df7fdeab5cfd19c3df4a085aa84a4406c70fe38db1f1c5aaacc4",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-25k-tradovate-no-activation-fee",
       "ruleset_sha256": "7c98965ab1fd0758abb80b7f11d6fbc38874779ed1710e47976ccdd49ecb8c37",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-tradovate-no-activation-fee",
+      "ruleset_sha256": "1b88d6a7cce94c6b47a4c995093af3340f4408348b91e3841d604580b7969bdf",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -586,11 +1162,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-tradovate.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-tradovate",
+      "ruleset_sha256": "a96ecc0ef3b331e36f75a0064370321648c500dda9126e61f111ecfc22f4537c",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-25k-wealthcharts-5pack",
       "ruleset_sha256": "f6d82a721fa68abf7fb363cb2b3082a9f72240bced87905bf35e1f65e986d676",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-wealthcharts-5pack",
+      "ruleset_sha256": "7e01f00e7b93760eefc7b8146ed3175a6cc46d1281a8393426dae5cae1c245c0",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -602,11 +1194,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "6e1dc77aeae67a5863bef826b40c482d12d81bd626e953d24dff4986e9409510",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-25k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "7a1678230dfddbe7542502857c1db30c29a4012a36a92444d52ff6386889ae70",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "e04fd4ee5c63cc978b5eccff979dd53e46aedc667718829d9a22764c13abbec5",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -618,11 +1226,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-intraday-25k-wealthcharts",
+      "ruleset_sha256": "81bd5d689d261cd383517cac74e9319b0abaf1a988d8b01046aa689d4088c096",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-25k.v1.yaml",
       "ruleset_id": "apex-intraday-25k",
       "ruleset_sha256": "11056a93628b65e780cfbc66270939e1a554f87bab365c5fe0886ae68ee74d62",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-25k.v2.yaml",
+      "ruleset_id": "apex-intraday-25k",
+      "ruleset_sha256": "a4f8a278bcabdd84c1ebdb6844b260f1d448e0584a15a8814044230f2cd06281",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -634,11 +1258,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-5pack",
+      "ruleset_sha256": "083d7ba07b646829dc72ab66b35150c3843939077362dcb73014103ed913a5cc",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k-no-activation-fee-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-50k-no-activation-fee-5pack",
       "ruleset_sha256": "f4c486c8c3c09c27fe7544862d2d198f62c47167410115b0f582e58d86154bc6",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-no-activation-fee-5pack",
+      "ruleset_sha256": "86e91f27091db3fcd5867139607c9185b23c5f0ef1679d4929792bffc6d5b7b0",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -650,11 +1290,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-no-activation-fee",
+      "ruleset_sha256": "cb315cd64b8a16fa25244461fc1e542339de7de6a24c71d45329f5493c84e24e",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k-tradovate-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-50k-tradovate-5pack",
       "ruleset_sha256": "524e4d6fc774fab6a30c036772ba37fa1badb1af10b72c28fc02c538f93806e6",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-tradovate-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-tradovate-5pack",
+      "ruleset_sha256": "5b05fe70ca9bd635580c5b68f64e6f9835200611fae8f7c1e03fe68d56394829",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -666,11 +1322,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-tradovate-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-tradovate-no-activation-fee-5pack",
+      "ruleset_sha256": "61b455ceab6c6d49ebb8bfa0049c75f552473670a078b5ecd3faee0837ae9a10",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k-tradovate-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-50k-tradovate-no-activation-fee",
       "ruleset_sha256": "846ff2f2d59a9470451ed2fa4e972a6fd71dbf5d7e1de2b9bb608a1682e79993",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-tradovate-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-tradovate-no-activation-fee",
+      "ruleset_sha256": "d4a33efc528990bdae75a77dfbaf41ebdf28128d27abc5d86062c17c096f8c8f",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -682,11 +1354,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-tradovate.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-tradovate",
+      "ruleset_sha256": "b98849df84c805cb31b9048fd6b845b2cbb9fb4ff70cb174282ebba64d743f71",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts-5pack.v1.yaml",
       "ruleset_id": "apex-intraday-50k-wealthcharts-5pack",
       "ruleset_sha256": "a6a7a9fe1dcd6d58f8dc8f6971e91af6959b3bb3dfe237e99349a46f7532043c",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-wealthcharts-5pack",
+      "ruleset_sha256": "3b5d4bd14732791bdfc890a6ed73d1fc089ef758e322d21745d1ab09ea2c432e",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -698,11 +1386,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts-no-activation-fee-5pack.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-wealthcharts-no-activation-fee-5pack",
+      "ruleset_sha256": "3a851d82b864c176252c23b0ca8140339f364d54e940f39968b5c745e1b7cb5a",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts-no-activation-fee.v1.yaml",
       "ruleset_id": "apex-intraday-50k-wealthcharts-no-activation-fee",
       "ruleset_sha256": "4b5ef0052507a42ab0ca5a98787dcfbc6c35cb628eab57ba5c2bc68c3073de99",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts-no-activation-fee.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-wealthcharts-no-activation-fee",
+      "ruleset_sha256": "cdd28a07eba2146fd1fb7d6ebec0ae814435cc700fff9a280a03ad00021d2ad9",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "firm": "apex",
@@ -714,11 +1418,27 @@
     },
     {
       "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k-wealthcharts.v2.yaml",
+      "ruleset_id": "apex-intraday-50k-wealthcharts",
+      "ruleset_sha256": "e3a817aad4affc3945e3e5e3b434ca95641b30c767e2dd431852007fc4ceedfe",
+      "verification": "unverified",
+      "version": 2
+    },
+    {
+      "firm": "apex",
       "path": "rulesets/prop/apex/apex-intraday-50k.v1.yaml",
       "ruleset_id": "apex-intraday-50k",
       "ruleset_sha256": "d2dde887c6e94c4795f73ffdac864f826d8c63160197d75049b3e68d1fff66f0",
       "verification": "unverified",
       "version": 1
+    },
+    {
+      "firm": "apex",
+      "path": "rulesets/prop/apex/apex-intraday-50k.v2.yaml",
+      "ruleset_id": "apex-intraday-50k",
+      "ruleset_sha256": "33ae55030823f01976c336d814ff0da71c5d592f4f52f0888ab118b90c0e93ea",
+      "verification": "unverified",
+      "version": 2
     },
     {
       "assumption_kind": "upper_bound",
