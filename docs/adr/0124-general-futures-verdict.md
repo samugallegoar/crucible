@@ -1,6 +1,7 @@
 # ADR-0124: A general futures verdict on out-of-sample evidence, deflated by the whole family
 
-- **Status**: proposed
+- **Status**: accepted
+- **Accepted by the owner on 2027-01-01**
 - **Date**: 2027-01-01
 - **Depends on**: ADR-0068 (product verdict vocabulary and thresholds), ADR-0097 (futures-run
   document), ADR-0101 (walk-forward), ADR-0103 (futures statistics), ADR-0104 (effective trials
@@ -67,12 +68,12 @@ do not: they live in `product`, which is above `experiments` in the layering con
 (`pyproject.toml:141-163`), so `experiments` may not import them. Like ADR-0114's vocabulary,
 the shared numbers move down, never sideways.
 
-Three points from the review remain open rather than being decided here: the vault's protected
-period starts on 2025-01-01 (ADR-0105 decision 1), so a vault evaluation holds about two years
-today and cannot reach the five-year threshold before 2030; the product's `dsr_low_home_wide`
-and `null_not_beaten` guards are not in the rule yet; and out-of-sample membership is not
-structural when the caller chose the candidate by running `futures run` over dates the test
-folds later cover. They are listed under For the owner with options, proposals and effects.
+The owner decided the six review points on 2027-01-01: the vault keeps the five-year threshold
+and confirms or vetoes; the home-wide deflation becomes a blocker with a `home_wide_not_assessed`
+flag when it cannot be computed; the permutation null is a `null_not_assessed` flag; the
+contamination blocker applies to the same candidate only, with a flag for another candidate of
+the family and a flag when prior rows cannot be checked; activity is completed round trips; and
+no `single_instrument` blocker is imported. Rejected options are under Alternatives considered.
 
 ## Decision
 
@@ -97,15 +98,14 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      sealed manifest. `futures_document(run_dir)` returns that block; `artifact show --json` and
      the `vault evaluate` output agree by construction. A run outside an authorized vault, and a
      run evaluated from a registration that is not authorized, cannot carry a level.
-   - **The vault's horizon limit (a fact of the current rule).** The protected period covers
-     Globex trade dates from 2025-01-01
-     (`docs/adr/0105-futures-holdout-vault.md:38-42`; the first protected session is computed
-     from the declaration at `crucible/data/vault.py:322-347`). On 2027-01-01 a vault evaluation
-     therefore holds about two years of trade dates, and it cannot reach `MIN_YEARS = 5.0`
-     before 2030. Under the rule as written, a vault evaluation can confirm a non-positive
-     walk-forward result or veto a positive one, but it cannot produce `some_evidence` or
-     replace the walk-forward as the positive-evidence carrier; the owner's options are in For
-     the owner.
+   - **The vault's horizon limit.** The protected period covers Globex trade dates from
+     2025-01-01 (`docs/adr/0105-futures-holdout-vault.md:38-42`; the first protected session is
+     computed from the declaration at `crucible/data/vault.py:322-347`). On 2027-01-01 a vault
+     evaluation therefore holds about two years of trade dates, and it cannot reach
+     `MIN_YEARS = 5.0` before 2030. `MIN_YEARS = 5.0` applies to both carriers: a vault
+     evaluation can confirm a non-positive walk-forward result or veto a positive one, but it
+     cannot produce `some_evidence` or replace the walk-forward as the positive-evidence carrier
+     until 2030.
    - **Every other futures document keeps a null level with a reason.** A plain `futures run`
      (`futures run --json`, `artifact show --json`), `batch.json`, `trials.json` and the remaining
      in-sample or descriptive documents keep `verdict_level: null` with the closed reason code
@@ -146,10 +146,11 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      different strategy, not zero skill in general.
    - The document records the comparison and every input in `verdict.compared`: the per-period
      Sharpe and its bootstrap interval and configured confidence, the marked mean daily return,
-     net P&L, fills, the number of daily observations and sample years, PSR, the primary DSR,
-     `trials_with_sharpe`, the three
-     trial counts (`registry_total_trials`, `declared_total_trials`, `total_trials`), the
-     zero-edge benchmark definition, and the fidelity/execution assumptions.
+     net P&L, completed round trips and fills, the number of daily observations and sample years,
+     PSR, the primary DSR, `trials_with_sharpe`, the three trial counts
+     (`registry_total_trials`, `declared_total_trials`, `total_trials`), the home-wide trial
+     count and DSR (or its reason), the contamination check outcome, the zero-edge benchmark
+     definition, and the fidelity/execution assumptions.
 
 3. **Trials, the declared family count and its identity.** The primary deflation always uses
    `total_trials`, never `unique_candidate_count` as a replacement and never
@@ -221,17 +222,22 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
    without a verdict carrier stays null with its reason and never runs this rule. Let
    `sharpe` be `sharpe_per_period.value`, `ci_low`/`ci_high` its bootstrap interval,
    `marked_return` = `mean_daily_return.value`, `net_pnl` = `net_pnl_usd.value` (reported, not
-   used for the negative rule), `fills` = `fills.value`, `dsr` = the primary `dsr.value`,
-   `years = observations / 252` (the number of daily OOS return observations over
+   used for the negative rule), `round_trips` = completed round trips computed by FIFO matching
+   over the fills with roll legs excluded (a position carried through a roll is one round trip,
+   not two; an open position at the end is not completed), `fills` = `fills.value` (reported,
+   not used), `dsr` = the primary `dsr.value`, `home_dsr` = the home-wide DSR over the home's
+   distinct futures candidates, `home_trials` = that candidate count, `years = observations /
+   252` (the number of daily OOS return observations over
    `ANNUALIZATION_PERIODS_PER_YEAR`, `crucible/experiments/futures_config.py:93`; for a
    walk-forward this counts actual OOS observations, not the untested training gaps, so it is
-   conservative). All thresholds are existing named constants and are cited with their current
-   location:
-   - `MIN_TRADES = 100`, `VERY_FEW_TRADES = 30` (`crucible/product/summary.py:20-22`);
-   - `MIN_YEARS = 5.0`, `VERY_SHORT_YEARS = 2.0` (`crucible/product/summary.py:23-25`);
-   - `WIDE_SHARPE_INTERVAL = 1.0` (`crucible/product/summary.py:26`);
-   - `DSR_CONFIDENT = 0.95` (`crucible/product/summary.py:28`), also the default confidence of
-     the bootstrap interval (`crucible/experiments/futures_config.py:420-424`).
+   conservative), and the contamination outcome described below. All thresholds are existing
+   named constants, moved to `crucible/core/types.py` beside the verdict vocabulary
+   (`crucible/product/summary.py` re-exports the same names, no behavior change):
+   - `MIN_TRADES = 100`, `VERY_FEW_TRADES = 30` (completed round trips);
+   - `MIN_YEARS = 5.0`, `VERY_SHORT_YEARS = 2.0`;
+   - `WIDE_SHARPE_INTERVAL = 1.0`;
+   - `DSR_CONFIDENT = 0.95`, also the default confidence of the bootstrap interval
+     (`crucible/experiments/futures_config.py:420-424`).
    - **`no_edge_detected`.** Base result (the floor) when `marked_return <= 0` or (`sharpe` is not
      null and `sharpe <= 0`). This is the product's own non-positive rule
      (`crucible/product/summary.py:284-290`), applied to the carrier's marked OOS return: the
@@ -247,15 +253,20 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      each has a fixed human sentence):
      - `dsr_unavailable` — primary `dsr` is null (the reason is the metric's own reason; see 3,
        including fewer than 2 candidate Sharpes);
-     - `dsr_low` — `dsr < DSR_CONFIDENT` (0.95; `crucible/product/summary.py:28,216-224,300`);
+     - `dsr_low` — `dsr < DSR_CONFIDENT` (0.95);
+     - `dsr_low_home_wide` — `home_dsr < DSR_CONFIDENT` (0.95) when `home_trials >
+       total_trials` (the carrier's `total_trials`, registry or declared, whichever is larger).
+       The home-wide DSR counts the home's distinct futures candidates from registry trials
+       only: other families' declarations are not stored in the registry, a known limit. When
+       `home_trials > total_trials` and the home-wide DSR cannot be computed (fewer than 2
+       candidate Sharpes, frequency mismatch, refused series), report the reason and add the
+       flag `home_wide_not_assessed`; never skip it in silence;
      - `no_interval` — `sharpe` or `ci_low` is null (product `summary.py:307-308`);
      - `ci_includes_zero` — `ci_low <= 0.0` (`crucible/product/summary.py:149-157,294`);
-     - `very_few_fills` — `fills < VERY_FEW_TRADES` (30;
-       `crucible/product/summary.py:22,167-174`) and `few_fills` —
-       `VERY_FEW_TRADES <= fills < MIN_TRADES` (100;
-       `crucible/product/summary.py:20,175-182`). The futures document has
-       `fills` (`crucible/experiments/futures_artifacts.py:580-615`), not completed trades; the
-       fills unit is declared in `compared` and its question is in "For the owner";
+     - `very_few_round_trips` — `round_trips < VERY_FEW_TRADES` (30) and `few_round_trips` —
+       `VERY_FEW_TRADES <= round_trips < MIN_TRADES` (100). A completed round trip is a
+       FIFO-matched entry and exit; roll legs are excluded and a position still open at the end
+       is not completed. A position carried through a roll is one round trip, not two;
      - `very_short_sample` — `years < VERY_SHORT_YEARS` (2.0;
        `crucible/product/summary.py:25,191-198`) and `short_sample` —
        `VERY_SHORT_YEARS <= years < MIN_YEARS` (5.0;
@@ -268,25 +279,33 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      - `interval_confidence_too_low` — the recorded bootstrap confidence
        (`statistics.bootstrap.confidence`) is below 0.95
        (`crucible/experiments/futures_config.py:420-424`; the default is 0.95, so a narrower
-       configured interval cannot buy `some_evidence`).
+       configured interval cannot buy `some_evidence`);
+     - `contaminated` — an earlier run of the same `candidate_id` overlaps the carrier's OOS
+       dates. "Earlier" is a trial recorded before the carrier started (a registry `seq` cutoff
+       captured before it starts), so the carrier's own training, test and PBO panel runs are
+       excluded; a cached run or `--overwrite` re-run created by an earlier carrier keeps its
+       earlier `seq` and counts as earlier. A walk-forward checks the candidates its folds
+       selected. A changed parameter is another `candidate_id`, so it avoids this blocker (known
+       limit: it is still counted and flagged). An earlier overlapping run of another candidate
+       of the same family is the flag `family_seen_oos_dates`, not a blocker: a family is a
+       whole mechanism in Fathom ADR-0020, so a family blocker would let the first walk-forward
+       lock the period for every later candidate, and the DSR already deflates by the family's
+       trials. Rows with no dates or no candidate id cannot be checked and add the flag
+       `prior_runs_not_checkable`, never silence.
 
      There is no `single_instrument` blocker for futures: a futures run is one root (ADR-0099
      decision 1), this ADR's evidence carriers are time folds or a vault evaluation, and the
      product's single-instrument guard is explicitly a product-history rule
-     (`crucible/product/summary.py:7-9,183-190`). There is no `contaminated` blocker in the rule
-     as written: the futures registry records futures runs with `mode = "futures"` (not
-     `optimization`, `crucible/experiments/futures_run.py:131,885-895`) and no futures
-     contamination check exists. The fold geometry is causal, but out-of-sample membership is
-     **not** structural when the caller chose the candidate by running `futures run` over dates
-     the test folds later cover; the registry check is proposed under For the owner, not settled
-     here. The product's `dsr_low_home_wide` (`crucible/product/summary.py:225-239,301`) and
-     `null_not_beaten` (`crucible/product/summary.py:240-250,302`) are not in the rule as
-     written; options, proposals and effects are under For the owner.
+     (`crucible/product/summary.py:7-9,183-190`). There is no `null_not_beaten` blocker: a
+     permutation null cannot be computed from a daily futures series (reordering returns leaves
+     the per-period Sharpe unchanged, and a sealed futures OOS chain has no single signal to
+     re-simulate), so the verdict reports the flag `null_not_assessed` (see 6).
    - **`some_evidence`.** Reached only when the base is not `no_edge_detected` and no blocker
-     fired: positive marked return and positive per-period Sharpe, `ci_low > 0` at confidence >= 0.95,
-     primary `dsr >= 0.95` with a non-null DSR, `fills >= 100`, `years >= 5.0`, full cost detail
-     and next-eligible-bar-open fills. `some_evidence` therefore requires a computable DSR with
-     at least 2 distinct candidate Sharpes, an interval that clears zero, and at least five years
+     fired (including `dsr_low_home_wide` and `contaminated`): positive marked return and
+     positive per-period Sharpe, `ci_low > 0` at confidence >= 0.95, primary `dsr >= 0.95` with
+     a non-null DSR, `round_trips >= 100`, `years >= 5.0`, full cost detail and
+     next-eligible-bar-open fills. `some_evidence` therefore requires a computable DSR with at
+     least 2 distinct candidate Sharpes, an interval that clears zero, and at least five years
      of OOS observations. It is reached by no in-sample run.
    - **`not_conclusive`.** Everything else that is not `no_edge_detected`: either the numbers are
      not negative but at least one blocker fired, or the point result is positive but the
@@ -302,11 +321,18 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
 
 6. **Flags.** Flags are reported, never change the level (the same rule as `Flag` in
    `crucible/core/types.py:184-193`). In fixed order:
-   - `wide_interval` — `ci_high - ci_low > WIDE_SHARPE_INTERVAL` (1.0;
-     `crucible/product/summary.py:26,158-166`) when both bounds exist;
-   - `multiple_trials` — `total_trials > 1` (`crucible/product/summary.py:207-215`);
-   - `declared_trials_below_registry` — a declaration was present and the registry's larger count
-     was used (the declaration changed nothing);
+   - `wide_interval` — `ci_high - ci_low > WIDE_SHARPE_INTERVAL` (1.0) when both bounds exist;
+   - `multiple_trials` — `total_trials > 1`;
+   - `declared_trials_below_registry` — a declaration was present and the registry's larger
+     count was used (the declaration changed nothing);
+   - `home_wide_not_assessed` — `home_trials > total_trials` and the home-wide DSR cannot be
+     computed; the fixed text includes the reported reason;
+   - `null_not_assessed` — the permutation null is not assessed (no futures shuffled-bar
+     harness; daily return reordering leaves the per-period Sharpe unchanged);
+   - `family_seen_oos_dates` — an earlier overlapping run of another candidate of the same
+     family exists;
+   - `prior_runs_not_checkable` — prior rows of the family (or of the same candidate) lack
+     dates or a candidate id;
    - `resampled_bars` — `fidelity.resampled` is true
      (`crucible/experiments/futures_config.py:529-532`; ADR-0100);
    - `reference_roll_approximation` — `execution.roll_execution == "reference_approximation"`
@@ -315,8 +341,10 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      (`crucible/experiments/futures_config.py:452-456`).
    The verdict's `compared` block records the fidelity and execution/session values the flags
    and blockers read (`cost_detail`, `fill`, `resampled`, `resolution`, `roll_execution`,
-   `allow_unverified_sessions`), so the carrier is self-describing without re-reading the config;
-   the sealed run document also exposes `fidelity` as today.
+   `allow_unverified_sessions`), plus `home_trials`, `home_dsr` (or its reason), the `seq`
+   cutoff and the contamination check outcome (`same_candidate`, `family_candidates`,
+   `not_checkable`), so the carrier is self-describing without re-reading the config or the
+   registry; the sealed run document also exposes `fidelity` as today.
 
 7. **Schema versions and compatibility.**
    - **`FUTURES_DOCUMENT_SCHEMA_VERSION` moves 1 -> 2**
@@ -331,9 +359,10 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
    - **`WALKFORWARD_SCHEMA_VERSION` moves 1 -> 2**
      (`crucible/experiments/futures_walkforward.py:105`): the top-level `verdict` can now be a
      level with blockers/flags/compared; `trials` gains `registry_total_trials` and
-     `declared_total_trials` (with `total_trials` remaining the number used for deflation), and
-     the schema records the execution/fidelity fields the flags need. Adding `declared_total_trials`
-     to the walk-forward file model changes the file schema; a file without it behaves as today.
+     `declared_total_trials` (with `total_trials` remaining the number used for deflation),
+     `oos` and each fold's `oos` gain `round_trips`, and the schema records the
+     execution/fidelity fields the flags need. Adding `declared_total_trials` to the
+     walk-forward file model changes the file schema; a file without it behaves as today.
    - **A sealed vault evaluation** keeps the run manifest's `schema_version` at 1: its additions
      (evaluation provenance, trial counts, verdict block) are new keys under
      `docs/COMPATIBILITY.md` §3. Its run's `document` is the futures-run document at version 2.
@@ -341,12 +370,14 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      (`ALTER TABLE ... ADD COLUMN`; no update/delete added); `VaultRegistrationDocument` gains
      the nullable field. `VR-` identity includes the declaration only when present (3), so
      existing registrations without one keep their id.
-   - **Plain futures artifacts keep their ids and manifests.** No field is added to
-     `FuturesRunConfig`, so `futures_config_hash`, `FUT-` ids, `futures_run.SCHEMA_VERSION` and
-     plain run manifests stay unchanged; only the document emitted for them moves to
-     `schema_version: 2` with the same null verdict and updated reason message. A plain
-     `futures run` therefore still reproduces its numbers and artifact id, and its verdict is
-     still null with a reason.
+   - **Plain futures artifacts.** No field is added to `FuturesRunConfig`, so
+     `futures_config_hash`, `FUT-` ids and `futures_run.SCHEMA_VERSION` (1) stay unchanged, and a
+     plain run still reproduces its numbers. Adding the descriptive `round_trips` metric to
+     `metrics.json` is additive in shape but `metrics.json` is covered by the artifact seal, so a
+     new run's `artifact_id` (the seal's file hash) changes and its manifest gains the metric;
+     old sealed runs remain readable with `round_trips` absent. The document emitted for them
+     moves to `schema_version: 2` with the same null verdict and updated reason message, and
+     their verdict is still null with a reason.
    - **`BATCH_SCHEMA_VERSION`, `COMPARE_SCHEMA_VERSION` and `TRIALS_SCHEMA_VERSION` stay 1.** Their
      null verdict serialization is the existing three-key block and remains byte-identical; they
      are not verdict carriers. `docs/SCHEMAS.md` and `docs/COMPATIBILITY.md` are updated in the
@@ -359,8 +390,10 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      command in the fixtures README, not a re-pin of an existing one. Existing futures
      integration tests that assert the old null verdict or `schema_version: 1` on a carrier
      (`tests/integration/test_futures_fathom_contract.py:48-55,230` for a plain run's version
-     and message, `tests/integration/test_futures_walkforward.py:302,641-647,848`) are updated in
-     the same commit where their behavior changes.
+     and message; `tests/unit/test_futures_document.py` for the document keys and metric units;
+     `tests/integration/test_futures_run_artifact.py` for the sealed files;
+     `tests/integration/test_futures_walkforward.py:302,641-647,848`) are updated in the
+     same commit where their behavior changes.
 
 8. **Tests to write with the implementation.** The pure verdict gets unit tests; the carriers get
    integration tests. The acceptance list from the work order is included explicitly.
@@ -368,16 +401,35 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      for each blocker alone and for missing interval/DSR; `no_edge_detected` for non-positive
      per-period Sharpe and for a non-positive marked mean daily return
      (`mean_daily_return <= 0`, the same negative rule as decision 5), including a non-positive
-     result that also has
-     blockers (the floor stays `no_edge_detected`). A test asserts the text of every level
-     avoids claiming a strategy works, passes or is recommended.
+     result that also has blockers (the floor stays `no_edge_detected`). A test asserts the text
+     of every level avoids claiming a strategy works, passes or is recommended.
+   - **Round trips.** Hand-worked fills for long, short, partial exit, reversal through zero, a
+     roll while holding (one round trip, not two) and a position still open at the end (not
+     completed); `very_few_round_trips` below 30, `few_round_trips` at 30..99 and 100 passing.
+     Roll legs alone never count.
    - **The null case.** A null primary DSR (fewer than 2 distinct candidate Sharpes) with all
      other numbers positive gives `not_conclusive` with `dsr_unavailable`, never `some_evidence`;
      with non-positive numbers it gives `no_edge_detected`; a declared count cannot change
      either into a positive level. Null/absent statistics also never yield a positive level.
-   - **Blocker monotonicity.** For every blocker code, adding it to every level never raises the
-     rank (`verdict_rank`); a property or subset test drives the blocker set, and a fabricated
-     inversion passes through `VerdictMonotonicity` and raises `InvariantViolation` (I17).
+   - **Blocker monotonicity.** For every blocker code (including `dsr_low_home_wide`,
+     `contaminated`, `few_round_trips`, `very_few_round_trips`), adding it to every level never
+     raises the rank (`verdict_rank`); a property or subset test drives the blocker set, and a
+     fabricated inversion passes through `VerdictMonotonicity` and raises `InvariantViolation`
+     (I17).
+   - **Home-wide deflation.** `dsr_low_home_wide` fires when `home_trials > total_trials` and
+     the home-wide DSR is below 0.95; it does not fire when `home_trials <= total_trials` or
+     when the home-wide DSR is >= 0.95; when a required home-wide DSR is null, the reason is
+     reported and the flag `home_wide_not_assessed` is present, never silent. Other families'
+     declarations are not counted (known limit).
+   - **Selection on the OOS dates.** An earlier same-`candidate_id` overlapping trial gives
+     blocker `contaminated`; an earlier overlapping trial of another candidate of the same
+     family gives flag `family_seen_oos_dates` (not a blocker); no overlap or touching half-open
+     windows gives neither; rows with no dates or no candidate id give flag
+     `prior_runs_not_checkable`; the carrier's own training, test and PBO panel rows (after the
+     `seq` cutoff) are excluded; cached or `--overwrite` rows of an earlier carrier (seq at or
+     before the cutoff) count as earlier; a walk-forward checks only the candidates its folds
+     selected; a changed parameter is another candidate (no blocker, still flagged and counted).
+     Pure-verdict tests cover each outcome; registry tests cover the queries below.
    - **Declared count.** A declared count above the registry's uses the declaration in
      `total_trials`, reports both, and never raises the level (including an end-to-end test where
      the larger count lowers the DSR); a declared count below the registry's changes nothing:
@@ -402,118 +454,16 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      `walkforward.json` has `schema_version: 2` and the new trial counts; batch/trials/compare
      documents keep their version and bytes; an old vault database migrates additively and an
      old registration without a declaration keeps its `VR-` id.
-   - **Flags.** Each flag is reported but never changes the level; a test flips a flag-only input
-     (for example `resampled_bars`) and asserts the level is unchanged.
+   - **Flags.** Each flag is reported but never changes the level; tests flip each flag-only
+     input (including `home_wide_not_assessed`, `null_not_assessed`,
+     `family_seen_oos_dates`, `prior_runs_not_checkable`, `resampled_bars`) and assert the level
+     is unchanged.
+   - **Registry queries.** Home-wide futures candidates return one representative Sharpe per
+     distinct futures candidate across families; the earlier-overlap query respects the cutoff,
+     half-open overlap, family/other-candidate distinction and uncheckable rows; an old registry
+     file opens after the additive schema.
    - The lookahead harness needs no new strategy or accessor: the verdict reads sealed artifacts
      and config fields, not market data; the existing lookahead suite stays green.
-
-## For the owner
-
-These points are open; none is settled by this ADR. Where a proposal carries a number, the
-number is a proposal only. The rule in Decision 5 states the existing-constant version until the
-owner chooses. The two original items (5 and 6) are kept.
-
-- **1. Vault horizon (`MIN_YEARS = 5.0`).** The protected period starts on 2025-01-01
-  (`docs/adr/0105-futures-holdout-vault.md:38-42`), so a vault evaluation holds about 2 years
-  today and cannot reach 5 OOS years before 2030. Options: (a) keep 5.0 for both carriers (the
-  proposal): the limit is stated in Decision 1 and Consequences, and the vault level confirms
-  or vetoes a walk-forward rather than replacing it; effect: a vault evaluation can only give
-  `not_conclusive` or `no_edge_detected` today, and the walk-forward remains the positive
-  carrier; (b) use a shorter existing threshold for the vault only, such as
-  `VERY_SHORT_YEARS = 2.0` (`crucible/product/summary.py:25`) or the prop
-  `MIN_START_YEARS = 2.0` (`crucible/prop/verdict.py:76`): effect: a vault evaluation can reach
-  `some_evidence` today, but on a two-year sample that may sit in one market regime and below
-  the product's five-year standard; (c) make the vault a veto/corroboration gate that never
-  produces `some_evidence` itself: effect: the vault never replaces the walk-forward even after
-  2030. The proposal is (a); `MIN_YEARS = 5.0` remains the rule in Decision 5 until the owner
-  chooses.
-- **2. Home-wide deflation (`dsr_low_home_wide`).** The product computes a home-wide DSR over
-  every trial in the registry (`crucible/product/backtest.py:509-520`) and makes
-  `dsr_low_home_wide` a blocker (`crucible/product/summary.py:225-239,301`). What the registry
-  already offers: `total_trial_count()` counts distinct experiments across all families
-  (`crucible/validation/trial_registry.py:489-495`), `all_trial_sharpes()` gives one Sharpe per
-  experiment across all families (`497-506`), `trial_periods()` and `frequency_mismatch()`
-  expose the incompatible-frequency rule (`471-487`, `180-194`), and per family
-  `total_trials()` / `candidate_sharpes()` exist (`400-407`, `446-457`). What would have to be
-  built: a futures-scoped home query over distinct futures candidates across all families (with
-  a representative Sharpe per candidate, not per experiment); the registry has no path/kind
-  column, so either filter on futures modes (`futures`/`pbo_panel`, excluding
-  `prop_stress_parameter` rows whose Sharpe is null) plus `period_ns == 1 day`, or add an
-  additive `kind` column. Declarations of other families are not stored in the registry, so
-  either those declarations need persistent home storage or the home blocker counts registry
-  trials only. Trying one mechanism family after another is also a search. Options: (a) blocker
-  `dsr_low_home_wide` (the proposal): compute the home-wide DSR on the carrier's returns with
-  the home futures candidate Sharpes and home count, and fire when home count > the carrier's
-  `total_trials` and the home-wide DSR < 0.95; when the home-wide DSR cannot be computed
-  (frequency mismatch or fewer than two Sharpes), report the reason and skip the blocker as the
-  product does; effect: trying another mechanism family in the same home caps `some_evidence`
-  at `not_conclusive`; (b) flag only: visible but never caps; (c) omit: no home-wide
-  correction. Proposal (a); not settled.
-- **3. Permutation null (`null_not_beaten`).** The product re-runs the strategy on
-  shuffled-bar-returns data and compares Sharpe (`crucible/product/nulltest.py:1-10,58-112`),
-  and makes `null_not_beaten` a blocker (`crucible/product/summary.py:240-250,302`). It cannot
-  be computed from a futures daily series: per-period Sharpe is mean/std and does not change
-  when the daily returns are reordered (`crucible/core/stats.py:48-57`), while the product's
-  test shuffles bars and re-simulates the strategy; a sealed futures OOS chain has no single
-  signal to re-run (per-fold candidates; `docs/SCHEMAS.md:1178-1187` has only daily aggregates,
-  no fill rows or bars). A true futures permutation test would need a new harness that
-  re-simulates shuffled minute bars (and decides whether selection is re-run) for each
-  permutation. Options: (a) flag `null_not_assessed` (the proposal): reported, never changes
-  the level; effect: a visible difference from the product while `some_evidence` remains
-  reachable on the analytic zero-edge tests; (b) blocker `null_not_assessed` (eventually
-  `null_not_beaten` if computed): effect: no futures `some_evidence` until the shuffled-bar
-  harness exists (`not_conclusive` at best); (c) omit: no marker; effect: drops the guard
-  silently. Proposal (a); not settled.
-- **4. Selection on the same dates (`contaminated`).** Decision 5 no longer claims that
-  out-of-sample membership is structural. The registry stores `family`, `experiment_id`,
-  `candidate_id`, `mode`, `start_ns`, `end_ns` and `seq` on `trials`
-  (`crucible/validation/trial_registry.py:101-127`), and `run_futures` records the run's first
-  and last bar timestamps (`crucible/experiments/futures_run.py:831,885-895`). It already has a
-  half-open overlap query, but only for `mode = 'optimization'` and without candidate or `seq`
-  filters (`crucible/validation/trial_registry.py:531-547`). The walk-forward records its
-  training submissions with `batch_id = wf_id`
-  (`crucible/experiments/futures_walkforward.py:1145-1170`) but its OOS test runs only as
-  trials, not submissions (`1237-1268`), and its later training windows overlap earlier folds'
-  test dates by design. What would have to be built: a registry query for trials where
-  `(candidate_id = ? OR family = ?)`, `start_ns < oos_end AND end_ns > oos_start`, and recorded
-  before the carrier started (a `seq` cutoff captured before the walk-forward or vault run, or
-  an additive `context_id`/`batch_id` on trial rows), so the walk-forward's own training and
-  test runs are excluded; old rows without `start_ns`/`end_ns` or `candidate_id` cannot be
-  checked (a null candidate falls back to the family). Options: (a) blocker `contaminated` (the
-  proposal): any prior run of the same candidate or family overlapping the OOS dates caps a
-  positive result at `not_conclusive` (the `no_edge_detected` floor stays); effect: selection
-  on the test dates cannot reach `some_evidence`, and the check needs the new query or context
-  column; (b) flag only: reported without capping; (c) omit: leaves the gap. Proposal (a); not
-  settled.
-- **5. Activity count (`fills` vs completed round trips).** The rule as written uses `fills`
-  (`crucible/experiments/futures_artifacts.py:580-615`) and borrows `MIN_TRADES = 100` /
-  `VERY_FEW_TRADES = 30` (`crucible/product/summary.py:20-22`), but `fills` counts every
-  execution including `roll_close`/`roll_open` legs
-  (`crucible/experiments/futures_artifacts.py:119-131`). Main proposal: count **completed round
-  trips** excluding roll legs, and apply the same 100/30 thresholds to that count. What has to
-  be added: `fills.parquet` has `kind`, `quantity`, `price`, `contract`, `fill_time` and
-  `position_after` (`119-131`, `268-305`), so a run can count closed lots with the FIFO rule of
-  `crucible/analytics/trades.py:37-106` adapted to the futures fill columns; add a descriptive
-  `round_trips` metric to `metrics.json` and the futures-run document
-  (`crucible/experiments/futures_artifacts.py:580-615` is where `fills` is built), and add
-  `oos.round_trips` and `folds[].oos.round_trips` to `walkforward.json`
-  (`crucible/experiments/futures_walkforward.py:897-922,1336-1369`), summing each selected test
-  run's round trips from its fills (0 for a flat fold; the terminal exit cost is not a fill and
-  is not counted). `oos_daily.parquet` stays unchanged: it carries daily aggregates only
-  (`docs/SCHEMAS.md:1178-1187`). Fallback if no new metric is
-  added: treat two fills per completed round trip and use `2 x MIN_TRADES = 200` fills and
-  `2 x VERY_FEW_TRADES = 60` fills (proposal only, not settled; roll legs still count). Effects:
-  main gives fewer `some_evidence` from roll-churned results and needs the new metric; fallback
-  needs no document change but is stricter than the current 100/30 fills and still lets roll
-  legs satisfy it; the literal current 100/30 fills stands if neither is chosen. Not settled.
-- **6. No `single_instrument` blocker for futures.** The product makes `some_evidence`
-  unreachable on one instrument (`crucible/product/summary.py:7-9,183-190,297`); this ADR
-  deliberately does not import that guard because a futures run is one root by construction
-  (ADR-0099 decision 1) and the carriers are OOS time folds/vault evaluation. If the owner wants
-  a multi-root confirmation before `some_evidence`, the guard would be added as a blocker and
-  effect would be that no single-root futures run can ever reach `some_evidence` until a
-  multi-root evidence format exists. That is a policy choice for the owner, not settled by this
-  ADR.
 
 ## Alternatives considered
 
@@ -535,6 +485,33 @@ owner chooses. The two original items (5 and 6) are kept.
   simulation input; a config model change renames every futures config and invalidates existing
   vault registration hashes (`docs/COMPATIBILITY.md` §2). The walk-forward file and vault
   registration already hold caller-side identity for the carriers.
+- **Use a shorter sample threshold for the vault only, or make the vault only a veto gate.**
+  Rejected: `MIN_YEARS = 5.0` applies to both carriers; a two-year protected sample can sit
+  inside one market regime, and the vault's role is to confirm or veto a walk-forward, not to
+  replace it as the positive-evidence carrier.
+- **Skip the home-wide DSR silently, make it a flag only, or omit it.** Rejected: trying one
+  mechanism family after another is also a search, so `dsr_low_home_wide` is a blocker; when
+  the home-wide DSR cannot be computed, the reason is reported and `home_wide_not_assessed` is
+  added, never skipped in silence. The known limit is that other families' declared counts are
+  not stored in the registry, so the home-wide count is registry trials only.
+- **Make the permutation null a blocker (`null_not_beaten`), or omit it.** Rejected: a
+  permutation null cannot be computed from a daily futures series (reordering daily returns
+  leaves per-period Sharpe unchanged, and a sealed futures OOS chain has no single signal to
+  re-simulate); `null_not_assessed` is a flag so the gap is visible and `some_evidence` remains
+  reachable on the analytic zero-edge tests.
+- **Block on the whole family for overlapping earlier runs, or only flag the same candidate, or
+  omit the check.** Rejected: Fathom's family is now a whole mechanism (Fathom ADR-0020), so a
+  family blocker would let the first walk-forward lock the period for every later candidate,
+  while the DSR already deflates by the family's trials; the owner chose blocker `contaminated`
+  for an earlier same-`candidate_id` overlapping run and flag `family_seen_oos_dates` for another
+  candidate of the same family, with `prior_runs_not_checkable` when rows cannot be checked. A
+  changed parameter is another candidate: a known limit, still counted and flagged.
+- **Keep `fills` as the activity count (100/30) or use the `200/60` fills fallback.** Rejected:
+  `fills` counts roll legs; the owner chose completed round trips (FIFO over fills, roll legs
+  excluded, position carried through a roll is one round trip), with thresholds 100 and 30.
+- **Add a `single_instrument` blocker for futures.** Rejected: a futures run is one root by
+  construction (ADR-0099 decision 1) and the carriers are OOS time folds or a vault evaluation;
+  the owner chose no `single_instrument` blocker.
 - **Require a buy-and-hold benchmark and/or the null probe for `some_evidence`.** Rejected: both
   answer different questions (relative return to a passive long; pass probability under a firm's
   rules) and neither is a zero-edge distribution for an arbitrary futures strategy. A benchmark
@@ -554,22 +531,28 @@ owner chooses. The two original items (5 and 6) are kept.
   derives a verdict itself.
 - A futures `some_evidence` is reachable only with a non-null DSR built from at least two distinct
   candidate Sharpes, an interval above zero at 95 % confidence, DSR at least 0.95, at least 100
-  fills (or 100 completed round trips if the For-the-owner activity proposal is adopted), at
-  least 5 OOS years, full costs and next-eligible-bar-open fills. Single in-sample runs and the
-  prop path's firm-rule question remain separate.
-- Under the proposed `MIN_YEARS = 5.0`, a vault evaluation cannot reach `some_evidence` before
-  2030: its protected period starts on 2025-01-01 (ADR-0105 decision 1). It can confirm or veto
-  a walk-forward, not replace it as the positive-evidence carrier; For the owner item 1 lists
-  the alternatives.
+  completed round trips (roll legs excluded), at least 5 OOS years, full costs,
+  next-eligible-bar-open fills, a home-wide DSR that is not below 0.95 when the home has more
+  futures candidates, and no earlier same-`candidate_id` overlapping run. Single in-sample runs
+  and the prop path's firm-rule question remain separate.
+- `MIN_YEARS = 5.0` applies to both carriers: a vault evaluation cannot reach `some_evidence`
+  before 2030 because its protected period starts on 2025-01-01 (ADR-0105 decision 1). It can
+  confirm or veto a walk-forward, not replace it as the positive-evidence carrier.
+- Known limits: the home-wide deflation counts registry trials only (other families' declared
+  counts are not stored); a changed parameter is another candidate (it avoids `contaminated` but
+  is still counted and flagged); prior rows with no dates or candidate id cannot be checked
+  (`prior_runs_not_checkable`); and the permutation null is not assessed
+  (`null_not_assessed`).
 - `walkforward.json` and the futures-run document move to `schema_version` 2; Fathom must accept
   version 2 before relying on the level (PRD R5.6.3). A plain run stays null with a reason and is
   not negative evidence.
 - The declaration is caller-side metadata: `WFA-` and `VR-` identities include it when present,
   `FUT-`/config/candidate ids do not, and a vault evaluation's sealed artifact bytes change with
   it. Existing futures config hashes and plain run ids stay stable.
+- Adding the descriptive `round_trips` metric to `metrics.json` changes the sealed bytes and the
+  `ART-` id of every new futures run (the seal covers `metrics.json`); `FUT-` ids, config hashes
+  and `futures_run.SCHEMA_VERSION` stay unchanged, and old sealed runs remain readable with the
+  metric absent. Cached old artifacts are not rewritten.
 - No existing golden fixture moves. The cost of a future verdict is a new pure module, the
-  additive schema/registration fields, and the tests in 8; no market data, backtest or vault is
-  touched by this design.
-- The ADR remains `proposed` while the six For-the-owner items are open; until the owner
-  decides them, the rule as written has no home-wide DSR guard, no permutation-null guard and no
-  prior-selection check, and its activity count is `fills`.
+  additive schema/registration fields, the round-trip counting and registry queries, and the
+  tests in 8; no market data, backtest or vault is touched by this design.
