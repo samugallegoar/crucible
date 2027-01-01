@@ -27,6 +27,11 @@ Shared vocabulary. Add a term when you introduce it anywhere in code or docs.
 - **null bar** — the MAXIMUM pass probability over a null reference's cells: the best result a
   coin-flip strategy reached at any risk size. A strategy must beat it; the maximum over ~60 cells
   is deliberately conservative (no risk matching, no quantile).
+- **prop evaluation batch** — several prop rulesets evaluated on ONE futures run in one call
+  (`crucible.experiments.futures_prop.run_prop_evaluations`, `crucible futures prop --ruleset A B`,
+  ADR-0123): the run preparation and one process pool are shared, every ruleset still writes its
+  own sealed `PRP-` artifact byte-identical to the single call, and a refused ruleset is reported
+  per ruleset without losing the others.
 - **prop verdict** — the conservative reading of a prop evaluation (`crucible/prop/verdict.py`,
   C7e, ADR-0114): `some_evidence | not_conclusive | no_edge_detected` from the product vocabulary,
   with blockers that cap it at `not_conclusive` and flags that are only reported. An unverified

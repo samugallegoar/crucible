@@ -152,7 +152,12 @@ Documented exceptions to "subclass `CrucibleError`":
 - **Machine-readable errors (ADR-0084).** Under `--json` the refusal is also one JSON document on
   stdout: `{"error": {"schema_version", "code", "type", "message", "location"}}`. `code` is the
   snake_case class name (`ExperimentError` -> `experiment_error`), so a consumer branches on it and
-  **renaming an error class is a compatibility change** (changelog line). `location` says where: attach
+  **renaming an error class is a compatibility change** (changelog line).   `location` says where: attach
   it with `raise ExperimentError(msg).at(path=..., symbol=..., order_id=...)`, and the CLI adds
   `command`. The message stays the human-readable what/where/how-to-fix; the `location` keys are
   structured copies of the facts the message already states.
+- **A multi-item batch command's per-item refusals** keep the same error object
+  (`schema_version`, `code`, `type`, `message`, `location`) on each refused entry, and when at least
+  one item was refused the batch document also carries a top-level `error` with
+  `code: "rulesets_refused"` (the CLI exits 1; the successful items are still reported). See
+  `docs/SCHEMAS.md`, "The prop evaluation batch document (ADR-0123)".

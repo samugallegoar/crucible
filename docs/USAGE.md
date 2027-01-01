@@ -793,6 +793,43 @@ Reading it, in order:
    `blocked_by_compliance` with `practically_valid_passes: 0`: a mechanically successful attempt
    under a compliance blocker is never a practically valid pass.
 
+### Several rulesets on one run (ADR-0123)
+
+A firm has 6 to 90 ruleset files. Pass several to ONE `futures prop` call (repeat `--ruleset` or
+list the files after it):
+
+```bash
+uv run crucible futures prop \
+  --config examples/futures/es_sma_cross.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml \
+  --ruleset rulesets/prop/topstep/topstep-trading-combine-100k.v2.yaml \
+  --horizon 20 --execution-mode automated \
+  --store D:/proyectos/crucible/data/processed --artifacts experiments
+```
+
+The run is prepared ONCE (bars, targets, rolls, raw bars, calendar, plan, auxiliary coverage,
+costs, policy and the attempt context), one process pool is reused by every ruleset and stress
+cell, and each ruleset still passes every check and writes its own sealed
+`<artifacts>/PRP-<16 hex>/` artifact, byte-identical to the artifact its single call writes (only
+the seal's `created_at` is a clock). `--ruleset` may be given as `--ruleset a.yaml b.yaml` or
+repeated. The same options (`--stress`, `--cuts`, `--null-reference`, `--scenarios`,
+`--cost-assumption`, `--participant-profile`, `--max-workers`) apply to every ruleset; a
+`--null-reference` file matches only the ruleset it was measured for, so the others are refused
+with the mismatch message.
+
+A refused ruleset does not lose the others: it is listed with its error, the other artifacts are
+still written, and the command exits non-zero (1). With one ruleset the output is unchanged
+(`--json` prints `summary.json`); with several, `--json` prints the batch document
+`{schema_version: 1, kind: "prop_evaluation_batch", evaluations: [...], evaluated, refused}` with
+one entry per ruleset in input order (each evaluated entry carries its summary; each refused entry
+carries an `error`), and a top-level `error` with `code: "rulesets_refused"` when any was refused.
+The library form is
+`crucible.experiments.futures_prop.run_prop_evaluations(config, ruleset_paths=[...], ...) ->
+PropEvaluationBatchResult` (`batch.outcomes` in input order, `batch.ok`); the MCP tool
+`crucible_futures_prop` takes `ruleset` as one path or a list of paths. `crucible futures prop-null`
+likewise reuses one preparation for the risk cells of a seed, while each cell is still a full
+evaluation.
+
 ### Stressing the number (C7c, ADR-0110)
 
 One evaluation answers for one configuration. `--stress GRID` replays the same start dates under

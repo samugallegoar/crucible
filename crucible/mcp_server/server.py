@@ -648,7 +648,7 @@ def build_server() -> MCPServer:
     @server.tool()
     async def crucible_futures_prop(
         config: str,
-        ruleset: str,
+        ruleset: str | list[str],
         horizon: int,
         execution_mode: Literal["automated", "manual"],
         payout_policy: Literal["max_eligible", "none"] = "max_eligible",
@@ -703,10 +703,22 @@ def build_server() -> MCPServer:
         another ruleset, horizon, mode, cost assumption, participant profile or data is refused,
         and so is one whose window is not exactly this run's effective window. The verdict is always
         present: without a reference it is `not_conclusive` with `null_not_assessed`. Not a
-        submission: no trial is recorded; the verdict never says a strategy works."""
+        submission: no trial is recorded; the verdict never says a strategy works. `ruleset` is
+        one path or a LIST of paths: several rulesets over the same run are prepared once and
+        share one process pool (ADR-0123); each still gets its own sealed artifact, one path
+        returns `summary.json`, several paths return the batch document, and a refused ruleset is
+        reported beside the others and makes the tool call an error without losing their work."""
+        ruleset_paths = list(ruleset) if isinstance(ruleset, list) else [ruleset]
+        if not ruleset_paths:
+            msg = "ruleset must name at least one ruleset YAML file"
+            raise ConfigurationError(msg)
         options: dict[str, Option] = {
             "config": absolute(config),
-            "ruleset": absolute(ruleset) or ruleset,
+            "ruleset": (
+                [absolute(path) or path for path in ruleset_paths]
+                if isinstance(ruleset, list)
+                else (absolute(ruleset) or ruleset)
+            ),
             "horizon": str(horizon),
             "execution_mode": execution_mode,
             "payout_policy": payout_policy,
