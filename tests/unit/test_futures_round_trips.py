@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from crucible.core.errors import DataQualityError
-from crucible.experiments.futures_artifacts import count_round_trips
+from crucible.experiments.futures_artifacts import count_round_trips, sealed_round_trips
 
 
 def _fills(rows: list[tuple[str, int]]) -> pl.DataFrame:
@@ -69,3 +69,25 @@ def test_two_entry_lots_closed_by_one_exit_are_two_fifo_round_trips() -> None:
 def test_fills_without_a_kind_or_quantity_are_refused() -> None:
     with pytest.raises(DataQualityError, match="kind"):
         count_round_trips(pl.DataFrame({"kind": pl.Series(["signal"], dtype=pl.String)}))
+
+
+def test_sealed_round_trips_reads_fills_and_refuses_a_missing_or_bad_file(tmp_path: object) -> None:
+    from pathlib import Path
+
+    root = Path(str(tmp_path))
+    missing_value, missing_reason = sealed_round_trips(root)
+    assert missing_value is None
+    assert "fills.parquet" in str(missing_reason)
+    good = root / "good"
+    good.mkdir()
+    _fills([("signal", 1), ("signal", -1)]).write_parquet(good / "fills.parquet")
+    assert sealed_round_trips(good) == (1, None)
+    bad = root / "bad"
+    bad.mkdir()
+    pl.DataFrame({"kind": pl.Series(["signal"], dtype=pl.String)}).write_parquet(
+        bad / "fills.parquet"
+    )
+    value, reason = sealed_round_trips(bad)
+    assert value is None
+    assert reason is not None
+    assert "kind" in reason

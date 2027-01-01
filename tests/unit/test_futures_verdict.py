@@ -110,9 +110,7 @@ def test_clean_result_reaches_some_evidence_with_the_fixed_sentence() -> None:
         for value in (float("nan"), float("inf"), float("-inf"))
     ],
 )
-def test_non_finite_numeric_inputs_are_refused_naming_the_field(
-    field: str, value: float
-) -> None:
+def test_non_finite_numeric_inputs_are_refused_naming_the_field(field: str, value: float) -> None:
     overrides: dict[str, object] = {field: value}
     if field == "home_dsr":
         overrides["home_trials"] = 5

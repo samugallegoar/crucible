@@ -514,7 +514,7 @@ def test_a_five_minute_run_seals_and_verifies(store: Path, artifacts: Path) -> N
     assert any("aggregated to 5m" in a for a in approximations)
     # the document exposes the same block (additive: the document schema_version stays 1)
     document = futures_document(result.run_dir)
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert document["fidelity"]["resolution"] == "5m"
 
 

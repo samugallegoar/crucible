@@ -23,7 +23,7 @@ from crucible.cli.main import main
 from crucible.experiments.artifact_id import verify_artifact
 from crucible.experiments.futures_document import (
     FUTURES_DOCUMENT_SCHEMA_VERSION,
-    NOT_ASSESSED_MESSAGE,
+    PLAIN_RUN_NOT_ASSESSED_MESSAGE,
     VERDICT_REASON_CODES,
     FuturesRunDocument,
 )
@@ -45,14 +45,15 @@ def _assert_the_fathom_contract(
 ) -> dict[str, object]:
     """The document a reader (Fathom) gets, checked against everything the milestone promises."""
     doc = json.loads(document)
-    assert doc["schema_version"] == FUTURES_DOCUMENT_SCHEMA_VERSION == 1
+    assert doc["schema_version"] == FUTURES_DOCUMENT_SCHEMA_VERSION == 2
     assert doc["kind"] == "futures_run"
     assert doc["trial_count"] == 1
     # the null verdict, with its reason: an absence of assessment, never negative evidence
     verdict = doc["verdict"]
     assert verdict["verdict_level"] is None
     assert verdict["verdict_reason"]["code"] in VERDICT_REASON_CODES
-    assert verdict["verdict_reason"]["message"] == NOT_ASSESSED_MESSAGE
+    assert verdict["verdict_reason"]["message"] == PLAIN_RUN_NOT_ASSESSED_MESSAGE
+    assert verdict["verdict_reason"]["assessed_by"] == []
     # a descriptive metric carries no interval, an inferential one says how it was made
     assert doc["metrics"]
     for metric in doc["metrics"].values():
@@ -119,7 +120,7 @@ def test_run_and_artifact_show_emit_the_same_document_under_one_home(
     # the human rendering says the verdict out loud instead of leaving it to the metrics
     assert main(["artifact", "show", doc["artifact_id"], "--home", str(home)]) == 0
     text = capsys.readouterr().out
-    assert "Verdict: not assessed (C6/C7)" in text
+    assert "Verdict: not assessed (robustness_not_assessed)" in text
     assert "not evidence of no edge" in text
     assert "net_pnl_usd:" in text
 
@@ -133,7 +134,7 @@ def test_the_human_run_output_states_the_verdict(
     config = _write_config(tmp_path)
     assert main(["futures", "run", "--config", str(config), "--home", str(home)]) == 0
     text = capsys.readouterr().out
-    assert "Verdict: not assessed (C6/C7)" in text
+    assert "Verdict: not assessed (robustness_not_assessed)" in text
     assert "not evidence of no edge" in text
     assert "assumed:" in text  # the approximations are still listed in full
 

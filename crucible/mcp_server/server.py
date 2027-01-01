@@ -488,9 +488,10 @@ def build_server() -> MCPServer:
         `store`; writes the sealed artifact under `artifacts` (default: the Crucible home).
         `home` points at a Crucible home folder: its experiments/ folder becomes the artifacts
         root and its data/ folder the default store (pass it or `artifacts`, never both).
-        Returns the futures-run document (ADR-0097): the ids, the window, every approximation,
-        the null verdict with its reason and every descriptive metric. A second identical run is
-        refused unless `overwrite`; a reproduction keeps the same artifact id."""
+        Returns the futures-run document (ADR-0097, ADR-0124): the ids, the window, every
+        approximation, the null verdict with its reason, `round_trips` derived from the sealed
+        fills and every descriptive metric. A second identical run is refused unless `overwrite`;
+        a reproduction keeps the same artifact id."""
         options: dict[str, Option] = {
             "config": absolute(config),
             "store": absolute(store),
@@ -559,9 +560,10 @@ def build_server() -> MCPServer:
         `store`; writes each run plus `<walk-forward id>/walkforward.json` and
         `oos_daily.parquet` under `artifacts` (default: the Crucible home). `home` gives both roots
         (its experiments/ and data/ folders; pass it or `artifacts`, never both). Returns the
-        walk-forward document: the folds, the concatenated OUT-OF-SAMPLE summary, the disjoint
-        training audit (marked in_sample) and the null verdict - no Sharpe, no interval, no
-        assessment of edge. Re-running the same walk-forward reuses every run it computed."""
+        walk-forward document (schema_version 2): the folds, the concatenated OUT-OF-SAMPLE
+        summary, the disjoint training audit (marked in_sample), the trial counts and the OOS
+        verdict (ADR-0124). Re-running the same walk-forward reuses every run it computed and
+        keeps the same verdict."""
         options: dict[str, Option] = {
             "config": absolute(config),
             "store": absolute(store),
@@ -841,19 +843,25 @@ def build_server() -> MCPServer:
 
     @server.tool()
     async def crucible_vault_register(
-        config: str, store: str | None = None, home: str | None = None
+        config: str,
+        store: str | None = None,
+        home: str | None = None,
+        declared_total_trials: int | None = None,
     ) -> dict[str, object]:
         """Register a futures config for the holdout vault, which returns a `VR-` and records its
         complete config hash, the datasets' content hashes, the candidate id and the evaluation
-        window (which must lie inside the vault). It reads no protected row. A human then
-        authorizes it (`crucible vault authorize`) and runs the one evaluation
-        (`crucible vault evaluate`); editing the config afterwards changes its hash and refuses
-        the evaluation."""
+        window (which must lie inside the vault). `declared_total_trials`, when given, is the
+        caller's family trial count for the evaluation's DSR (ADR-0124); it enters the `VR-` id
+        only when present. It reads no protected row. A human then authorizes it (`crucible vault
+        authorize`) and runs the one evaluation (`crucible vault evaluate`); editing the config
+        afterwards changes its hash and refuses the evaluation."""
         options: dict[str, Option] = {"config": absolute(config), "json": True}
         if store is not None:
             options["store"] = absolute(store)
         if home is not None:
             options["home"] = absolute(home)
+        if declared_total_trials is not None:
+            options["declared_total_trials"] = _text(declared_total_trials)
         return await run_cli(build_argv(["vault", "register"], [], options))
 
     @server.tool()

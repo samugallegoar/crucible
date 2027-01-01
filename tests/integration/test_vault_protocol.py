@@ -564,3 +564,121 @@ def test_the_admin_token_never_reaches_a_file_or_a_log(
         raw = path.read_bytes()
         assert TOKEN.encode() not in raw, f"the admin token was written to {path}"
     assert seen > 0
+
+
+# ----------------------------------------------------------- ADR-0124: declared trials and verdict
+
+
+def test_declared_total_trials_enters_the_vr_id_only_when_present_and_migrates(
+    registry: VaultRegistry, tmp_path: Path
+) -> None:
+    import duckdb
+
+    path = config_file(tmp_path / "cfg")
+    plain = registry.register(path)
+    declared = registry.register(path, declared_total_trials=42)
+    assert plain.vr_id != declared.vr_id
+    assert plain.declared_total_trials is None
+    assert declared.declared_total_trials == 42
+    assert declared.document()["declared_total_trials"] == 42
+    with pytest.raises(ConfigurationError, match="declared_total_trials"):
+        registry.register(path, declared_total_trials=0)
+    with pytest.raises(ConfigurationError, match="declared_total_trials"):
+        registry.register(path, declared_total_trials=-1)
+
+    # an old vault.duckdb without the column opens through the additive migration
+    with duckdb.connect(str(registry.db_path)) as connection:
+        connection.execute("ALTER TABLE registrations DROP COLUMN declared_total_trials")
+    reopened = VaultRegistry(
+        store_root=registry.store_root,
+        home=registry.home,
+        artifacts_root=registry.artifacts_root,
+    )
+    migrated = reopened.registration(declared.vr_id)
+    assert migrated is not None
+    assert migrated.declared_total_trials is None
+
+
+def test_the_evaluation_seals_its_vault_verdict_and_document_agrees(
+    registry: VaultRegistry, authorized: str, tmp_path: Path
+) -> None:
+    from crucible.experiments.futures_document import futures_document
+
+    document = registry.evaluate(authorized)
+    run_dir = Path(str(document["run_dir"]))
+    verdict = document["verdict"]
+    assert isinstance(verdict, dict)
+    assert verdict["verdict_level"] is not None
+    assert verdict["verdict_reason"] is None
+    assert set(verdict) == {
+        "verdict_level",
+        "verdict_reason",
+        "vocabulary",
+        "text",
+        "blockers",
+        "flags",
+        "compared",
+    }
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["evaluation"]["kind"] == "vault_evaluation"
+    assert manifest["evaluation"]["vr_id"] == authorized
+    assert manifest["evaluation"]["verdict"] == verdict
+    doc = futures_document(run_dir)
+    assert doc["schema_version"] == 2
+    assert doc["verdict"] == verdict
+    assert doc["evaluation"]["vr_id"] == authorized
+    assert doc["evaluation"]["verdict"] == verdict
+    assert doc["metrics"]["round_trips"]["unit"] == "count"
+
+
+def test_a_vault_evaluation_uses_its_declared_total_trials(
+    registry: VaultRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRUCIBLE_VAULT_TOKEN", TOKEN)
+    path = config_file(tmp_path / "declared")
+    registration = registry.register(path, declared_total_trials=50)
+    registry.authorize(registration.vr_id)
+    document = registry.evaluate(registration.vr_id)
+    run_dir = Path(str(document["run_dir"]))
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["statistics"]["trials"]["declared_total_trials"] == 50
+    assert manifest["statistics"]["trials"]["total_trials"] == 50
+    assert manifest["statistics"]["trials"]["registry_total_trials"] < 50
+    verdict = document["verdict"]
+    assert isinstance(verdict, dict)
+    assert verdict["compared"]["declared_total_trials"] == 50
+    assert verdict["compared"]["total_trials"] == 50
+    assert document["declared_total_trials"] == 50
+
+
+def test_a_prior_same_candidate_run_contaminates_the_vault_evaluation(
+    registry: VaultRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crucible.experiments.futures_config import candidate_id, load_futures_config
+    from crucible.validation.trial_registry import DuckDBTrialRegistry
+
+    monkeypatch.setenv("CRUCIBLE_VAULT_TOKEN", TOKEN)
+    path = config_file(tmp_path / "contaminated")
+    config = load_futures_config(path)
+    trial_registry = DuckDBTrialRegistry(registry.artifacts_root / "trial_registry.duckdb")
+    trial_registry.record_trial(
+        FAMILY,
+        "PRIOR",
+        sharpe=0.1,
+        mode="futures",
+        start_ns=0,
+        end_ns=9_000_000_000_000_000_000,
+        period_ns=86_400 * 10**9,
+        candidate_id=candidate_id(config),
+        n_obs=10,
+    )
+    registration = registry.register(path)
+    registry.authorize(registration.vr_id)
+    document = registry.evaluate(registration.vr_id)
+    verdict = document["verdict"]
+    assert isinstance(verdict, dict)
+    assert "contaminated" in verdict["blockers"]
+    assert document["verdict"]["compared"]["same_candidate_overlap"] is True
+    run_dir = Path(str(document["run_dir"]))
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["evaluation"]["contamination"]["same_candidate"] == ["PRIOR"]

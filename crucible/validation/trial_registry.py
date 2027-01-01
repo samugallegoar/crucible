@@ -619,7 +619,7 @@ class DuckDBTrialRegistry:
         dates still counts as earlier. If no row exists but runs do, the new cutoff is the
         current maximum ``seq``: conservative, because those existing runs count as earlier.
         """
-        if not isinstance(carrier_id, str) or not carrier_id:
+        if not carrier_id:
             msg = f"carrier_id {carrier_id!r} must be a non-empty string (a WFA- id)"
             raise ValueError(msg)
         with duckdb.connect(str(self._path)) as conn:

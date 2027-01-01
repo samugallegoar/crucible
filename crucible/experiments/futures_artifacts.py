@@ -28,6 +28,7 @@ import datetime as dt
 from collections import deque
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -313,6 +314,25 @@ def count_round_trips(fills: pl.DataFrame) -> int:
                 lots.appendleft(remainder)
             signed += matched * direction
     return completed
+
+
+def sealed_round_trips(run_dir: Path) -> tuple[int | None, str | None]:
+    """Completed round trips read from a sealed run's ``fills.parquet`` (ADR-0124).
+
+    The metric is derived from the sealed fills when the futures document (version 2) or a
+    carrier is written, so no run's ``metrics.json``, seal or ``ART-`` id changes. Returns
+    ``(count, None)`` or ``(None, reason)`` when the file cannot be read or lacks the columns;
+    a null count is a blocker in the verdict, never zero in silence.
+    """
+    path = Path(run_dir) / "fills.parquet"
+    try:
+        fills = pl.read_parquet(path)
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        return None, f"cannot read fills.parquet of the sealed run: {exc}"
+    try:
+        return count_round_trips(fills), None
+    except DataQualityError as exc:
+        return None, str(exc)
 
 
 def build_fills(*, fills: pl.DataFrame, marks: pl.DataFrame) -> pl.DataFrame:
@@ -681,4 +701,5 @@ __all__ = [
     "build_rolls",
     "check_daily_ledger",
     "count_round_trips",
+    "sealed_round_trips",
 ]

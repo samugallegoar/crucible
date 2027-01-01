@@ -80,6 +80,35 @@ FUTURES_VERDICT_LINE = (
 `futures run` and `artifact show` show, so a null verdict is never read as no edge."""
 
 
+def _futures_verdict_lines(verdict: dict[str, object]) -> list[str]:
+    """The human rendering of one document's verdict (null plain run or assigned level)."""
+    level = verdict.get("verdict_level")
+    if level is None:
+        reason = verdict.get("verdict_reason")
+        if isinstance(reason, dict):
+            code = reason.get("code")
+            message = reason.get("message")
+            return [f"Verdict: not assessed ({code}) — {message}"]
+        return ["Verdict: not assessed — absence of assessment, not evidence of no edge."]
+    lines = [f"Verdict: {level}"]
+    text = verdict.get("text")
+    if isinstance(text, str) and text:
+        lines.append(f"  {text}")
+    blockers = verdict.get("blockers")
+    if isinstance(blockers, list) and blockers:
+        lines.append("  blockers: " + ", ".join(str(item) for item in blockers))
+    flags = verdict.get("flags")
+    if isinstance(flags, list):
+        codes = [
+            str(item.get("code"))
+            for item in flags
+            if isinstance(item, dict) and item.get("code") is not None
+        ]
+        if codes:
+            lines.append("  flags: " + ", ".join(codes))
+    return lines
+
+
 def _artifacts_root(args: argparse.Namespace) -> Path:
     """The artifacts root of a command: ``--artifacts``, or ``--home``'s experiments folder.
 
@@ -1035,6 +1064,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     vault_register.add_argument("--config", required=True, help="Path to a futures-run YAML")
     vault_register.add_argument(
+        "--declared-total-trials",
+        type=_positive_int,
+        default=None,
+        help="Optional caller-declared family trial count (ADR-0124): the larger of it and the "
+        "registry count deflates the evaluation's DSR; both are reported.",
+    )
+    vault_register.add_argument(
         "--store", default=None, help="Data store root (default: the --home's data folder)"
     )
     _add_home(vault_register)
@@ -1831,16 +1867,14 @@ def _show_futures_run(run_dir: Path, *, json_output: bool) -> int:
     metrics = cast("dict[str, dict[str, object]]", doc["metrics"])
     headline = cast("list[str]", doc["headline"])
     verdict = cast("dict[str, object]", doc["verdict"])
-    reason = cast("dict[str, object]", verdict["verdict_reason"])
     lines = [
         f"{doc['artifact_id']}  ({doc['experiment_id']})",
         f"artifacts: {doc['run_dir']}",
         f"run: {doc['run_name']} (family {doc['trial_family']}, trial {doc['trial_count']})",
         f"window: {cast('dict[str, object]', doc['window'])['start']}.."
         f"{cast('dict[str, object]', doc['window'])['end']}",
-        FUTURES_VERDICT_LINE,
-        f"reason: {reason['code']}",
     ]
+    lines.extend(_futures_verdict_lines(verdict))
     for name in headline:
         lines.append(f"{name}: {metrics[name]['value']} {metrics[name]['unit']}")
     sys.stdout.write("\n".join(lines) + "\n")
@@ -1931,8 +1965,9 @@ def _cmd_futures(args: argparse.Namespace) -> int:
         artifacts_root=artifacts_root,
         overwrite=args.overwrite,
     )
+    doc = futures_document(result.run_dir)
     if args.json:
-        machine.emit(futures_document(result.run_dir))
+        machine.emit(doc)
         return 0
     manifest = json.loads((result.run_dir / "manifest.json").read_text(encoding="utf-8"))
     summary = result.summary
@@ -1946,8 +1981,10 @@ def _cmd_futures(args: argparse.Namespace) -> int:
         f"fills:        {summary['fills']}",
         f"final:        balance {summary['final_balance_usd']} USD, "
         f"equity {summary['final_equity_usd']} USD",
-        FUTURES_VERDICT_LINE,
     ]
+    verdict_obj = doc.get("verdict")
+    if isinstance(verdict_obj, dict):
+        lines.extend(_futures_verdict_lines(verdict_obj))
     approximations = manifest.get("approximations") or []
     assert isinstance(approximations, list)
     for index, note in enumerate(approximations):
@@ -2073,7 +2110,9 @@ def _cmd_futures_walkforward(args: argparse.Namespace) -> int:
     assert isinstance(unused, list)
     if unused:
         lines.append(f"unused:       {len(unused)} trade date(s), first {unused[0]}")
-    lines.append(FUTURES_VERDICT_LINE)
+    verdict_obj = document.get("verdict")
+    if isinstance(verdict_obj, dict):
+        lines.extend(_futures_verdict_lines(verdict_obj))
     lines.append(f"walk-forward dir: {result.walkforward_dir}")
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
@@ -2733,7 +2772,9 @@ def _cmd_vault(args: argparse.Namespace) -> int:
         sys.stdout.write(str(document["note"]) + EOL)
         return 0
     if args.vault_command == "register":
-        document = registry.register(Path(args.config)).document()
+        document = registry.register(
+            Path(args.config), declared_total_trials=args.declared_total_trials
+        ).document()
         if args.json:
             machine.emit(document)
             return 0
@@ -2741,6 +2782,8 @@ def _cmd_vault(args: argparse.Namespace) -> int:
         sys.stdout.write(f"config hash:  {document['config_hash']}{EOL}")
         sys.stdout.write(f"window:       {document['window_start']}..{document['window_end']}{EOL}")
         sys.stdout.write(f"candidate:    {document['candidate_id']}{EOL}")
+        if document.get("declared_total_trials") is not None:
+            sys.stdout.write(f"declared trials: {document['declared_total_trials']}{EOL}")
         sys.stdout.write(
             "A HUMAN authorizes it next: `crucible vault authorize --registration "
             f"{document['vr_id']}` (admin token), then `crucible vault evaluate --registration "
@@ -2779,7 +2822,12 @@ def _cmd_vault(args: argparse.Namespace) -> int:
         )
         sys.stdout.write(f"run dir:      {document['run_dir']}{EOL}")
         sys.stdout.write(f"{document['note']}{EOL}")
-        sys.stdout.write(FUTURES_VERDICT_LINE + EOL)
+        verdict_obj = document.get("verdict")
+        if isinstance(verdict_obj, dict):
+            for line in _futures_verdict_lines(verdict_obj):
+                sys.stdout.write(line + EOL)
+        else:
+            sys.stdout.write(FUTURES_VERDICT_LINE + EOL)
         return 0
     if args.vault_command == "log":
         rows = registry.access_log(args.limit)

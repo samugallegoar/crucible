@@ -254,7 +254,7 @@ def test_the_expression_example_runs_on_the_real_datasets(tmp_path: Path) -> Non
     # the null verdict document keeps its shape: a null level with a reason, descriptive metrics
     assert document["schema_version"] == FUTURES_DOCUMENT_SCHEMA_VERSION
     assert document["verdict"]["verdict_level"] is None
-    assert document["verdict"]["verdict_reason"]["code"] == "not_assessed"
+    assert document["verdict"]["verdict_reason"]["code"] == "robustness_not_assessed"
     assert all(metric["assessment"] == "descriptive" for metric in document["metrics"].values())
     print(
         "expression example:",

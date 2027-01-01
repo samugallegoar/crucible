@@ -28,17 +28,18 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from crucible.core.errors import ExperimentError, InvariantViolation
 from crucible.core.types import VERDICT_LEVELS
 from crucible.experiments.artifact_id import verify_artifact
+from crucible.experiments.futures_artifacts import sealed_round_trips
 from crucible.experiments.futures_stats import STATISTICS_METRIC_UNITS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-FUTURES_DOCUMENT_SCHEMA_VERSION = 1
+FUTURES_DOCUMENT_SCHEMA_VERSION = 2
 """Version of the futures-run document (``docs/COMPATIBILITY.md`` §3: adding a key is additive;
 removing, renaming or changing the meaning of one bumps this)."""
 
@@ -67,6 +68,7 @@ METRIC_UNITS = {
     "max_intraday_drawdown_usd": "usd",
     "fills": "count",
     "rolls": "count",
+    "round_trips": "count",
     "trade_dates": "trade_dates",
     "max_contracts": "contracts",
     **STATISTICS_METRIC_UNITS,
@@ -161,12 +163,25 @@ NOT_ASSESSED_MESSAGE = (
 """Recorded verbatim in every futures document (ADR-0097, ADR-0103 decision 8). The sentence
 matters: a null verdict must never be read as \"no edge detected\"."""
 
+PLAIN_RUN_NOT_ASSESSED_MESSAGE = (
+    "This is a plain futures run, not a walk-forward out-of-sample chain or an authorized vault "
+    "evaluation, so no verdict is assigned. An in-sample run is not assessed; this is an absence "
+    "of a verdict, not evidence of no edge."
+)
+"""The null verdict message of a futures-run document at version 2 (ADR-0124 decision 1)."""
+
 REASON_MESSAGES = {"robustness_not_assessed": NOT_ASSESSED_MESSAGE}
 """The message of each verdict reason code (one per member of ``VERDICT_REASON_CODES``)."""
 
 REASON_ASSESSED_BY = {"robustness_not_assessed": ["C7"]}
 """The milestones whose absence leaves this reason standing: C6a reports the statistics, C7 owns
 the robustness assessment a verdict would need."""
+
+PLAIN_RUN_REASON_MESSAGES = {"robustness_not_assessed": PLAIN_RUN_NOT_ASSESSED_MESSAGE}
+"""The plain-run document's verdict reason message (version 2)."""
+
+PLAIN_RUN_REASON_ASSESSED_BY: dict[str, list[str]] = {"robustness_not_assessed": []}
+"""A plain futures run is not a verdict carrier; no later milestone assesses it in place."""
 
 
 _closed_sets_agree()
@@ -225,12 +240,66 @@ class FuturesVerdictReasonDocument(_Document):
     assessed_by: list[str]
 
 
-class FuturesVerdictDocument(_Document):
-    """The null verdict: ``verdict_level`` is null exactly when a reason code is present."""
+class FuturesVerdictFlagDocument(_Document):
+    """One reported flag of an assigned verdict: a stable code and its sentence."""
 
-    verdict_level: None
-    verdict_reason: FuturesVerdictReasonDocument
+    code: str
+    text: str
+
+
+class FuturesVerdictDocument(_Document):
+    """The verdict block: a null level with a reason, or an assigned level with its evidence.
+
+    A null verdict carries exactly ``verdict_level: null``, ``verdict_reason`` and ``vocabulary``.
+    An assigned level carries ``verdict_level``, ``verdict_reason: null``, ``vocabulary``, fixed
+    ``text``, sorted ``blockers``, ``flags`` and ``compared`` (ADR-0124 decision 7).
+    """
+
+    verdict_level: VerdictLevel | None
+    verdict_reason: FuturesVerdictReasonDocument | None
     vocabulary: list[VerdictLevel]
+    text: str | None = None
+    blockers: list[str] | None = None
+    flags: list[FuturesVerdictFlagDocument] | None = None
+    compared: dict[str, object] | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> FuturesVerdictDocument:
+        extras = (self.text, self.blockers, self.flags, self.compared)
+        if self.verdict_level is None:
+            if self.verdict_reason is None:
+                msg = "a null verdict level requires a verdict_reason"
+                raise ValueError(msg)
+            if any(item is not None for item in extras):
+                msg = "a null verdict carries no text, blockers, flags or compared block"
+                raise ValueError(msg)
+        else:
+            if self.verdict_reason is not None:
+                msg = "an assigned verdict level has verdict_reason: null, not a reason"
+                raise ValueError(msg)
+            if any(item is None for item in extras):
+                msg = "an assigned verdict requires text, blockers, flags and compared"
+                raise ValueError(msg)
+        return self
+
+    @model_serializer(mode="plain")
+    def _serialize(self) -> dict[str, object]:
+        if self.verdict_level is None:
+            assert self.verdict_reason is not None
+            return {
+                "verdict_level": None,
+                "verdict_reason": self.verdict_reason.model_dump(mode="json"),
+                "vocabulary": list(self.vocabulary),
+            }
+        return {
+            "verdict_level": self.verdict_level,
+            "verdict_reason": None,
+            "vocabulary": list(self.vocabulary),
+            "text": self.text,
+            "blockers": list(self.blockers or []),
+            "flags": [flag.model_dump(mode="json") for flag in (self.flags or [])],
+            "compared": dict(self.compared or {}),
+        }
 
 
 class FuturesMetricDocument(_Document):
@@ -291,6 +360,8 @@ class FuturesTrialsDocument(_Document):
     unique_candidate_count: int
     total_trials: int
     trials_with_sharpe: int
+    registry_total_trials: int | None = None
+    declared_total_trials: int | None = None
 
 
 class FuturesICMonthDocument(_Document):
@@ -364,12 +435,27 @@ class FuturesStatisticsDocument(_Document):
     supplementary: FuturesSupplementaryDocument | None = None
 
 
+class FuturesEvaluationDocument(_Document):
+    """The authorized vault evaluation provenance and verdict sealed with the run (ADR-0124)."""
+
+    kind: Literal["vault_evaluation"]
+    vr_id: str
+    vault_id: str
+    window: FuturesWindowDocument
+    registry_total_trials: int
+    declared_total_trials: int | None
+    total_trials: int
+    cutoff_seq: int
+    contamination: dict[str, object]
+    verdict: FuturesVerdictDocument
+
+
 class FuturesRunDocument(_Document):
-    """A sealed futures run, as one versioned document: identity, what it assumed, the null
-    verdict and every descriptive metric. Read by ``crucible futures run --json``,
+    """A sealed futures run, as one versioned document: identity, what it assumed, the verdict
+    and every descriptive metric. Read by ``crucible futures run --json``,
     ``crucible artifact show --json`` and the MCP tools (one builder, one schema)."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     kind: Literal["futures_run"]
     artifact_id: str
     experiment_id: str
@@ -384,6 +470,7 @@ class FuturesRunDocument(_Document):
     approximations: list[str]
     strict_execution: bool
     verdict: FuturesVerdictDocument
+    evaluation: FuturesEvaluationDocument | None
     headline: list[str]
     metrics: dict[str, FuturesMetricDocument]
     statistics: FuturesStatisticsDocument | None
@@ -443,6 +530,25 @@ def verdict_document(
     )
 
 
+def plain_run_verdict_document() -> FuturesVerdictDocument:
+    """The null verdict of a plain futures run (document version 2, ADR-0124 decision 1)."""
+    reason_code = "robustness_not_assessed"
+    return FuturesVerdictDocument(
+        verdict_level=None,
+        verdict_reason=FuturesVerdictReasonDocument(
+            code=reason_code,
+            message=PLAIN_RUN_REASON_MESSAGES[reason_code],
+            assessed_by=list(PLAIN_RUN_REASON_ASSESSED_BY[reason_code]),
+        ),
+        vocabulary=list(VERDICT_VOCABULARY),
+    )
+
+
+def assigned_verdict_document(block: Mapping[str, object]) -> FuturesVerdictDocument:
+    """Validate and load an assigned verdict block (``verdict_level`` and its evidence)."""
+    return FuturesVerdictDocument.model_validate(dict(block))
+
+
 def metric_document(name: str, entry: Mapping[str, object]) -> FuturesMetricDocument:
     """One metric of the document: its value, its unit and its assessment.
 
@@ -456,7 +562,9 @@ def metric_document(name: str, entry: Mapping[str, object]) -> FuturesMetricDocu
     - a metric that carries an interval must be ``inferential`` (an interval on a descriptive
       number is a statistical claim in disguise);
     - the entry's ``unit``, when given, must be the table's;
-    - the value must be a number, or null with a ``reason`` for an inferential metric.
+    - the value must be a number, or null with a ``reason`` (a descriptive metric may be null
+      when its input is unavailable, e.g. ``round_trips`` without readable fills, but it must
+      say why and is never zero in silence).
     """
     unit = METRIC_UNITS.get(name)
     if unit is None:
@@ -498,17 +606,10 @@ def metric_document(name: str, entry: Mapping[str, object]) -> FuturesMetricDocu
     value = entry.get("value")
     reason = entry.get("reason")
     if value is None:
-        if assessment == "descriptive":
-            msg = (
-                f"metric {name!r} is descriptive with a null value: a descriptive metric is a "
-                "number the run measured, so it cannot be missing. Only an inferential metric "
-                "may be null, with a reason"
-            )
-            raise InvariantViolation(msg)
         if not isinstance(reason, str) or not reason:
             msg = (
                 f"metric {name!r} is null with no reason: a missing number must say why it is "
-                "missing, or a reader cannot tell it from a zero (ADR-0103)"
+                "missing, or a reader cannot tell it from a zero (ADR-0103, ADR-0124)"
             )
             raise InvariantViolation(msg)
     elif isinstance(value, bool) or not isinstance(value, int | float):
@@ -639,15 +740,18 @@ def _statistics(manifest: Mapping[str, object], where: Path) -> FuturesStatistic
 
 
 def futures_document(run_dir: Path) -> dict[str, object]:
-    """The futures-run document for the sealed run in ``run_dir`` (ADR-0097).
+    """The futures-run document for the sealed run in ``run_dir`` (ADR-0097, ADR-0124).
 
-    Built from the directory alone (``manifest.json`` + ``metrics.json``), so a freshly finished
-    run and the same artifact fetched by id give the identical document. Refuses a directory that
-    is not a futures run or whose seal does not verify (``verify_artifact`` runs first: an edited
-    artifact is never described as if it were the run).
+    Built from the directory alone (``manifest.json`` + ``metrics.json`` + the sealed
+    ``fills.parquet`` for ``round_trips``), so a freshly finished run and the same artifact
+    fetched by id give the identical document. Refuses a directory that is not a futures run or
+    whose seal does not verify (``verify_artifact`` runs first: an edited artifact is never
+    described as if it were the run).
 
     Timing: a read of a sealed artifact, after the fact; nothing here reads the clock or computes
-    a statistic (the restriction of ADR-0095).
+    a statistic (the restriction of ADR-0095). ``round_trips`` is derived from the sealed fills
+    and is never written into ``metrics.json``; a sealed run whose fills cannot be read reports a
+    null metric with its reason.
     """
     verify_artifact(run_dir)
     manifest = _read_json(run_dir / "manifest.json")
@@ -695,6 +799,28 @@ def futures_document(run_dir: Path) -> dict[str, object]:
             "always reports the headline set"
         )
         raise ExperimentError(msg).at(path=str(run_dir / "metrics.json"), missing=missing)
+    round_trips_value, round_trips_reason = sealed_round_trips(run_dir)
+    round_trips_entry: dict[str, object] = {
+        "value": round_trips_value,
+        "ci_low": None,
+        "ci_high": None,
+        "assessment": "descriptive",
+        "unit": "count",
+    }
+    if round_trips_reason is not None:
+        round_trips_entry["reason"] = round_trips_reason
+    metrics["round_trips"] = metric_document("round_trips", round_trips_entry)
+    raw_evaluation = manifest.get("evaluation")
+    evaluation: FuturesEvaluationDocument | None = None
+    if raw_evaluation is not None:
+        try:
+            evaluation = FuturesEvaluationDocument.model_validate(raw_evaluation)
+        except ValueError as exc:
+            msg = (
+                f"the manifest of {run_dir.name} records an evaluation block the document cannot "
+                f"read ({exc}): re-run the authorized vault evaluation"
+            )
+            raise ExperimentError(msg).at(path=str(run_dir), key="evaluation") from exc
     document = FuturesRunDocument(
         schema_version=FUTURES_DOCUMENT_SCHEMA_VERSION,
         kind="futures_run",
@@ -712,7 +838,8 @@ def futures_document(run_dir: Path) -> dict[str, object]:
         datasets=_datasets(manifest, run_dir),
         approximations=_strings(manifest, "approximations", run_dir),
         strict_execution=strict_execution,
-        verdict=verdict_document(),
+        verdict=evaluation.verdict if evaluation is not None else plain_run_verdict_document(),
+        evaluation=evaluation,
         headline=list(HEADLINE_METRICS),
         metrics=metrics,
         statistics=_statistics(manifest, run_dir),
@@ -741,12 +868,16 @@ __all__ = [
     "METRIC_UNITS",
     "METRIC_UNIT_NAMES",
     "NOT_ASSESSED_MESSAGE",
+    "PLAIN_RUN_NOT_ASSESSED_MESSAGE",
     "VERDICT_REASON_CODES",
     "VERDICT_VOCABULARY",
+    "FuturesEvaluationDocument",
     "FuturesRunDocument",
     "FuturesStatisticsDocument",
+    "assigned_verdict_document",
     "futures_document",
     "futures_document_json_schema",
     "metric_document",
+    "plain_run_verdict_document",
     "verdict_document",
 ]

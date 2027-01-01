@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import polars as pl
 
-from crucible.core.errors import ConfigurationError, DataQualityError
+from crucible.core.errors import ConfigurationError, DataQualityError, InvariantViolation
 from crucible.core.stats import is_degenerate_returns, per_period_sharpe
 from crucible.core.types import NS_PER_S, DatasetId, TimestampNs
 from crucible.data.cme_sessions import session_trade_dates, table_summary
@@ -83,6 +83,7 @@ from crucible.experiments.futures_artifacts import (
     build_metrics,
     build_rolls,
     check_daily_ledger,
+    count_round_trips,
 )
 from crucible.experiments.futures_compare import config_comparison_key
 from crucible.experiments.futures_config import (
@@ -105,6 +106,15 @@ from crucible.experiments.futures_trials import (
     OwnerSeries,
     futures_effective_trials,
     supplementary_block,
+)
+from crucible.experiments.futures_verdict import (
+    FuturesVerdictInputs,
+    futures_verdict,
+    total_trials_for,
+)
+from crucible.experiments.futures_verdict_context import (
+    VaultEvaluationContext,
+    home_wide_dsr,
 )
 from crucible.experiments.runner import import_entrypoint
 from crucible.strategy_spec.models import parse_spec
@@ -161,6 +171,7 @@ class FuturesRunResult:
     artifact_id: str
     trial_count: int
     summary: dict[str, object]
+    verdict: dict[str, object] | None = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -789,6 +800,7 @@ def run_futures(
     overwrite: bool = False,
     mode: str = MODE,
     registry_root: Path | None = None,
+    evaluation: VaultEvaluationContext | None = None,
 ) -> FuturesRunResult:
     """Simulate one futures config and write its sealed artifact.
 
@@ -805,6 +817,11 @@ def run_futures(
     6): the row stays auditable in ``trials`` but is not counted as a submission event. It does
     not enter the run's identity: the same config and data reproduce the same run id and the
     same artifact.
+
+    ``evaluation``: when the run is an authorized vault evaluation, the provenance and
+    contamination context sealed with it (ADR-0124 decisions 1 and 7). The manifest then carries
+    an ``evaluation`` block with the verdict; a plain run passes None and writes the same bytes
+    as before.
 
     Timing: the whole run is a function of the config and the datasets; nothing reads the clock
     except the artifact seal. Pessimism: fills come from ``simulate_futures`` (next-eligible-open
@@ -893,15 +910,28 @@ def run_futures(
         candidate_id=candidate,
         n_obs=returns_series.n_observations,
     )
+    registry_total_trials = registry.total_trials(config.run.family)
+    declared_total_trials = evaluation.declared_total_trials if evaluation is not None else None
+    total_trials = (
+        total_trials_for(registry_total_trials, declared_total_trials)
+        if evaluation is not None
+        else registry_total_trials
+    )
     report = futures_statistics(
         returns_series,
         owner_id=run_id,
-        total_trials=registry.total_trials(config.run.family),
+        total_trials=total_trials,
         trial_sharpes=registry.candidate_sharpes(config.run.family),
         config=config.statistics,
         ic=prepared.ic,
     )
     statistics_block = _statistics_block(config, report, candidate, registry)
+    if evaluation is not None:
+        trials_block = cast("dict[str, object]", statistics_block["trials"])
+        trials_block["registry_total_trials"] = registry_total_trials
+        trials_block["declared_total_trials"] = declared_total_trials
+        trials_block["total_trials"] = total_trials
+        statistics_block["trials"] = trials_block
     statistics_metrics = cast("dict[str, dict[str, object]]", report["metrics"])
     all_metrics: dict[str, dict[str, object]] = {
         **{name: dict(entry) for name, entry in metrics.items()},
@@ -924,6 +954,83 @@ def run_futures(
     supplementary_entry = cast("dict[str, object]", supplementary["dsr_effective_trials"])
     all_metrics["dsr_effective_trials"] = dict(supplementary_entry)
 
+    verdict_block: dict[str, object] | None = None
+    evaluation_block: dict[str, object] | None = None
+    if evaluation is not None:
+        try:
+            round_trips: int | None = count_round_trips(fills)
+        except DataQualityError:
+            round_trips = None
+        home = home_wide_dsr(returns_series.returns, registry)
+        stats_metrics = cast("dict[str, object]", report["metrics"])
+        stats_block = statistics_block
+        bootstrap_block = cast("dict[str, object]", stats_block["bootstrap"])
+        mean_return = _verdict_stat(stats_metrics, "mean_daily_return", "value")
+        if mean_return is None:
+            msg = "the vault evaluation's statistics have no mean daily return"
+            raise InvariantViolation(msg)
+        net_entry = metrics.get("net_pnl_usd")
+        net_value = net_entry.get("value") if isinstance(net_entry, dict) else None
+        net_pnl = (
+            float(net_value)
+            if isinstance(net_value, int | float) and not isinstance(net_value, bool)
+            else None
+        )
+        trials_with_sharpe = cast("dict[str, object]", stats_block["trials"]).get(
+            "trials_with_sharpe"
+        )
+        verdict = futures_verdict(
+            FuturesVerdictInputs(
+                sharpe_per_period=_verdict_stat(stats_metrics, "sharpe_per_period", "value"),
+                sharpe_ci_low=_verdict_stat(stats_metrics, "sharpe_per_period", "ci_low"),
+                sharpe_ci_high=_verdict_stat(stats_metrics, "sharpe_per_period", "ci_high"),
+                mean_daily_return=mean_return,
+                net_pnl_usd=net_pnl,
+                round_trips=round_trips,
+                fills=int(fills.height),
+                dsr=_verdict_stat(stats_metrics, "dsr", "value"),
+                dsr_reason=_verdict_reason(stats_metrics, "dsr"),
+                observations=int(cast("int", stats_block["observations"])),
+                registry_total_trials=registry_total_trials,
+                declared_total_trials=declared_total_trials,
+                home_trials=home.home_trials,
+                home_dsr=home.home_dsr,
+                home_dsr_reason=home.reason,
+                same_candidate_overlap=bool(evaluation.same_candidate),
+                family_seen_oos_dates=bool(evaluation.family_candidates),
+                prior_runs_not_checkable=bool(evaluation.not_checkable),
+                bootstrap_confidence=float(cast("float", bootstrap_block["confidence"])),
+                trials_with_sharpe=(
+                    int(trials_with_sharpe)
+                    if isinstance(trials_with_sharpe, int)
+                    and not isinstance(trials_with_sharpe, bool)
+                    else None
+                ),
+                cost_detail=config.fidelity.cost_detail,
+                fill=config.execution.fill,
+                resampled=config.fidelity.resampled,
+                resolution=config.fidelity.resolution,
+                roll_execution=config.execution.roll_execution,
+                allow_unverified_sessions=config.session.allow_unverified_sessions,
+                cutoff_seq=evaluation.cutoff_seq,
+            )
+        )
+        verdict_block = verdict.document()
+        evaluation_block = {
+            "kind": "vault_evaluation",
+            "vr_id": evaluation.vr_id,
+            "vault_id": evaluation.vault_id,
+            "window": {
+                "start": evaluation.window_start,
+                "end": evaluation.window_end,
+            },
+            "registry_total_trials": registry_total_trials,
+            "declared_total_trials": declared_total_trials,
+            "total_trials": total_trials,
+            "cutoff_seq": evaluation.cutoff_seq,
+            "contamination": evaluation.contamination_document(),
+            "verdict": verdict_block,
+        }
     manifest: dict[str, object] = {
         "kind": "futures_run",
         "schema_version": SCHEMA_VERSION,
@@ -951,6 +1058,8 @@ def run_futures(
         "trial_count": trial_count,
         "statistics": statistics_block,
     }
+    if evaluation_block is not None:
+        manifest["evaluation"] = evaluation_block
     (run_dir / "config.yaml").write_text(
         canonical_futures_yaml(config), encoding="utf-8", newline="\n"
     )
@@ -981,6 +1090,7 @@ def run_futures(
         artifact_id=artifact_id,
         trial_count=trial_count,
         summary=summary,
+        verdict=verdict_block,
     )
 
 
@@ -1021,6 +1131,25 @@ def _statistics_block(
     block["trials"] = trials
     block["candidate_id"] = candidate
     return block
+
+
+def _verdict_stat(metrics: dict[str, object], name: str, field: str) -> float | None:
+    """One numeric field of one statistics metric, or None when it is null."""
+    entry = metrics.get(name)
+    if not isinstance(entry, dict):
+        return None
+    value = entry.get(field)
+    if value is None or isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _verdict_reason(metrics: dict[str, object], name: str) -> str | None:
+    entry = metrics.get(name)
+    if not isinstance(entry, dict):
+        return None
+    reason = entry.get("reason")
+    return str(reason) if isinstance(reason, str) and reason else None
 
 
 __all__ = [
