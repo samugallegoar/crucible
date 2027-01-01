@@ -1,0 +1,25 @@
+confirmation_note: batch confirmation of 3 ruleset(s) in one interactive TTY session;
+  batch digest 6a92d36d0984ea442d47787cb00b21a7272b7cecc1fe88b02b97fc449a0685bc
+confirmed_at: '2027-01-01T21:24:29.129912Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2027-01-01
+rules_checked:
+- challenge.challenge_daily_loss
+- challenge.challenge_max_loss_limit
+- challenge.challenge_contract_limit
+- challenge.challenge_flat_by
+- challenge.challenge_compliance_copy_and_group_trading
+- challenge.challenge_compliance_account_sharing
+- challenge.challenge_inactivity
+- challenge.challenge_profit_target
+- challenge.challenge_entry_fee
+- challenge.challenge_reset_fee
+- fundednext_account.funded_max_loss_limit
+- fundednext_account.funded_daily_loss
+- fundednext_account.funded_contract_limit
+- fundednext_account.funded_flat_by
+- fundednext_account.funded_performance_reward
+- fundednext_account.funded_compliance_copy_and_group_trading
+- fundednext_account.funded_compliance_account_sharing
+- fundednext_account.funded_inactivity
+ruleset_sha256: 963a4704cfab0cdeb808ab5a867f2978bd64c0809d480673b1e6f03bb5988eeb
+status: verified
