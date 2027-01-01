@@ -243,17 +243,56 @@ def _dataset_ref(role: str, name: str, manifest: DatasetManifest) -> DatasetRef:
     )
 
 
+def window_trade_bounds(
+    calendar: SessionCalendar,
+    window_start: dt.date,
+    window_end: dt.date,
+) -> tuple[dt.date, dt.date]:
+    """First and last Globex trade dates inside ``[window_start, window_end]``, inclusive.
+
+    Refuses a reversed window, a window reaching outside the calendar coverage, and a window
+    that holds no trade date at all (for example a single holiday or weekend). Both returned
+    bounds lie inside the requested window, so a holiday at either end never moves a bound out
+    of it; a plain futures run accepts a holiday or weekend end for this reason.
+    """
+    if window_end < window_start:
+        msg = f"window [{window_start}, {window_end}] is empty: its end is before its start"
+        raise ConfigurationError(msg)
+    if window_start < calendar.first or window_end > calendar.last:
+        msg = (
+            f"{calendar.root} window [{window_start}, {window_end}] reaches outside the CME "
+            f"session calendar {calendar.table.version} coverage [{calendar.first}, "
+            f"{calendar.last}]"
+        )
+        raise ConfigurationError(msg)
+    first = window_start
+    while first <= window_end and not calendar.is_trade_date(first):
+        first += dt.timedelta(days=1)
+    if first > window_end:
+        msg = (
+            f"window [{window_start}, {window_end}] holds no {calendar.root} Globex trade date: "
+            "a window must include at least one trade date"
+        )
+        raise ConfigurationError(msg)
+    last = window_end
+    while last >= first and not calendar.is_trade_date(last):
+        last -= dt.timedelta(days=1)
+    return first, last
+
+
 def _horizon_ns(config: FuturesRunConfig) -> int:
-    """The last instant a run of this window can read: the CLOSE of ``window.end``'s session.
+    """The last instant a run of this window can read: the CLOSE of the window's last trade date.
 
     It used to be the open-ended sentinel, which is a run-level read rather than a strategy
     read; it is now the window's own horizon, so the futures holdout vault can admit a run that
-    stops before its start (ADR-0105). A bar of the window cannot be later than that close, so
-    the rows read are the same ones, and rolls and raw per-contract bars carry
-    ``available_at == event_time``.
+    stops before its start (ADR-0105). A non-trade-date end (holiday or weekend) uses the last
+    Globex trade date on or before it inside the window; a window with no trade date is refused.
+    A bar of the window cannot be later than that close, so the rows read are the same ones,
+    and rolls and raw per-contract bars carry ``available_at == event_time``.
     """
     calendar: SessionCalendar = calendar_for(config.root)
-    return int(calendar.session(config.window.end).close_ns)
+    _, last_trade = window_trade_bounds(calendar, config.window.start, config.window.end)
+    return int(calendar.session(last_trade).close_ns)
 
 
 def _read(store: ParquetDataStore, name: str, horizon_ns: int) -> pl.LazyFrame:
@@ -1163,5 +1202,6 @@ __all__ = [
     "import_prepared_run",
     "run_futures",
     "run_id_basis",
+    "window_trade_bounds",
     "write_result_parquet",
 ]

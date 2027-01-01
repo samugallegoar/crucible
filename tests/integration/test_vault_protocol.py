@@ -682,3 +682,113 @@ def test_a_prior_same_candidate_run_contaminates_the_vault_evaluation(
     run_dir = Path(str(document["run_dir"]))
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["evaluation"]["contamination"]["same_candidate"] == ["PRIOR"]
+
+
+# ----------------------------------------- ADR-0124 follow-up: window bounds and preflight
+
+
+def _isolated_vault(root: Path) -> VaultRegistry:
+    from crucible.data.vault import declare_vault
+
+    store_root = build_store(root / "store")
+    home = root / "home"
+    declare_vault(
+        store_root=store_root,
+        home=home,
+        universe=["ES", "NQ", "YM", "RTY", "NKD"],
+        start_trade_date=dt.date(2025, 1, 1),
+        audit_ref="synthetic window-bounds audit",
+    )
+    write_admin_secret(home, TOKEN)
+    clear_guard_cache()
+    return registry_for(store_root=store_root, home=home, artifacts_root=root / "artifacts")
+
+
+def test_a_window_starting_on_a_holiday_evaluates_like_one_starting_the_next_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRUCIBLE_VAULT_TOKEN", TOKEN)
+    left = _isolated_vault(tmp_path / "holiday-start")
+    right = _isolated_vault(tmp_path / "next-day")
+    holiday = left.register(
+        config_file(tmp_path / "holiday", window={"start": "2025-01-01", "end": DAY2})
+    )
+    next_day = right.register(
+        config_file(tmp_path / "next", window={"start": "2025-01-02", "end": DAY2})
+    )
+    left.authorize(holiday.vr_id)
+    right.authorize(next_day.vr_id)
+    holiday_document = left.evaluate(holiday.vr_id)
+    next_document = right.evaluate(next_day.vr_id)
+    assert holiday_document["vr_id"] != next_document["vr_id"]
+    assert holiday_document["run_id"] != next_document["run_id"]
+    assert holiday_document["artifact_id"] != next_document["artifact_id"]
+    assert holiday_document["verdict"] == next_document["verdict"]
+
+
+def test_a_window_ending_on_a_weekend_evaluates(
+    registry: VaultRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRUCIBLE_VAULT_TOKEN", TOKEN)
+    registration = registry.register(
+        config_file(tmp_path / "weekend", window={"start": DAY1, "end": "2025-01-11"})
+    )
+    registry.authorize(registration.vr_id)
+    document = registry.evaluate(registration.vr_id)
+    assert document["status"] == "evaluated"
+    assert document["window"] == {"start": DAY1, "end": "2025-01-11"}
+    assert registry.opens() == 1
+    evaluated = registry.registration(registration.vr_id)
+    assert evaluated is not None
+    assert evaluated.status == "evaluated"
+
+
+def test_a_window_with_no_trade_date_is_refused_at_register_without_state(
+    registry: VaultRegistry, tmp_path: Path
+) -> None:
+    path = config_file(
+        tmp_path / "holiday-only", window={"start": "2025-01-01", "end": "2025-01-01"}
+    )
+    with pytest.raises(ConfigurationError, match="Globex trade date"):
+        registry.register(path)
+    assert not registry.db_path.is_file()
+    assert registry.registrations() == ()
+    assert registry.opens() == 0
+    assert registry.access_log() == ()
+
+
+def test_a_registration_with_no_trade_date_is_refused_before_the_counter(
+    registry: VaultRegistry, authorized: str
+) -> None:
+    import duckdb
+
+    with duckdb.connect(str(registry.db_path)) as connection:
+        connection.execute(
+            "UPDATE registrations SET window_start = ?, window_end = ? WHERE vr_id = ?",
+            [dt.date(2025, 1, 1), dt.date(2025, 1, 1), authorized],
+        )
+    with pytest.raises(ConfigurationError, match="Globex trade date"):
+        registry.evaluate(authorized)
+    assert registry.opens() == 0
+    registration = registry.registration(authorized)
+    assert registration is not None
+    assert registration.status == "authorized"
+    assert registration.evaluated_at is None
+
+
+def test_an_overlap_failure_leaves_the_counter_and_authorization(
+    registry: VaultRegistry, authorized: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crucible.validation.trial_registry import DuckDBTrialRegistry
+
+    def boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("simulated overlap failure")
+
+    monkeypatch.setattr(DuckDBTrialRegistry, "earlier_overlaps", boom)
+    with pytest.raises(RuntimeError, match="simulated overlap failure"):
+        registry.evaluate(authorized)
+    assert registry.opens() == 0
+    registration = registry.registration(authorized)
+    assert registration is not None
+    assert registration.status == "authorized"
+    assert registration.evaluated_at is None

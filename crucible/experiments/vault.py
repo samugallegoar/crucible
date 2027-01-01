@@ -73,7 +73,7 @@ from crucible.experiments.futures_config import (
     futures_config_hash,
     load_futures_config,
 )
-from crucible.experiments.futures_run import DATASET_ROLES, run_futures
+from crucible.experiments.futures_run import DATASET_ROLES, run_futures, window_trade_bounds
 from crucible.experiments.futures_verdict_context import VaultEvaluationContext
 from crucible.validation.trial_registry import DuckDBTrialRegistry
 
@@ -724,6 +724,7 @@ class VaultRegistry:
         declaration = self.declaration()
         config = load_futures_config(config_path)
         self._refuse_outside_vault(config, declaration)
+        window_trade_bounds(calendar_for(config.root), config.window.start, config.window.end)
         store = ParquetDataStore(self._store_root, home=self._home)
         dataset_hashes: dict[str, str] = {}
         for role in DATASET_ROLES:
@@ -898,27 +899,38 @@ class VaultRegistry:
             )
             raise VaultLockedError(msg)
 
-        # the counter goes up BEFORE any row is read: a crash consumes the evaluation
-        opens = self._record_open(registration)
-        self._log(
-            dataset="",
-            as_of=None,
-            outcome="allowed_evaluate_start",
-            purpose="evaluate",
-            caller="evaluate",
-            vr_id=vr_id,
-            detail=f"open counter {opens}; the session admits the registered datasets only",
-        )
         datasets = frozenset(registration.dataset_hashes)
+        calendar = calendar_for(config.root)
+        try:
+            first_trade, _ = window_trade_bounds(
+                calendar, registration.window_start, registration.window_end
+            )
+        except ConfigurationError as exc:
+            msg = (
+                f"the registered window {registration.window_start}..{registration.window_end} "
+                f"has no usable {config.root} Globex trade date: {exc}. Register a config whose "
+                "window includes at least one trade date (a new registration and authorization)"
+            )
+            self._log(
+                dataset="",
+                as_of=None,
+                outcome="refused_evaluate_window",
+                purpose="evaluate",
+                caller="evaluate",
+                vr_id=vr_id,
+                detail=msg,
+            )
+            raise ConfigurationError(msg) from exc
+        # Everything that can be refused without reading a protected row is computed first:
+        # a refusal here must not consume the single evaluation.
         window_end_ns = _window_end_ns(config, registration)
         trial_registry = DuckDBTrialRegistry(self._artifacts_root / "trial_registry.duckdb")
         cutoff = trial_registry.trial_seq_cutoff()
-        calendar = calendar_for(config.root)
         overlap = trial_registry.earlier_overlaps(
             config.run.family,
             (candidate_id(config),),
-            int(calendar.session(config.window.start).open_ns),
-            int(calendar.session(config.window.end).close_ns),
+            int(calendar.session(first_trade).open_ns),
+            window_end_ns,
             cutoff,
         )
         evaluation_context = VaultEvaluationContext(
@@ -931,6 +943,17 @@ class VaultRegistry:
             same_candidate=overlap.same_candidate,
             family_candidates=overlap.family_candidates,
             not_checkable=overlap.not_checkable,
+        )
+        # the counter goes up BEFORE any row is read: a crash consumes the evaluation
+        opens = self._record_open(registration)
+        self._log(
+            dataset="",
+            as_of=None,
+            outcome="allowed_evaluate_start",
+            purpose="evaluate",
+            caller="evaluate",
+            vr_id=vr_id,
+            detail=f"open counter {opens}; the session admits the registered datasets only",
         )
         scope = open_vault_session(
             VaultSession(vr_id=vr_id, datasets=datasets, window_end_ns=window_end_ns)
@@ -1199,10 +1222,13 @@ def _registration_id(
 
 def _window_end_ns(config: FuturesRunConfig, registration: Registration) -> int:
     """The instant the evaluation session stops admitting reads: the close of the window's last
-    trade date (the last bar a run of that window can read)."""
+    Globex trade date on or before ``registration.window_end`` (never beyond the registered
+    window; a holiday or weekend end uses the prior trade date inside it)."""
     calendar: SessionCalendar = calendar_for(config.root)
-    session = calendar.session(registration.window_end)
-    return int(session.close_ns)
+    _, last_trade = window_trade_bounds(
+        calendar, registration.window_start, registration.window_end
+    )
+    return int(calendar.session(last_trade).close_ns)
 
 
 def registry_for(
