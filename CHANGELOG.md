@@ -8,6 +8,18 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: `crucible futures check --json` reports `candidate_id` (follows ADR-0103)
+- **Additive key:** `crucible futures check --json` now prints `candidate_id` (`CND-<16 hex>`
+  from `crucible.experiments.futures_config.candidate_id(config)`, ADR-0103 decision 4) beside
+  `config_hash` and `config`; the text output adds a `candidate id:` line. `config_hash` includes
+  `run.family`, `run.name` and the window, so two configs that differ only there share the same
+  `candidate_id` and have different hashes; changing a parameter value changes both. For a DSL
+  expression the document keeps `expression` (`CompiledSignal.describe()`). No existing key,
+  id or formula changes.
+- **Docs/tests:** `docs/SCHEMAS.md` (`futures check` output), `docs/USAGE.md`,
+  `docs/modules/cli.md`, and `tests/integration/test_futures_cli.py` (same candidate across
+  window/family and different hash; parameter change moves the candidate).
+
 ### Added: `crucible dsl analyze` exposes structural metrics and similarity (ADR-0123)
 - **New command:** `crucible dsl analyze --expression TEXT [--params FILE] [--signal-input
   ratio_adjusted|unadjusted] [--pool FILE] [--json]` calls `compile_expression`,

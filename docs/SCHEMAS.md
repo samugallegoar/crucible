@@ -1245,6 +1245,23 @@ NOT a count of independent hypotheses and NOT the primary deflation. `1 <=
 effective_trials <= unique_candidate_count` always, and a pair without a valid correlation
 makes the whole estimate `unavailable` with its `reasons` — never a smaller count.
 
+### `futures check` output (ADR-0095, ADR-0103)
+
+`crucible futures check --config FILE --json` prints one document without writing anything:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `kind` | string | `futures_run_config` |
+| `candidate_id` | string | `CND-<16 hex>` from `candidate_id(config)` (ADR-0103 decision 4): the candidate the config evaluates, excluding the window, warm-up, `run.name`, `run.family` and `statistics` |
+| `config_hash` | string | SHA-256 of the canonical config JSON (includes the window, warm-up and run name/family) |
+| `config` | object | the canonical `FuturesRunConfig` dump |
+| `expression` | object | present only for a DSL `strategy.expression`: `CompiledSignal.describe()` |
+
+The text output prints the canonical YAML, `config hash: <config_hash>`, `candidate id:
+<candidate_id>` and, for a DSL expression, its canonical text and three ids. Two configs differing
+only in the window, `run.name`, `run.family` or `statistics` share `candidate_id` and have
+different `config_hash`; changing a parameter value changes both.
+
 ### The futures-run document (ADR-0097)
 
 A sealed futures run also has one *document*: what `crucible futures run --json` prints and what

@@ -281,6 +281,15 @@ uv run crucible schema --kind futures-run-document
 `trial_registry.duckdb`), its `data/` folder the default store. Pass it or `--artifacts`, never
 both (a refusal); without `--home`, `futures run` still requires `--store`.
 
+`crucible futures check --json` prints `{"kind": "futures_run_config", "candidate_id",
+"config_hash", "config"}` (plus `"expression"`, the compiled definition's `describe()`, for a DSL
+expression); its text output is the canonical YAML, `config hash:`, `candidate id:` and, for a
+DSL expression, its canonical text and three expression ids. `candidate_id` is `CND-<16 hex>`
+from `candidate_id(config)` (ADR-0103 decision 4): an identity of the candidate evaluated
+(strategy, size, root, datasets, execution, costs, fidelity, session, signal) that excludes the
+window, warm-up, `run.name`, `run.family` and `statistics`. Two configs differing only in those
+share `candidate_id` while `config_hash` differs; a different parameter value changes it.
+
 The config (`kind: futures_run`, `crucible schema --kind futures-run`) names:
 - the root and its continuous datasets (ADR-0092);
 - a window in Globex trade dates;

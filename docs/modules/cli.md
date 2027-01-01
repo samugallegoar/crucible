@@ -178,10 +178,15 @@ The `crucible` command.
   as before; neither keeps the historical default (`experiments/` under the working directory).
   Without `--home`, `futures run` still requires `--store`.
 - `crucible futures check --config FILE [--json]` — loads and validates the config only (no store,
-  no run): prints the config hash and the canonical YAML, or under `--json`
-  `{"kind": "futures_run_config", "config_hash", "config"}`. `schema --kind futures-run` prints
-  the futures-run config's JSON Schema; `schema --kind futures-run-document` prints the JSON Schema
-  of the document a sealed futures run prints (ADR-0097).
+  no run): prints the config hash, the candidate id and the canonical YAML (plus the expression's
+  canonical text and three ids for a DSL expression), or under `--json`
+  `{"kind": "futures_run_config", "candidate_id", "config_hash", "config"}` (plus `expression` for
+  a DSL expression). `candidate_id` is `candidate_id(config)` (`CND-<16 hex>`, ADR-0103 decision
+  4): the candidate excludes the window, warm-up, `run.name`, `run.family` and `statistics`, so a
+  new window or family renames `config_hash` but not the candidate, while a parameter change moves
+  both. `schema --kind futures-run` prints the futures-run config's JSON Schema;
+  `schema --kind futures-run-document` prints the JSON Schema of the document a sealed futures run
+  prints (ADR-0097).
 - `crucible futures batch --batch FILE [--store S] [--artifacts DIR | --home DIR] [--overwrite]
   [--json]` — N DSL expressions on ONE base futures config (`experiments.futures_batch`,
   ADR-0100): every candidate shares the base's data, window, contracts, costs, execution, session

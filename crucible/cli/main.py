@@ -1876,6 +1876,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
     import json
 
     from crucible.experiments.futures_config import (
+        candidate_id,
         canonical_futures_yaml,
         futures_config_hash,
         load_futures_config,
@@ -1898,6 +1899,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
     config = load_futures_config(Path(args.config))
     if args.futures_command == "check":
         config_hash = futures_config_hash(config)
+        candidate = candidate_id(config)
         compiled = (
             config.strategy.compiled_signal(config.signal.input)
             if config.strategy.expression is not None
@@ -1906,6 +1908,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
         if args.json:
             document: dict[str, object] = {
                 "kind": "futures_run_config",
+                "candidate_id": candidate,
                 "config_hash": config_hash,
                 "config": config.model_dump(mode="json"),
             }
@@ -1915,6 +1918,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
             return 0
         sys.stdout.write(canonical_futures_yaml(config))
         sys.stdout.write(f"config hash: {config_hash}\n")
+        sys.stdout.write(f"candidate id: {candidate}\n")
         if compiled is not None:
             sys.stdout.write(f"expression:          {compiled.canonical_text}\n")
             sys.stdout.write(f"structure id:        {compiled.structure_id}\n")
