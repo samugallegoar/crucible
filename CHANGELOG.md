@@ -8,6 +8,68 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: prop fee timing follows `when` (ADR-0121)
+- **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:
+  `at_start` once (whether or not the attempt passes), `at_pass` once only on a pass, `per_month`
+  for every started calendar month on the unchanged F14 window, and `on_reset` per reset bought.
+  Every `per_month` fee goes in `monthly_usd` whatever its `fee_kind`; the other buckets follow
+  `fee_kind`. An unknown `when` (or `fee_kind`) raises instead of falling into a default bucket.
+  `simulate_attempt` now computes the fee breakdown from `promoted_ruleset`, so a fee promotion
+  applies in the run and in every started month.
+- **Impact:** the 48 released Topstep Combine files (24 v1 + 24 v2, 18 of them verified) declare
+  `combine_subscription` with `when: per_month` and `fee_kind: evaluation` and were charged once,
+  understating every attempt longer than one started month. `topstep-trading-combine-50k.v2` from
+  2026-01-08 to 2026-03-09 moves from $49 to $147; three-month totals by price group move
+  49 -> 147, 95 -> 285, 99 -> 297, 149 -> 447, 199 -> 597 and 229 -> 687 (eight files each).
+  An attempt inside one started month keeps its total (its bucket moves from
+  `fees_evaluation_usd` to `fees_monthly_usd`). Pass rates do not change: fees are computed after
+  the outcome and never enter account equity or a threshold. No golden fixture changes, no v1/v2
+  ruleset file, hash or sidecar changes, and all 86 verified files stay verified. The 50 MFFU
+  activation entries are `at_start` with amount 0, so no MFFU result changes; the 24 Topstep and
+  48 Apex nonzero activation fees are `at_pass` and unchanged. The six unverified v3 Topstep
+  descriptions lose their obsolete "v2 charged it once" parenthetical, moving only those six
+  hashes in `INDEX.json` (still 19 unverified v3 entries, 284 total, 86 verified).
+- **Stored results:** `attempts.parquet` stores `fees_evaluation_usd`, `fees_activation_usd`,
+  `fees_monthly_usd`, `fees_reset_usd`, `fees_usd` and `net_cash_usd`; `summary.json`,
+  `prop_stress.parquet` and `prop_cuts.parquet` store cash and fee statistics. A sealed `PRP-*`
+  directory is never reused silently (`_replace` raises unless `overwrite=True`). A null reference
+  stores only pass probabilities, starts, complete starts and `null_bar` plus match keys including
+  the ruleset hash; it stores no fees or net cash, and pass probabilities are unchanged, so an
+  existing reference remains valid and no schema changes.
+- **Tests/docs:** new cases in `tests/integration/test_prop_attempt_accounting.py` pin the
+  49 -> 147 case, the pass-only activation, the every-month fee promotion in a simulated attempt,
+  an unhandled `when`, the fixed-fee stress multiplier, and the 284-file old/new table;
+  `docs/adr/0121-fee-timing-follows-when.md`, `docs/modules/prop.md`, `docs/COMPATIBILITY.md`,
+  `docs/SCHEMAS.md`, `rulesets/prop/topstep/RESEARCH.md` section 17 and the six v3 descriptions.
+
+### Changed: 19 version 3 prop rulesets correct the 2026-12-31 review findings (follows ADR-0119)
+- **19 new v3 files** (`rulesets/prop/{mffu,topstep,fundednext}/*.v3.yaml`, all `unverified`; the
+  265 v1/v2 ruleset files, the 86 verified files and their sidecars are untouched): MFFU Builder 5
+  (the funded drawdown lock adds the `hwm` trigger beside `first_payout`, with `at_offset_usd` =
+  the file's MLL + 100 and `locked_offset_usd` 100, quoting the Builder guide lock sentence and
+  the payout policy reset sentence); MFFU Signature 3 (quotes only the stable
+  no-daily-profit-cap sentence); MFFU Rapid EOD DLL 2 (declares the fee as the plain-plan price
+  assumption with its error direction); Topstep No Activation Fee + DLL 6 (declares the recurring
+  monthly DLL discount as a promotion on `combine_subscription` and changes `fee_kind` from
+  `evaluation` to `monthly`; ADR-0121 makes the engine bill every `when: per_month` fee for every
+  started calendar month; verified with hand-computed three-month runs); FundedNext Rapid Daily 3 (drops the
+  Rapid Pro "every 3 days" assumption and quotes Rapid Daily's every-day sentence;
+  `min_days_since_last` stays 0). `INDEX.json` gains 19 entries (284 total; the verified set is
+  still exactly 86).
+- Docs/research: `rulesets/prop/mffu/RESEARCH.md` section 14, `rulesets/prop/topstep/RESEARCH.md`
+  section 17, `rulesets/prop/fundednext/RESEARCH.md` section 15 and `docs/COMPATIBILITY.md`; new
+  `tests/unit/test_prop_v3_corrections.py` (per-field v2 -> v3 diff, hand-computed A lock runs and
+  B three-month fee runs) and updated INDEX count assertions. No golden fixture changed, no example
+  changed, no `*.verification.yaml` written and no `crucible prop confirm` run (the fee-timing
+  engine fix is the separate entry above).
+- Same-mistake search over all 25 unconfirmed latest rulesets reported in the research sections:
+  the 18 confirmed Topstep v2 files carried the same `combine_subscription` `fee_kind: evaluation`
+  / `when: per_month` mismatch, fixed without editing them by ADR-0121 (all 48 released Topstep
+  Combine files now charge monthly); the Rapid EOD page's embedded product
+  config carries `moveMllToLockOnFirstPayout: true` while the MFFU Rapid EOD files lock on `[hwm]`
+  only (same locked +$100 level, hwm lock point = buffer); the Pro funded lock `[first_payout]`
+  matches its page FAQ.
+
 ### Changed: 39 more prop-firm rulesets are verified, 86 in all (second one-off delegation, ADR-0107 section 2)
 - On 2026-12-31 the owner delegated the review and the `crucible prop confirm` step for 58 version 2
   rulesets, once more, to a Claude Sonnet 5.6 agent, on the condition that only files matching that

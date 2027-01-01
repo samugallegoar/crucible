@@ -316,7 +316,7 @@ def test_the_cap_ladder_is_absent_from_the_content_hash_when_it_is_not_declared(
         assert ruleset.ruleset_sha256 == entry["ruleset_sha256"], entry["path"]
         checked += 1
         old_v1 += int(str(entry["path"]).endswith(".v1.yaml"))
-    assert checked == 265
+    assert checked == 284
     assert old_v1 == 201
     # the new field only enters the bytes when it is declared
     flat = synthetic_ruleset(news_rule(steps=None, cap_contracts="0.3"))

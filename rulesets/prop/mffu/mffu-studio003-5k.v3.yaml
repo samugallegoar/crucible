@@ -1,0 +1,844 @@
+# MyFundedFutures / Signature 5k / $5,000 - schema version 2
+# verification.status is unverified: only the owner confirms a ruleset (ADR-0106, ADR-0107 s2).
+# v2 (2026-12-31, follows ADR-0119): re-sourced from the 20261231 snapshots; NKD is
+# removed from the instruments and per-side costs; the v1 file is untouched.
+# v3 (2026-12-31, follows ADR-0119): quotes only the stable Signature no-daily-profit-cap
+# sentence (the banner title changed).
+schema_version: 2
+ruleset_id: mffu-studio003-5k
+version: 3
+firm: MyFundedFutures
+program: Signature 5k
+account_size_usd: '5000'
+platform: Hyperprop, Tradovate
+addons: []
+jurisdiction: null
+as_of: '2026-12-31'
+effective_from: '2026-12-31'
+effective_to: null
+instruments:
+- root: MES
+  contract_weight: '0.1'
+- root: MNQ
+  contract_weight: '0.1'
+- root: MYM
+  contract_weight: '0.1'
+- root: M2K
+  contract_weight: '0.1'
+reset:
+  time: '18:00:00'
+  tz: America/New_York
+commissions:
+  status: known
+  components:
+    exchange:
+      status: included
+      evidence: official_quote
+      text: Includes Contract Specifications, Commissions, and Trading Fees
+    clearing:
+      status: unknown
+      evidence: not_stated
+      text: the list's subtitle names only "Commissions, and Trading Fees", so no clearing charge is named
+        and none can be assigned to the Total Cost Round Trip column
+    nfa:
+      status: included
+      evidence: official_quote
+      text: Includes Contract Specifications, Commissions, and Trading Fees
+    other:
+      status: unknown
+      evidence: not_stated
+      text: the list's subtitle names only "Commissions, and Trading Fees", so no other per-side charge
+        is named and none can be assigned to the Total Cost Round Trip column
+  per_side_usd:
+    ES: '2.34'
+    NQ: '2.34'
+    YM: '2.88'
+    RTY: '2.34'
+    MES: '0.95'
+    MNQ: '0.95'
+    MYM: '0.95'
+    M2K: '0.95'
+  platform: null
+  source:
+    url: https://help.myfundedfutures.com/en/articles/9735811-futures-instrument-list
+    quote: 'E-mini NASDAQ 100 NQ Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.25 $5
+      $4.68 E-mini Russell 2000 RTY Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.10
+      $5.00 $4.68 E-mini S&P 500 ES Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.25
+      $12.50 $4.68 Euro FX 6E Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.00005 $6.25
+      $5.12 Japanese Yen 6J Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.0000005 $6.25
+      $5.12 Lean Hog HE Monday - Friday 08:30 - 13:05 CT 0.00025 $10.00 $6.12 Live Cattle LE Monday -
+      Friday 08:30 - 13:05 CT 0.00025 $10.00 $6.12 Micro AUD/USD M6A Sunday - Friday 17:00 - 16:00 CT
+      Daily Break: 16:00 - 17:00 CT 0.0001 $1.00 $1.44 Micro Bitcoin MBT Sunday - Friday 17:00 - 16:00
+      CT Daily Break: 16:00 - 17:00 CT 5.00 $0.50 $3.50 Micro E-mini Nasdaq-100 MNQ Sunday - Friday 17:00
+      - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.25 $0.50 $1.90 Micro E-mini Russell 2000 M2K Sunday -
+      Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.10 $0.50 $1.90 Micro E-mini S&P 500 MES
+      Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.25 $1.25 $1.90 Micro EUR/USD M6E
+      Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.0001 $1.25 $1.44 Micro Ethereum
+      MET Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.50 $0.05 $1.16 New Zealand
+      Dollar 6N Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.00005 $5.00 $5.12 Swiss
+      Franc 6S Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.00005 $6.25 $5.12 COMEX
+      Instrument Name Code Trading Hours Tick Size Tick Value Total Cost Round Trip Copper HG Sunday -
+      Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.0005 $12.50 $5.12 Gold GC Sunday - Friday
+      17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.10 $10.00 $5.12 Micro Gold MGC Sunday - Friday
+      17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.10 $1.00 $2.20 Platinum PL Sunday - Friday 17:00
+      - 16:00 CT Daily Break: 16:00 - 17:00 CT 0.10 $10.00 $4.12 Silver SI Sunday - Friday 17:00 - 16:00
+      CT Daily Break: 16:00 - 17:00 CT 0.005 $25.00 $5.12 Micro Silver SIL Sunday - Friday 17:00 - 16:00
+      CT Daily Break: 16:00 - 17:00 CT 0.005 $5.00 $2.84 CBOT Instrument Name Code Trading Hours Tick
+      Size Tick Value Total Cost Round Trip Corn ZC Sunday - Friday 19:00 - 07:45 CT Monday - Friday 08:30
+      - 13:20 CT 0.0025 $12.50 $6.12 E-mini Dow Jones YM Sunday - Friday 17:00 - 16:00 CT Daily Break:
+      16:00 - 17:00 CT 1.00 $5.00 $5.76 Micro E-mini dow Jones MYM Sunday - Friday 17:00 - 16:00 CT Daily
+      Break: 16:00 - 17:00 CT 1.00 $0.50 $1.90'
+    snapshot_sha256: 6b0f461035b7b2aa3fb821073248c764f100f51973ab849c50279f9b94097c5f
+    retrieved_at: '2026-12-31T05:04:12Z'
+    section: 'Futures Instrument List, Total Cost Round Trip column: ES/NQ/RTY $4.68, YM $5.76, MES/MNQ/MYM/M2K
+      $1.90 per contract for one round trip. Per side = that figure / 2. The column is the firm''s all-in
+      cost (commission plus exchange and NFA fees), and the subtitle names only Commissions and Trading
+      Fees as a group: the list''s subtitle reads "Includes Contract Specifications, Commissions, and
+      Trading Fees" and no MFFU page publishes a commission-only number; MFFU publishes no platform-specific
+      schedule either, so the all-in cost is what a round trip costs and it is the same on every platform.
+      Owner decision (assumption_kind: owner_decision, delegated to the coordinator 2026-11-24, packet
+      F.1-F.5): the subtitle''s "Trading Fees" is read as the exchange fee and the NFA assessment, so
+      components.exchange and components.nfa are declared included with that subtitle as their text and
+      the column stays the whole per-side figure a round trip costs; components.clearing and components.other
+      stay unknown because the subtitle does not name them. Under rulesets/prop/cost_assumptions/upper_bound_v1.yaml
+      the bound therefore fills only clearing and other, so one ES side is 2.34 + 0.50 + 0.50 = 3.34 USD
+      (not 5.36).'
+    synthetic: false
+conflicts:
+- conflict_id: signature_evaluation_fee
+  rule_id: evaluation_fee
+  field: amount_usd
+  selected_value: '125'
+  alternatives:
+  - value: '75'
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: At a glance Signature 5k Signature 10k Signature 20k Account size $5,000 $10,000 $20,000
+        Price (one-time) $75 $140 $280
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: At a glance, Price (one-time)
+      synthetic: false
+  selected_source:
+    url: https://myfundedfutures.com/plans/signature
+    quote: 'Signature 5K Formerly Studio #003 Profit cap removed $62.50 $125 Based on current promotions'
+    snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+    retrieved_at: '2026-12-31T05:04:57Z'
+    section: Signature 5K Evaluation card, struck-through list price $125 and price now $62.50 Based
+      on current promotions
+    synthetic: false
+  rationale: Same firm, plan (Signature 5k), size ($5,000), product and retrieval date. The Signature
+    guide's At a glance table prints Price (one-time) $75 $140 $280 ($75 for Signature 5k), while
+    the Signature plans page prints Signature 5K with a struck-through list price of $125 and a price
+    now of $62.50 "Based on current promotions". The pages disagree on the one-time cost; the more
+    restrictive list price ($125) is selected as primary and the guide's $75 is the sensitivity scenario
+    signature_evaluation_fee#0. The plans page's 50% current promotion is declared on the fee as
+    new_trader_50_off_first_evaluation and applies only through a qualifying participant profile;
+    the primary scenario charges the list price.
+  applicability_checked: true
+verification:
+  status: unverified
+phases:
+- phase_id: evaluation
+  kind: evaluation
+  starting_balance_usd: '5000'
+  rules:
+  - kind: static_drawdown
+    rule_id: static_max_loss_limit
+    description: '$250 STATIC maximum loss limit: "Your MLL is set when the account starts and never moves.
+      There is no trailing drawdown and no end-of-day reset of the floor". The pages never state when
+      it is tested or on which basis, so it is tested intraday on equity (assumption unspecified_failure_frequency_is_intraday),
+      the stricter reading.'
+    amount_usd: '250'
+    basis: equity
+    evaluated: intraday
+    comparison: <=
+    action: fail
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Evaluation stage Hit the profit target without breaching the Max Loss Limit to pass. There
+        is no minimum trading-day requirement and no consistency rule. Parameter Signature 5k Signature
+        10k Signature 20k Starting balance $5,000 $10,000 $20,000 Profit target $500 $1,000 $2,000 Max
+        Loss Limit $250 (static) $500 (static) $1,000 (static) Daily Loss Limit None None None Consistency
+        None None None Minimum trading days None None None Max contracts 5 micros · no minis 10 micros
+        · no minis 20 micros · no minis News trading Allowed Allowed Allowed Inactivity 7 calendar days
+        7 calendar days 7 calendar days Once you reach the profit target without breaching the MLL, you
+        are promoted to Sim Funded.
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: Evaluation stage parameters
+      synthetic: false
+    evidence: assumption
+    assumption:
+      name: unspecified_failure_frequency_is_intraday
+      assumption_kind: section7_default
+      rationale: 'The Signature pages state the maximum loss as static and never state when it is tested.
+        ADR-0107 section 7 default for a failure threshold: intraday, on equity, so an open position deep
+        underwater breaches even if the account recovers by the close.'
+  - kind: max_contracts
+    rule_id: eval_max_contracts
+    description: '5 micros and no minis: a weighted limit of 0.5 at 1 per mini and 0.1 per micro, so a
+      mini target is clipped and only micros fill. The page states 10, 20 and 5 micros (no minis); the
+      limit is the weighted mini equivalent, 0.1 per micro, which is 1 / 2 / 0.5 for these accounts. The
+      page states 10, 20 and 5 micros (no minis); the limit is the weighted mini equivalent, 0.1 per micro,
+      which is 1 / 2 / 0.5 for these accounts.'
+    limit: '0.5'
+    comparison: <=
+    action: clip
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Max contracts 5 micros · no minis 10 micros · no minis 20 micros · no minis
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: parameter table, Max contracts row (10 / 20 / 5 micros; the weighted limit 1 / 2 / 0.5
+        is 0.1 per micro)
+      synthetic: false
+    evidence: official_quote
+  - kind: flat_by
+    rule_id: eval_flat_by_ny_close
+    description: 'Every position is closed 50 minutes before the scheduled session close. The firm states
+      its trading day as the 6:00 PM EST Globex open to "the New York session closes at 4:10 PM EST" and
+      the CME session this engine reads closes at 5:00 PM ET, so 4:10 PM ET is 50 minutes before the session
+      end. Declared session-relative so the clock moves with the calendar, so on a half day whose close
+      is 13:15 ET the flat is 12:25 ET instead of a 4:10 PM clock that the session has already passed.
+      The page writes EST; modeled as US Eastern time (DST included). The session-relative reading is
+      the owner''s decision of 2026-11-24 (assumption_kind: owner_decision, delegated to the coordinator,
+      packet F.31) and the half-day inequality is the material not_modeled entry holiday_early_close_is_the_traders_job.'
+    minutes_before_session_end: 50
+    comparison: '>='
+    action: auto_liquidate
+    source:
+      url: https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade
+      quote: Trades may be placed beginning at 6:00 PM EST when the Globex session opens and can remain
+        open until the New York session closes at 4:10 PM EST.
+      snapshot_sha256: 4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1
+      retrieved_at: '2026-12-31T05:04:26Z'
+      section: Permitted Times to Trade
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade
+      quote: During holiday trading hours, auto-liquidation will not occur at the half-time market close,
+        and the trader is responsible for closing the positions.
+      snapshot_sha256: 4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1
+      retrieved_at: '2026-12-31T05:04:26Z'
+      section: Permitted Times to Trade, holiday trading hours
+      synthetic: false
+    - url: https://help.myfundedfutures.com/en/articles/9735811-futures-instrument-list
+      quote: 'E-mini S&P 500 ES Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT'
+      snapshot_sha256: 6b0f461035b7b2aa3fb821073248c764f100f51973ab849c50279f9b94097c5f
+      retrieved_at: '2026-12-31T05:04:12Z'
+      section: 'Futures Instrument List, Trading Hours column: the CME session runs 17:00-16:00 CT, so
+        it closes at 16:00 CT = 17:00 ET, the instant the 50 minutes are counted back from'
+      synthetic: false
+    assumptions:
+    - name: session_relative_flat_follows_the_cme_early_close
+      rationale: 'The firm states a fixed 4:10 PM ET clock ("can remain open until the New York session
+        closes at 4:10 PM EST") and the model keeps the 50 minutes fixed against the CME session close
+        (17:00-16:00 CT, i.e. 5:00 PM ET), so a 13:15 ET half day closes positions at 12:25 ET instead
+        of 4:10 PM. Reading the clock as session-relative is the owner''s decision of 2026-11-24 (assumption_kind:
+        owner_decision, delegated to the coordinator, packet F.31): it closes EARLIER on a half day, which
+        is the stricter direction, and the untraded half of the rule is the material not_modeled entry
+        holiday_early_close_is_the_traders_job.'
+      assumption_kind: owner_decision
+  - kind: inactivity
+    rule_id: eval_inactivity_7_calendar_days
+    description: 'An account with no trade for 7 consecutive calendar days may be closed, and on a Sim
+      Funded account the breach forfeits all profits. Counted in calendar days in a rolling window from
+      the last trading day. Action fail is the owner''s provisional conservative reading of "could be
+      closed" (packet F.27, assumption_kind: provisional_conservative): the page''s purchase-date condition
+      (the one-time payment model effective 2026-08-25) is met by the new account this review simulates,
+      and the forfeiture of profits on a Sim Funded breach makes a closure the pessimistic reading.'
+    max_gap: 7
+    unit: calendar_days
+    rolling_window: true
+    observed: eod
+    comparison: '>='
+    action: fail
+    source:
+      url: https://help.myfundedfutures.com/en/articles/16596524-inactivity-rule-one-time-payment-model
+      quote: If a trader does not place a trade for 7 consecutive calendar days , the account could be
+        closed. This includes simulated funded accounts.
+      snapshot_sha256: ff9ad045a2d2f0a3d3763771f023495d8e7b025b7fa93e9520a38179080e9951
+      retrieved_at: '2026-12-31T05:04:08Z'
+      section: Inactivity Rule Changes (Effective August 25th)
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/16596524-inactivity-rule-one-time-payment-model
+      quote: Effective August 25, 2026, MyFundedFutures will transition to a one-time payment model for
+        all new evaluation purchases.
+      snapshot_sha256: ff9ad045a2d2f0a3d3763771f023495d8e7b025b7fa93e9520a38179080e9951
+      retrieved_at: '2026-12-31T05:04:08Z'
+      section: Inactivity Rule - One-Time Payment Model, the purchase-date condition
+      synthetic: false
+    assumptions:
+    - name: inactivity_closure_is_a_fail
+      rationale: 'The page says the account "could be closed", not that it is closed automatically, and
+        its policy applies only to accounts bought under the one-time payment model effective 2026-08-25
+        ("If you''re a current subscriber, nothing changes"). The account this review simulates is a new
+        one-time-payment purchase made after that date, so the policy applies to it and a closure is modelled
+        as the hard end of the account (action: fail) rather than as a warning. The pessimistic reading
+        is the owner''s decision of 2026-11-24 (assumption_kind: provisional_conservative, delegated to
+        the coordinator, packet F.27).'
+      assumption_kind: provisional_conservative
+  - kind: compliance
+    rule_id: compliance_no_high_frequency_trading
+    description: 'Material. High-frequency trading is prohibited outright. It is not decidable from OHLC
+      bars, so it never touches the mechanical account: it is recorded as a conduct restriction that a
+      real submission of this strategy would have to survive.'
+    restriction: High-frequency trading is not allowed
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices
+      quote: High-frequency Trading is not allowed on our plans.
+      snapshot_sha256: 046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175
+      retrieved_at: '2026-12-31T05:04:33Z'
+      section: 'Section 1: Automated Trading Protocols'
+      synthetic: false
+    evidence: official_quote
+  - kind: compliance
+    rule_id: compliance_automation_must_not_exploit_simulated_fills
+    description: Material. Automated trading is PERMITTED at MFFU (unlike Apex), but only for the trader's
+      own settings and never to exploit the favourable fills of the simulated environment. Because automation
+      is allowed and this restriction is not critical, an automated attempt stays practically eligible;
+      the rule records what a real submission must not do.
+    restriction: Automated strategies are allowed only where they do not aim to exploit the favourable
+      fills offered in the simulated environment
+    applies_to_execution:
+    - automated
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices
+      quote: Traders may make use of automated trading strategies tailored to their own specific settings
+        so long as these automated tools do not aim to exploit the favorable fills offered in the Simulated
+        Environment.
+      snapshot_sha256: 046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175
+      retrieved_at: '2026-12-31T05:04:33Z'
+      section: 'Section 1: Automated Trading Protocols'
+      synthetic: false
+    evidence: official_quote
+  - kind: compliance
+    rule_id: compliance_no_fill_or_quote_exploitation
+    description: Material. Order stacking at one price to manipulate fills, harvesting isolated stale
+      or unrealistic fills in illiquid or back-month contracts, and exploiting the absence of slippage
+      with tight brackets are prohibited. None of them is decidable from bar data; the simulator's own
+      pessimistic fills are the engine's answer to the fill-exploitation items.
+    restriction: Manipulating fills (stacked limit orders, stale or illiquid fills, slippage and bracket
+      exploitation) is prohibited
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices
+      quote: Profiting from isolated, stale or unrealistic fills in low-liquidity contracts (including
+        back-month contracts) or during low-volume hours is not allowed, regardless of how long the position
+        is held.
+      snapshot_sha256: 046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175
+      retrieved_at: '2026-12-31T05:04:33Z'
+      section: 'Section 2: Order Management and Market Conduct'
+      synthetic: false
+    evidence: official_quote
+  - kind: compliance
+    rule_id: compliance_no_copy_trading_or_account_sharing
+    description: 'Material. Copy trading between traders, using another trader''s device and collaborating
+      across unconnected accounts to run identical or opposite strategies are prohibited. A single simulated
+      attempt is one trader on one account, so this cannot change its mechanics; it decides practical
+      eligibility for a submission that is a copy of someone else''s trades. The firm''s copy-trading
+      article bounds this ban: it permits copy trading across all account types and names a trade copier,
+      so what is prohibited here is copying ANOTHER trader, never a copier across the trader''s own accounts
+      (packet F.30, the article is a supporting source). A copier across one''s own accounts that holds
+      opposite exposure on the same underlying is what the immaterial not_modeled entry cross_account_hedging
+      turns on.'
+    restriction: Copy trading another trader, sharing a device or collaborating across unconnected accounts
+      is prohibited
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices
+      quote: Traders are not permitted to copy trade one another by entering, exiting or cancelling trade
+        positions.
+      snapshot_sha256: 046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175
+      retrieved_at: '2026-12-31T05:04:33Z'
+      section: 'Section 4: Device Sharing & Copy-Trading other Traders'
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/10771500-copy-trading-at-myfundedfutures
+      quote: MyFunded Futures allows copy trading across all account types.
+      snapshot_sha256: 59acb53cec77ebdd10165cee70dc233f5d14a2801c34ff499f0463cf1775a4a4
+      retrieved_at: '2026-12-31T05:03:15Z'
+      section: Copy Trading at MyFundedFutures, the opening sentence
+      synthetic: false
+  - kind: compliance
+    rule_id: compliance_no_hedging
+    description: 'Material. Hedging is prohibited: holding buy and sell exposure on the same underlying
+      at the same time (a mini against its own micro counts). The simulator keeps one net position per
+      root, so a same-root hedge cannot be represented and the ban does not change a simulated outcome;
+      the cross-account half of the CME Rule 534 ban is declared in not_modeled.'
+    restriction: Hedging of any kind is prohibited
+    applies_to_execution:
+    - automated
+    - manual
+    materiality: material
+    comparison: '>='
+    action: block
+    source:
+      url: https://help.myfundedfutures.com/en/articles/12011241-hedging-what-you-should-know
+      quote: MyFunded Futures prohibits hedging of any kind.
+      snapshot_sha256: 308c02c8ada0b208221eac9c51700669733998abde68b5535bdac915e828ccd1
+      retrieved_at: '2026-12-31T05:03:22Z'
+      section: Hedging - What You Should Know
+      synthetic: false
+    evidence: official_quote
+  pass_conditions:
+  - kind: profit_target
+    rule_id: profit_target
+    description: Profit target of $500 on the phase's starting balance. No MFFU page states when the target
+      is judged, so it is tested at the rule-day close on the closed balance (the assumption unspecified_target_frequency_is_eod,
+      the stricter reading).
+    amount_usd: '500'
+    basis: balance
+    evaluated: eod
+    comparison: '>='
+    action: promote_phase
+    require_flat: false
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Evaluation stage Hit the profit target without breaching the Max Loss Limit to pass. There
+        is no minimum trading-day requirement and no consistency rule. Parameter Signature 5k Signature
+        10k Signature 20k Starting balance $5,000 $10,000 $20,000 Profit target $500 $1,000 $2,000 Max
+        Loss Limit $250 (static) $500 (static) $1,000 (static) Daily Loss Limit None None None Consistency
+        None None None Minimum trading days None None None Max contracts 5 micros · no minis 10 micros
+        · no minis 20 micros · no minis News trading Allowed Allowed Allowed Inactivity 7 calendar days
+        7 calendar days 7 calendar days Once you reach the profit target without breaching the MLL, you
+        are promoted to Sim Funded.
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: Evaluation stage parameters
+      synthetic: false
+    evidence: assumption
+    assumption:
+      name: unspecified_target_frequency_is_eod
+      assumption_kind: provisional_conservative
+      rationale: 'No MFFU page states when the profit target is judged. Recorded default for a pass condition
+        whose frequency the firm does not state: tested at the rule-day close on the closed balance, so
+        the trader passes no earlier than the end of the trade date and a same-day breach after the target
+        was touched still counts. The intraday alternative would pass the phase the moment equity touched
+        the target and would hide that later breach.'
+  max_calendar_days: null
+  max_trading_days: null
+  fees:
+  - kind: fee
+    rule_id: evaluation_fee
+    description: One-time evaluation fee of $125.00 (the list price on the Signature plans page, struck
+      through; the page shows a price now of $62.50 "Based on current promotions"), not a subscription.
+      Recorded conflict signature_evaluation_fee - the Signature guide's At a glance table prints Price
+      (one-time) $75 $140 $280 while /plans/signature prints a struck-through list price of $125 and
+      a price now of $62.50 "Based on current promotions". The more restrictive list price ($125) is
+      selected and the guide's $75 is the sensitivity scenario signature_evaluation_fee#0. The 50%
+      current promotion is declared on this fee as new_trader_50_off_first_evaluation (eligibility
+      is new customer first evaluation per the site header banner; end date not stated, ends_on unknown)
+      and applies only through a qualifying participant profile, so the primary scenario charges the
+      list price. The product was renamed ("The plans formerly released under Studio are now Signature
+      5k, Signature 10k and Signature 20k").
+    fee_kind: evaluation
+    amount_usd: '125.00'
+    when: at_start
+    comparison: '>='
+    action: charge
+    source:
+      url: https://myfundedfutures.com/plans/signature
+      quote: 'Signature 5K Formerly Studio #003 Profit cap removed $62.50 $125 Based on current promotions'
+      snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+      retrieved_at: '2026-12-31T05:04:57Z'
+      section: Signature 5K Evaluation card, struck-through list price $125 and price now $62.50 Based
+        on current promotions
+      synthetic: false
+    evidence: official_quote
+    promotions:
+    - id: new_trader_50_off_first_evaluation
+      field: amount_usd
+      multiplier: '0.5'
+      starts_on: '2026-12-31'
+      ends_on: unknown
+      purchase_on_or_after: '2026-12-31'
+      requires:
+        account_purchase: new
+        discount_taken: first_evaluation_50_off
+      source:
+        url: https://myfundedfutures.com/plans/signature
+        quote: New to MFFU? Get 50% off your first eval.
+        snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+        retrieved_at: '2026-12-31T05:04:57Z'
+        section: site header, the first-evaluation offer banner (end date not stated, unknown)
+        synthetic: false
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: The plans formerly released under Studio are now Signature 5k, Signature 10k and Signature
+        20k.
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: The rename from Studio to Signature 5k / 10k / 20k
+      synthetic: false
+  - kind: fee
+    rule_id: activation_fee
+    description: 'Zero activation fee: the firm states every plan carries none, so the funded stage starts
+      at no cost.'
+    fee_kind: activation
+    amount_usd: '0'
+    when: at_start
+    comparison: '>='
+    action: charge
+    source:
+      url: https://help.myfundedfutures.com/en/articles/12398151-does-myfundedfutures-charge-activation-fees
+      quote: all MFFU plans, regardless of account size, come with $0 activation fee.
+      snapshot_sha256: 9e0fce1a4287f6591778cc679bdcb3189004b5481c9dfcffde2675ec85a76b15
+      retrieved_at: '2026-12-31T05:02:57Z'
+      section: Does MyFundedFutures charge activation fees
+      synthetic: false
+    evidence: official_quote
+- phase_id: funded
+  kind: funded
+  starting_balance_usd: '0'
+  rules:
+  - kind: static_drawdown
+    rule_id: static_max_loss_limit
+    description: '$250 static maximum loss limit, carried unchanged into the Sim Funded stage ("The same
+      static MLL and contract limits from Evaluation carry through"). The Sim Funded account "begins at
+      a $0 balance", so the floor sits at $0 - $250 = -$250: the stage starting balance is 0 and the limit
+      is a $250 cushion, the only reading a $0 start admits. Tested intraday on equity (assumption unspecified_failure_frequency_is_intraday).'
+    amount_usd: '250'
+    basis: equity
+    evaluated: intraday
+    comparison: <=
+    action: fail
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Sim Funded stage Your Sim Funded account begins at a $0 balance. The same static MLL and
+        contract limits from Evaluation carry through. Parameter Signature 5k Signature 10k Signature
+        20k Starting balance $0 $0 $0 Max Loss Limit $250 (static) $500 (static) $1,000 (static) Daily
+        Loss Limit None None None Consistency None None None Daily profit cap $2,500 $5,000 $10,000 Max
+        contracts 5 micros · no minis 10 micros · no minis 20 micros · no minis News trading Allowed Allowed
+        Allowed Inactivity 7 calendar days 7 calendar days 7 calendar days Active accounts 1 Signature
+        Account (Evaluation or Sim Funded)
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: Sim Funded stage parameters
+      synthetic: false
+    evidence: assumption
+    assumption:
+      name: unspecified_failure_frequency_is_intraday
+      assumption_kind: section7_default
+      rationale: 'The Signature pages state the maximum loss as static and never state when it is tested.
+        ADR-0107 section 7 default for a failure threshold: intraday, on equity, so an open position deep
+        underwater breaches even if the account recovers by the close.'
+  - kind: max_contracts
+    rule_id: funded_max_contracts
+    description: 5 micros and no minis (the same weighted limit as the evaluation), so a mini target is
+      clipped.
+    limit: '0.5'
+    comparison: <=
+    action: clip
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Max contracts 5 micros · no minis 10 micros · no minis 20 micros · no minis
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: parameter table, Max contracts row (10 / 20 / 5 micros; the weighted limit 1 / 2 / 0.5
+        is 0.1 per micro)
+      synthetic: false
+    evidence: official_quote
+  - kind: flat_by
+    rule_id: funded_flat_by_ny_close
+    description: 'Every position is closed 50 minutes before the scheduled session close. The firm states
+      its trading day as the 6:00 PM EST Globex open to "the New York session closes at 4:10 PM EST" and
+      the CME session this engine reads closes at 5:00 PM ET, so 4:10 PM ET is 50 minutes before the session
+      end. Declared session-relative so the clock moves with the calendar, so on a half day whose close
+      is 13:15 ET the flat is 12:25 ET instead of a 4:10 PM clock that the session has already passed.
+      The page writes EST; modeled as US Eastern time (DST included). The session-relative reading is
+      the owner''s decision of 2026-11-24 (assumption_kind: owner_decision, delegated to the coordinator,
+      packet F.31) and the half-day inequality is the material not_modeled entry holiday_early_close_is_the_traders_job.'
+    minutes_before_session_end: 50
+    comparison: '>='
+    action: auto_liquidate
+    source:
+      url: https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade
+      quote: Trades may be placed beginning at 6:00 PM EST when the Globex session opens and can remain
+        open until the New York session closes at 4:10 PM EST.
+      snapshot_sha256: 4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1
+      retrieved_at: '2026-12-31T05:04:26Z'
+      section: Permitted Times to Trade
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade
+      quote: During holiday trading hours, auto-liquidation will not occur at the half-time market close,
+        and the trader is responsible for closing the positions.
+      snapshot_sha256: 4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1
+      retrieved_at: '2026-12-31T05:04:26Z'
+      section: Permitted Times to Trade, holiday trading hours
+      synthetic: false
+    - url: https://help.myfundedfutures.com/en/articles/9735811-futures-instrument-list
+      quote: 'E-mini S&P 500 ES Sunday - Friday 17:00 - 16:00 CT Daily Break: 16:00 - 17:00 CT'
+      snapshot_sha256: 6b0f461035b7b2aa3fb821073248c764f100f51973ab849c50279f9b94097c5f
+      retrieved_at: '2026-12-31T05:04:12Z'
+      section: 'Futures Instrument List, Trading Hours column: the CME session runs 17:00-16:00 CT, so
+        it closes at 16:00 CT = 17:00 ET, the instant the 50 minutes are counted back from'
+      synthetic: false
+    assumptions:
+    - name: session_relative_flat_follows_the_cme_early_close
+      rationale: 'The firm states a fixed 4:10 PM ET clock ("can remain open until the New York session
+        closes at 4:10 PM EST") and the model keeps the 50 minutes fixed against the CME session close
+        (17:00-16:00 CT, i.e. 5:00 PM ET), so a 13:15 ET half day closes positions at 12:25 ET instead
+        of 4:10 PM. Reading the clock as session-relative is the owner''s decision of 2026-11-24 (assumption_kind:
+        owner_decision, delegated to the coordinator, packet F.31): it closes EARLIER on a half day, which
+        is the stricter direction, and the untraded half of the rule is the material not_modeled entry
+        holiday_early_close_is_the_traders_job.'
+      assumption_kind: owner_decision
+  - kind: inactivity
+    rule_id: funded_inactivity_7_calendar_days
+    description: 'An account with no trade for 7 consecutive calendar days may be closed, and on a Sim
+      Funded account the breach forfeits all profits. Counted in calendar days in a rolling window from
+      the last trading day. Action fail is the owner''s provisional conservative reading of "could be
+      closed" (packet F.27, assumption_kind: provisional_conservative): the page''s purchase-date condition
+      (the one-time payment model effective 2026-08-25) is met by the new account this review simulates,
+      and the forfeiture of profits on a Sim Funded breach makes a closure the pessimistic reading.'
+    max_gap: 7
+    unit: calendar_days
+    rolling_window: true
+    observed: eod
+    comparison: '>='
+    action: fail
+    source:
+      url: https://help.myfundedfutures.com/en/articles/16596524-inactivity-rule-one-time-payment-model
+      quote: If a trader does not place a trade for 7 consecutive calendar days , the account could be
+        closed. This includes simulated funded accounts.
+      snapshot_sha256: ff9ad045a2d2f0a3d3763771f023495d8e7b025b7fa93e9520a38179080e9951
+      retrieved_at: '2026-12-31T05:04:08Z'
+      section: Inactivity Rule Changes (Effective August 25th)
+      synthetic: false
+    evidence: official_quote
+    supporting_sources:
+    - url: https://help.myfundedfutures.com/en/articles/16596524-inactivity-rule-one-time-payment-model
+      quote: Effective August 25, 2026, MyFundedFutures will transition to a one-time payment model for
+        all new evaluation purchases.
+      snapshot_sha256: ff9ad045a2d2f0a3d3763771f023495d8e7b025b7fa93e9520a38179080e9951
+      retrieved_at: '2026-12-31T05:04:08Z'
+      section: Inactivity Rule - One-Time Payment Model, the purchase-date condition
+      synthetic: false
+    assumptions:
+    - name: inactivity_closure_is_a_fail
+      rationale: 'The page says the account "could be closed", not that it is closed automatically, and
+        its policy applies only to accounts bought under the one-time payment model effective 2026-08-25
+        ("If you''re a current subscriber, nothing changes"). The account this review simulates is a new
+        one-time-payment purchase made after that date, so the policy applies to it and a closure is modelled
+        as the hard end of the account (action: fail) rather than as a warning. The pessimistic reading
+        is the owner''s decision of 2026-11-24 (assumption_kind: provisional_conservative, delegated to
+        the coordinator, packet F.27).'
+      assumption_kind: provisional_conservative
+  - kind: daily_profit_cap
+    rule_id: funded_daily_profit_cap
+    description: Net realized profit above the daily cap in a single trading day is forfeited and cannot
+      be withdrawn; anything at or under the cap stays available under the normal payout rules. Modeled
+      as a per-rule-day cap on credited profit whose excess is forfeited.
+    amount_usd: '2500'
+    basis: balance
+    evaluated: eod
+    comparison: '>='
+    action: forfeit_excess
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: 'Daily profit cap On a Sim Funded account, net realized profit above the daily cap in a single
+        trading day is forfeited and cannot be withdrawn: Signature 5k: $2,500 Signature 10k: $5,000 Signature
+        20k: $10,000 Anything at or under the cap for that day remains available under normal payout rules.'
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: Daily profit cap
+      synthetic: false
+    evidence: official_quote
+  - kind: payout
+    rule_id: payout
+    description: 'Payouts anytime with no waiting period, buffer or qualifying days: withdrawable is the
+      whole net profit above $0 and the trader may request all or part of it. Minimum request $100, 80/20
+      split, and requests are gross profits before the split. No per-request ceiling is stated aside from
+      "all or part", so max_usd is unlimited. Base plan split is 80/20; the 90/10 and 95/5 profit-split
+      add-ons sold at checkout from 2026-12-17 are optional purchases recorded in RESEARCH.md, not modelled
+      here.'
+    min_days_since_last: 0
+    min_profitable_days: 0
+    min_traded_days: 0
+    min_day_profit_usd: '0'
+    window: all_time
+    buffer_usd: '0'
+    split: '0.8'
+    min_usd: '100'
+    max_usd: unlimited
+    max_payouts: null
+    min_profit_since_last_usd: '0'
+    first_payout_after_calendar_days: null
+    threshold_after_payout: unchanged
+    source:
+      url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+      quote: Payout policy (Sim Funded) Parameter Signature Plans Profit split * 80/20 * 90/10 or 95/5
+        available as add-ons When you can request Anytime What you can request Net profits above $0 —
+        all or part Minimum request Signature 10k and 20k - $250 Signature 5k - $100 All requests are
+        gross profits before profit split. Waiting period / buffer / qualifying days None
+      snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+      retrieved_at: '2026-12-31T05:04:40Z'
+      section: Payout policy (Sim Funded)
+      synthetic: false
+    evidence: official_quote
+    comparison: '>='
+    action: withdraw
+  pass_conditions: []
+  max_calendar_days: null
+  max_trading_days: null
+  fees: []
+not_modeled:
+- rule: sub_minute_holding_and_micro_scalping
+  description: 'Material. MFFU prohibits high-frequency trading and any exploitation of the simulated
+    fill engine, which targets holdings shorter than a bar. The simulator reads OHLC bars, so a holding
+    time below the bar cannot be measured and a micro-scalping pattern is invisible: the model can keep
+    an account whose real holding-time would be refused, and it cannot fail a sub-minute rule the firm
+    would enforce.'
+  materiality: material
+  source:
+    url: https://help.myfundedfutures.com/en/articles/8444599-fair-play-and-prohibited-trading-practices
+    quote: High-frequency Trading is not allowed on our plans.
+    snapshot_sha256: 046611b1701a17dd72200b4063aad200ae284b1f811ac6b21c1d42585f5fa175
+    retrieved_at: '2026-12-31T05:04:33Z'
+    section: 'Section 1: Automated Trading Protocols'
+    synthetic: false
+- rule: price_limit_2pct_prohibition
+  description: 'Material. Trading is prohibited while a product trades within 2% of its CME price limit,
+    on Sim Funded and Live accounts (the firm says equity index price limits are suspended for it in that
+    band). The ruleset holds no price-limit bands, so a bar in a limit move stays tradable here and a
+    strategy that trades a limit day would differ. The 2024 ES audit in the review''s reference run (ES
+    never traded at its CME price limit in 2024) is not the firm''s band test: the rule is about trading
+    while the product is within 2% of the limit, which an audit of limit hits does not measure. The entry
+    therefore stays material (packet F.20, delegated to the coordinator 2026-11-24).'
+  materiality: material
+  source:
+    url: https://help.myfundedfutures.com/en/articles/9698984-2-price-limit-rule
+    quote: we enforce strict guidelines to prevent trading when a product is within 2% of a CME price
+      limit .
+    snapshot_sha256: d81900454d46d441cab82e3f6ee64e35d365008915173d25aff6beb873ac3250
+    retrieved_at: '2026-12-31T05:04:29Z'
+    section: 2% Price Limit Rule
+    synthetic: false
+- rule: cross_account_hedging
+  description: Immaterial. The firm's hedging ban extends to the CME Rule 534 guideline against hedging
+    across accounts. One simulated attempt is one account, so a cross-account hedge cannot exist inside
+    it and the ban cannot change a simulated outcome.
+  materiality: immaterial
+  source:
+    url: https://help.myfundedfutures.com/en/articles/12011241-hedging-what-you-should-know
+    quote: 'Note: All traders must abide by the CME guidelines on hedging.'
+    snapshot_sha256: 308c02c8ada0b208221eac9c51700669733998abde68b5535bdac915e828ccd1
+    retrieved_at: '2026-12-31T05:03:22Z'
+    section: Hedging - What You Should Know
+    synthetic: false
+  becomes_immaterial_if: 'becomes material if several accounts, copy trading or coordinated strategies
+    are simulated: a trade copier that mirrors one of the trader''s own accounts onto another can hold
+    opposite exposure on the same underlying across the two, which is exactly the cross-account hedge
+    this entry does not model (packet F.9 and F.30, delegated to the coordinator 2026-11-24)'
+- rule: holiday_early_close_is_the_traders_job
+  description: Material. The flat clock now follows the CME calendar's own early close, but the firm does
+    not liquidate anyone at the half-day close - the trader is responsible for being flat and holding
+    past it breaches the account - while flat_by liquidates for the trader. So where a real account that
+    held into a half-day close would be breached, this model closes the position 50 minutes before it
+    and the attempt can survive.
+  materiality: material
+  source:
+    url: https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade
+    quote: During holiday trading hours, auto-liquidation will not occur at the half-time market close,
+      and the trader is responsible for closing the positions.
+    snapshot_sha256: 4a260ef577b0ff77743ae81e818772c9f834de2776f17886eb73809de3b2f5c1
+    retrieved_at: '2026-12-31T05:04:26Z'
+    section: Permitted Times to Trade
+    synthetic: false
+- rule: discretionary_news_trading_practices
+  description: 'Material. Beyond the Tier 1 windows, the firm prohibits news strategies as such: straddles
+    or strangles around an immediate news burst, and masking a news trade as a standard strategy, "for
+    all news releases" on every account. That is a judgement about intent and cannot be decided from OHLC
+    bars or from a calendar window, so it is declared here and never enforced mechanically.'
+  materiality: material
+  source:
+    url: https://help.myfundedfutures.com/en/articles/8230009-news-trading-policy
+    quote: Utilizing strategies that exploit immediate news bursts, such as straddles or strangles. Masking
+      news trades as standard strategies. These prohibitions are in effect for all news releases.
+    snapshot_sha256: 97b7217769576c8e4bda3008a34cd5f5da39896d0e23e553e2ebc915f1b3913a
+    retrieved_at: '2026-12-31T05:04:15Z'
+    section: Prohibited News Trading Activities
+    synthetic: false
+- rule: active_account_count_limit
+  description: Immaterial. One active Signature account at a time, evaluation or Sim Funded. A single
+    simulated attempt is one account, so the cap cannot change its outcome.
+  materiality: immaterial
+  source:
+    url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+    quote: Active accounts 1 Signature Account (Evaluation or Sim Funded)
+    snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+    retrieved_at: '2026-12-31T05:04:40Z'
+    section: Sim Funded stage parameters, Active accounts
+    synthetic: false
+- rule: live_eligibility_after_five_payouts
+  description: Immaterial. A live account becomes available after 5 approved payouts or $5,000 requested,
+    at 40% of the requested total capped at $2,000. That transition ends the simulated stage and is not
+    a pass condition, so no rule kind expresses it.
+  materiality: immaterial
+  source:
+    url: https://help.myfundedfutures.com/en/articles/18543937-signature-plans-a-comprehensive-guide
+    quote: You become eligible for a Live account after 5 approved payouts or $5,000 total requested
+    snapshot_sha256: dd65778abd97c372ccd2fd4d8223b3ae47927a3aad6b02d684d200c5aee62028
+    retrieved_at: '2026-12-31T05:04:40Z'
+    section: Transition to Live
+    synthetic: false
+- rule: signature_evaluation_minimum_trading_days
+  description: 'Immaterial. The Signature plans page lists "Minimum trading days 1" in every Evaluation
+    card and its FAQ says "One day in the evaluation", while the Signature guide''s Evaluation stage table
+    prints "Minimum trading days None None None" and says "There is no minimum trading-day requirement".
+    Modelled with no minimum-trading-day rule, as the guide states and as v1 does: a one-trading-day floor
+    cannot change a simulated outcome because reaching the profit target needs at least one executed trade,
+    and the trade date of that trade already counts as a trading day. Recorded for the owner; no rule,
+    conflict or sensitivity scenario is added because the field would have no effect in the engine.'
+  materiality: immaterial
+  source:
+    url: https://myfundedfutures.com/plans/signature
+    quote: Minimum trading days 1
+    snapshot_sha256: e69a46fbc1ed54177eee14974ce2aea39008d837483bc309d04b55d245a84cca
+    retrieved_at: '2026-12-31T05:04:57Z'
+    section: 'Signature plan page, Evaluation card: Minimum trading days 1'
+    synthetic: false
+- rule: signature_christmas_promo_no_daily_profit_cap
+  description: 'Material. The Signature plans page advertises "No daily profit cap on Signature until
+    Jan 7 (ET)" (the banner title changed; only this stable sentence is quoted), and marks each plan card "Profit cap removed", while the Signature
+    guide keeps the Sim Funded daily profit cap ($2,500 / $5,000 / $10,000; net realized profit above
+    the cap in a single trading day is forfeited and cannot be withdrawn). A temporary removal of the
+    cap cannot be expressed by the promotion schema, which replaces a numeric field with a number or multiplier
+    and cannot delete the daily_profit_cap rule, so the modelled plan keeps the guide''s cap (the restrictive
+    reading) and this entry records the discrepancy. A trader under the promo could withdraw profits that
+    the cap forfeits between 2026-12-31 and 2027-01-07.'
+  materiality: material
+  source:
+    url: https://myfundedfutures.com/plans/signature
+    quote: No daily profit cap on Signature until Jan 7 (ET).
+    snapshot_sha256: 993c816ed8ab032c89165afe6a5f10300a35b01d841580965b36c1ab21e353fe
+    retrieved_at: '2026-12-31T19:07:01Z'
+    section: Signature plan page, promo banner (the stable sentence)
+    synthetic: false

@@ -1,12 +1,12 @@
 # MyFundedFutures - prop-firm research notes (C7b, `firm_slug: mffu`, schema v2, vocabulary round 2)
 
-40 ruleset files: 20 v2 files (`*.v2.yaml`, re-sourced 2026-12-31, **follows ADR-0119**; section 13)
-and the immutable 20 v1 files they supersede. All are at **schema version 2** and all
-`verification.status: unverified`: only the owner confirms a ruleset (`crucible prop confirm`, an
-interactive TTY step). Every value below is quoted from an official public page saved byte-for-byte
-under `D:\proyectos\crucible-notes\internal\prop_snapshots\mffu\`; a value the page does not state is
-either a named `assumption` or a `not_modeled` entry, never a guess. Sections 0-12 are the v1
-record; section 13 is the v2 pass.
+50 ruleset files: 20 v1 files, 20 v2 files (`*.v2.yaml`, re-sourced 2026-12-31, **follows ADR-0119**;
+section 13) and 10 v3 files (`*.v3.yaml`, 2026-12-31 corrections; section 14). All are at
+**schema version 2** and all `verification.status: unverified`: only the owner confirms a ruleset
+(`crucible prop confirm`, an interactive TTY step). Every value below is quoted from an official
+public page saved byte-for-byte under `D:\proyectos\crucible-notes\internal\prop_snapshots\mffu\`;
+a value the page does not state is either a named `assumption` or a `not_modeled` entry, never a
+guess. Sections 0-12 are the v1 record; section 13 is the v2 pass.
 
 ## 0. What changed, and in which pass
 
@@ -1826,3 +1826,97 @@ reason no longer holds: the v2 files are fully re-sourced and verifiable. They r
 **unverified** because only the owner confirms a ruleset (the delegated one-off confirmation of
 2026-12-30 did not cover MFFU, and no `crucible prop confirm` was run in this pass). The three
 ruleset_ids are kept, and the remaining open questions in 13.5 remain for the owner.
+
+## 14. v3 rulesets (2026-12-31, follows ADR-0119)
+
+The review of the 2026-12-31 v2 files found three MFFU corrections; each is a new
+`<id>.v3.yaml` beside the immutable v1 and v2 files:
+
+- A: the 5 Builder files (`mffu-builder-25k`, `-50k`, `-50k-addon`, `-100k`, `-150k`) declare
+  the funded drawdown lock as `on: [hwm, first_payout]` with `at_offset_usd` = the file's own
+  MLL + 100 (1100 / 2100 / 1600 / 3100 / 4600) and `locked_offset_usd: 100`. The guide's Account
+  Rules section (after the Sim Funded table and payout example, so it is the funded account's
+  rule; the 50k guide covers both the Default and Add-On columns) states "The MLL locks permanently
+  once it reaches $100 above the starting balance. From that point, it does not trail further."
+  and the payout policy overview's Builder section states "After your first payout, the Max Loss
+  Limit resets to $100"; both are quoted as supporting sources. Topstep's XFA files declare the
+  same two-trigger list (`on: [hwm, first_payout]`) and `mffu-rapid-*` uses the `at_offset_usd` /
+  `locked_offset_usd` form; the funded phase starts at $0, so the locked floor is +$100.
+- D: the 3 Signature files (`mffu-studio001-10k`, `-002-20k`, `-003-5k`) quote only the stable
+  sentence "No daily profit cap on Signature until Jan 7 (ET)." The live page now shows a
+  different banner title ("Limited time promo Get paid up to $100K"); the v2 quote with the old
+  title no longer exists. The entry's description no longer repeats the changed title.
+- E: the 2 Rapid EOD DLL files (`mffu-rapideod-25k-dll`, `-50k-dll`) declare the evaluation fee
+  ($162.00 / $275.00) as the assumption `dll_plan_fee_is_the_plain_plan_price`: the plans page
+  price is the plain Rapid EOD plan's price, the DLL guide says "The default is No DLL, at the
+  updated price" and publishes no DLL price. Direction: if the DLL version costs more the model
+  understates the fee (net cash overstated); if it costs less the model overstates the fee. The
+  assumption kind is `provisional_conservative`.
+
+All 10 v3 files are `unverified`; no sidecar was written and no `crucible prop confirm` ran. The
+20 v1 files, the 20 v2 files and the 8 verified v2 MFFU files (`rapid-*`, `rapideod-*` without DLL)
+are untouched.
+
+### 14.1 Snapshots saved for this pass
+
+Saved byte-for-byte under `D:\proyectos\crucible-notes\internal\prop_snapshots\mffu\` as new dated
+files `20261231_v3_*.html` (never overwriting an earlier file), fetched 2026-12-31 UTC with the
+generic client name `generic-client/1.0`, 2.5 s between requests, no login, form, checkout or
+contact, all HTTP 200; manifest `20261231_v3_fetch_manifest.json`. All 25 URLs cited by the 14
+unconfirmed latest MFFU rulesets were fetched; the v3 files cite these 7:
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261231_v3_art_builder25k.html` | https://help.myfundedfutures.com/en/articles/17036130-builder-plan-25k-a-comprehensive-look | `5ecc27e11b781d5799179a165b84a25f80abca9846b5013d9139a09b4f5fcc03` | 2026-12-31T19:06:20Z |
+| `20261231_v3_art_builder50k.html` | https://help.myfundedfutures.com/en/articles/14290805-builder-plan-50k-a-comprehensive-guide | `2aa9f659b2c7940b5061b89db55bc48e919d8ea6e1fd52df16da0d2cd645c47d` | 2026-12-31T19:06:08Z |
+| `20261231_v3_art_builder100k.html` | https://help.myfundedfutures.com/en/articles/17005296-builder-plan-100k-comprehensive-guide | `0e541c56ce23022442871ff8b376010f33095fba102951d8626ebe317342e098` | 2026-12-31T19:06:14Z |
+| `20261231_v3_art_builder150k.html` | https://help.myfundedfutures.com/en/articles/17035331-builder-plan-150k-comprehensive-guide | `6e3e94df72c40ff03fcb86b1a2076d3693e794443d8096f3b7fc14d828b177a5` | 2026-12-31T19:06:17Z |
+| `20261231_v3_art_payout_policy.html` | https://help.myfundedfutures.com/en/articles/13745661-payout-policy-overview-best-and-fastest-prop-firm-payouts | `e7627a35a41929c139489966315b56e42280cc88143a297f314ca83430d92b0a` | 2026-12-31T19:06:05Z |
+| `20261231_v3_art_rapideod_dll.html` | https://help.myfundedfutures.com/en/articles/18337038-rapid-eod-with-dll-a-detailed-look | `491b067f88c7160c971ef13221fb97294c84242c89197c91a96218825cd0ead4` | 2026-12-31T19:06:26Z |
+| `20261231_v3_plans_signature.html` | https://myfundedfutures.com/plans/signature | `993c816ed8ab032c89165afe6a5f10300a35b01d841580965b36c1ab21e353fe` | 2026-12-31T19:07:01Z |
+
+### 14.2 v2 -> v3 value table (only these fields differ)
+
+| file(s) | field | v2 | v3 | source | direction |
+|---|---|---|---|---|---|
+| `mffu-builder-{25k,50k,50k-addon,100k,150k}` | funded `lock` | `on: [first_payout]`, `locked_offset_usd: 100` | `on: [hwm, first_payout]`, `at_offset_usd`: 1100 / 2100 / 1600 / 3100 / 4600, `locked_offset_usd: 100` | Builder guide lock sentence + payout policy reset sentence | higher floor earlier (locks at +$100 as soon as the HWM reaches MLL+100, before any payout); fewer survives between lock point and first payout |
+| `mffu-builder-*` | funded `description`, `supporting_sources` | first-payout lock only | both triggers; adds the guide and payout-policy quotes | same pages | none beyond the lock |
+| `mffu-studio{001-10k,002-20k,003-5k}` | `not_modeled.signature_christmas_promo_no_daily_profit_cap.source.quote` (and description wording) | "Christmas promo Get paid up to $100K No daily profit cap on Signature until Jan 7 (ET)." | "No daily profit cap on Signature until Jan 7 (ET)." | live `/plans/signature` now shows "Limited time promo" | none: quote only |
+| `mffu-rapideod-{25k,50k}-dll` | `evaluation_fee` evidence and assumption | `evidence: official_quote`, no assumption | `evidence: assumption`, `dll_plan_fee_is_the_plain_plan_price` ($162.00 / $275.00 unchanged), guide quote as supporting source | DLL guide "The default is No DLL, at the updated price" + plans page plain price | none in the model; if the DLL version's real price is higher the fee is understated, if lower it is overstated (no published DLL price) |
+
+Every other field (instruments, commissions, targets, drawdown amounts, payouts, fees, other
+quotes and sources) is unchanged from v2; only `version` moved 2 -> 3 and the new supporting
+citations carry the 20261231_v3 snapshots. `tests/unit/test_prop_v3_corrections.py` asserts this
+per-field diff.
+
+### 14.3 Same-mistake search over the 14 unconfirmed MFFU files
+
+- The 4 `mffu-pro-*` files have a funded lock on `[first_payout]` only. That is what the Pro page
+  says: its FAQ states "After your first approved payout, the MLL locks permanently at your
+  starting balance plus $100 and stops trailing entirely. Until that first payout, the MLL
+  continues to trail each time you set a new EOD equity high." No `hwm` trigger is missing there.
+  Their evaluation lock `[hwm]` at MLL+100 and their fees (265 / 401 / 557 with the CLUB 40% and
+  first-evaluation 50% promotions declared) agree with the plans page; stale wording only:
+  `active_account_count_limit` still says "effective 2026-11-23 (one day after this file's
+  as_of)" although v2 `as_of` is 2026-12-31 (immaterial entry, not edited).
+- The 2 `mffu-rapideod-*-dll` files (and the confirmed `mffu-rapideod-*` without DLL) declare the
+  funded lock on `[hwm]` only, while the Rapid EOD plans page's embedded product config carries
+  `moveMllToLockOnFirstPayout: true` (with `fundedMaxDrawdownLimit: 100`). The visible DLL guide
+  states only "The MLL trails EOD and locks at +$100"; the hwm lock point is the buffer threshold
+  (MLL + $100), so a payout cannot occur before it and the outcome is unchanged. Reported as a
+  declaration doubt, not edited in the 19.
+- The same page's preview table prints "Drawdown Floor Max Loss threshold stops at $0" beside the
+  "MLL Locks At +$100" table; pre-existing, the locked floor is kept at +$100 as the DLL article
+  and the plans page config (`fundedMaxDrawdownLimit: 100`) state. Reported, not edited.
+- MFFU's site header carries the CLUB 40% and first-evaluation 50% promotions on every plan page;
+  every unconfirmed file already declares both on its evaluation fee, and no other price or
+  discount is published for the 10 files corrected here or the 4 Pro files.
+
+### 14.4 Verification of v3
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
+exits 0 on all 10 MFFU v3 files (and on the 6 Topstep and 3 FundedNext v3 files separately).
+`tests/unit/test_prop_v3_corrections.py` asserts the per-field diff v2 -> v3, the A lock engine
+runs, its other-field values and the verified-set count; `tests/unit/test_prop_mffu_v2.py` and
+the rest of the suite keep passing. No engine code, example or golden fixture changed; no
+`*.verification.yaml` was written; no `crucible prop confirm` was run.

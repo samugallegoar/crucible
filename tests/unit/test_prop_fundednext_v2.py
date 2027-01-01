@@ -582,12 +582,12 @@ def test_the_inactivity_pause_is_recorded_and_direct_carries_the_weekly_wording(
             assert _rule(ruleset, rule_id, phase_id).max_gap == 30
 
 
-def test_confirm_review_selects_the_3_unconfirmed_v2_files_and_skips_the_12_verified() -> None:
+def test_confirm_review_selects_the_3_unconfirmed_latest_files_and_skips_the_12_verified() -> None:
     root = ROOT / "rulesets" / "prop"
     plan = prepare_batch(firm="fundednext", root=root)
     unconfirmed = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
     assert {entry.path.name for entry in plan.pending} == {
-        f"{ruleset_id}.v2.yaml" for ruleset_id in unconfirmed
+        f"{ruleset_id}.v3.yaml" for ruleset_id in unconfirmed
     }
     assert len(plan.pending) == 3
     assert {entry.path.name for entry in plan.skipped} == {
@@ -596,15 +596,15 @@ def test_confirm_review_selects_the_3_unconfirmed_v2_files_and_skips_the_12_veri
     assert len(plan.skipped) == 12
     assert {item.path.name for item in plan.left_out} == {
         f"{ruleset_id}.v1.yaml" for ruleset_id in EXPECTED
-    }
-    assert len(plan.left_out) == 12
+    } | {f"{ruleset_id}.v2.yaml" for ruleset_id in unconfirmed}
+    assert len(plan.left_out) == 15
     out = StringIO()
     result = confirm_batch(firm="fundednext", root=root, stdout=out, review_only=True)
     text = out.getvalue()
     assert result.written == ()
     assert "batch review: firm FundedNext, 3 ruleset(s)" in text
     assert "Skipped (already verified): 12" in text
-    assert "Left out (superseded): 12 file(s)" in text
+    assert "Left out (superseded): 15 file(s)" in text
     assert "fundednext-futures-flex-50k v1" in text
 
 

@@ -355,4 +355,4 @@ def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
         verdict = prop_verdict(_inputs(ruleset_unverified=not loaded.verified), _reference())
         assert ("ruleset_unverified" in verdict.blockers) is not confirmed, path
         assert (verdict.level == SOME_EVIDENCE) is confirmed, path
-    assert (verified, len(rulesets) - verified) == (47 + 39, 265 - 47 - 39)
+    assert (verified, len(rulesets) - verified) == (47 + 39, 284 - 47 - 39)
