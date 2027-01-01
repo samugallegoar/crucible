@@ -25,6 +25,7 @@ UTC int64 nanoseconds, ``trade_date`` a Globex trade date (a day label, never an
 from __future__ import annotations
 
 import datetime as dt
+from collections import deque
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import TYPE_CHECKING
@@ -263,6 +264,55 @@ def build_marks(
 def _int64_series(frame: pl.DataFrame, column: str) -> pl.Series:
     """``frame[column]`` as an ``Int64`` series (the artifact's timestamp dtype)."""
     return pl.Series(frame[column].to_list(), dtype=pl.Int64)
+
+
+_ROLL_FILL_KINDS = frozenset({"roll_close", "roll_open"})
+"""Fill kinds that roll a position: they are not entries or exits (ADR-0124)."""
+
+
+def count_round_trips(fills: pl.DataFrame) -> int:
+    """Completed round trips in ``fills``: FIFO over the fills with roll legs excluded.
+
+    A completed round trip is one FIFO match of an opened lot against an opposing fill; a lot of
+    two contracts closed by one exit fill is one round trip, while two entry lots closed by one
+    exit fill are two. A position carried through a roll is one round trip, not two: ``roll_close``
+    and ``roll_open`` rows are skipped, so the original lot remains open across the roll and its
+    eventual exit closes it once. A position still open at the end is not completed.
+
+    Timing: the rows must be in fill order (the order ``fills.parquet`` writes them); the count is
+    a pure function of the frame. Units: completed round trips (count). Pessimism: roll legs are
+    excluded and an open lot never counts as a round trip, so the count can only be lower, never
+    higher, than a count that includes roll legs or the open position.
+
+    This helper is deliberately not wired into ``build_metrics`` yet: adding ``round_trips`` to a
+    sealed run's ``metrics.json`` changes the artifact seal and id (ADR-0124 decision 7).
+    """
+    missing = [name for name in ("kind", "quantity") if name not in fills.columns]
+    if missing:
+        msg = (
+            f"fills lack {missing}: a completed round trip needs each fill's kind and signed "
+            "quantity"
+        )
+        raise DataQualityError(msg)
+    lots: deque[int] = deque()
+    completed = 0
+    for kind, quantity in fills.select("kind", "quantity").iter_rows():
+        if kind in _ROLL_FILL_KINDS:
+            continue
+        signed = int(quantity)
+        while signed != 0:
+            if not lots or (lots[0] > 0) == (signed > 0):
+                lots.append(signed)
+                break
+            lot = lots.popleft()
+            matched = min(abs(signed), abs(lot))
+            completed += 1
+            direction = 1 if lot > 0 else -1
+            remainder = lot + matched * -direction
+            if remainder:
+                lots.appendleft(remainder)
+            signed += matched * direction
+    return completed
 
 
 def build_fills(*, fills: pl.DataFrame, marks: pl.DataFrame) -> pl.DataFrame:
@@ -630,4 +680,5 @@ __all__ = [
     "build_metrics",
     "build_rolls",
     "check_daily_ledger",
+    "count_round_trips",
 ]
