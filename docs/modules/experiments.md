@@ -56,11 +56,13 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   - **Interfaces:** `crucible futures run|check|batch|walkforward|compare|trials` and MCP
     `crucible_futures_run|check|batch|walkforward|compare|trials`.
     The schemas are in `docs/SCHEMAS.md`, and the marking policy is in the manifest.
-- `futures_artifacts.py` `count_round_trips(fills)` (C7f, ADR-0124): the pure FIFO completed
-  round-trip count over fills, with `roll_close`/`roll_open` legs excluded so a position carried
-  through a roll is one round trip, not two, and a position still open at the end is not completed.
-  It is not yet wired into `build_metrics` or a sealed artifact (that would change the seal and
-  artifact id).
+- `futures_artifacts.py` `count_round_trips(fills)` and `sealed_round_trips(run_dir)` (C7f,
+  ADR-0124): the pure FIFO completed round-trip count over fills, with `roll_close`/`roll_open`
+  legs excluded so a position carried through a roll is one round trip, not two, and a position
+  still open at the end is not completed; `sealed_round_trips` reads a sealed run's
+  `fills.parquet` and returns `(count, None)` or `(None, reason)` when the file is unreadable.
+  It is deliberately not added to `build_metrics` / `metrics.json` (that would move every seal and
+  `ART-` id); the futures document and the carriers derive it from the sealed fills instead.
 - `futures_stats.py` — the futures statistics (C6a, ADR-0103): the ONE returns function and the
   inferential report every futures path (standalone, batch, walk-forward, comparison) reads.
   - **`daily_returns(daily, *, initial_capital, calendar, window) -> ReturnsSeries`**: the daily
@@ -148,35 +150,44 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   a pure function of sealed numbers returning `FuturesVerdict` (level, fixed wording, sorted
   blockers, flags and `compared`), composed through `VerdictMonotonicity` (I17). Levels are
   `some_evidence`, `not_conclusive`, `no_edge_detected`; blockers include `dsr_unavailable`,
-  `dsr_low`, `dsr_low_home_wide`, `no_interval`, `ci_includes_zero`, `very_few_round_trips`,
-  `few_round_trips`, `very_short_sample`, `short_sample`, `commission_only_costs`,
-  `signal_bar_close_fills`, `interval_confidence_too_low` and `contaminated`; flags include
-  `wide_interval`, `multiple_trials`, `declared_trials_below_registry`, `home_wide_not_assessed`,
-  `null_not_assessed`, `family_seen_oos_dates`, `prior_runs_not_checkable`, `resampled_bars`,
-  `reference_roll_approximation` and `unverified_sessions`. `total_trials_for(registry, declared)`
-  uses the larger of the two counts and refuses a declared value below 1.
-- `futures_document.py` — the futures-run document (ADR-0097): `futures_document(run_dir)` builds
-  one versioned document (`FUTURES_DOCUMENT_SCHEMA_VERSION`) from the sealed run directory alone
-  (manifest + metrics, after `verify_artifact`), so `futures run --json`, `futures run`'s human
-  output, `artifact show` and the MCP tools all emit the same document. It carries the identity,
-  the window, the datasets, the approximations, a **null verdict with a reason**
-  (`VERDICT_REASON_CODES`, today only `robustness_not_assessed`, plus the `backtest`
-  `VERDICT_VOCABULARY`), and
-  every metric as `{value, ci_low, ci_high, assessment, unit}` where `assessment` is a closed set
-  (`METRIC_ASSESSMENTS`: `descriptive`, `inferential`, `statistical`) — a descriptive metric must
-  have null intervals and an inferential one may carry them, and an inferential metric with a null
-  value must state a `reason` — plus (C6a) a `statistics` block: the returns convention, the
-  annualization, the bootstrap recipe (rng, seed, block policy and length, resamples, confidence),
-  the family's `trials` counts, the `candidate_id`, `missing_sessions`, `zero_position_days` and
-  the IC record (`horizon_bars`, `days`, `pairs`, `by_month`, `reason`). A manifest written before
-  C6a has no block and the document reports `statistics: null`. It refuses (a) a directory that is
-  not a futures run, (b) one whose seal does not verify, (c) a descriptive metric that claims an
-  interval, (d) a metric with half an interval and (e) a null inferential metric with no reason.
-  Its JSON Schema is the output kind `futures-run-document`; `verdict_document` and `metric_document` hold the invariants.
-  Since C5a (ADR-0100) the document also carries `fidelity` `{resolution, cost_detail, preset,
-  table_version, resampled, dropped_off_schedule, partial_buckets}`; adding the key is additive, so
-  `FUTURES_DOCUMENT_SCHEMA_VERSION` stays 1, and a manifest written before C5a (no `fidelity` key)
-  reads as `1m` + `full` (`DEFAULT_FIDELITY`).
+  `dsr_low`, `dsr_low_home_wide`, `no_interval`, `ci_includes_zero`, `round_trips_unavailable`,
+  `very_few_round_trips`, `few_round_trips`, `very_short_sample`, `short_sample`,
+  `commission_only_costs`, `signal_bar_close_fills`, `interval_confidence_too_low` and
+  `contaminated`; flags include `wide_interval`, `multiple_trials`,
+  `declared_trials_below_registry`, `home_wide_not_assessed`, `null_not_assessed`,
+  `family_seen_oos_dates`, `prior_runs_not_checkable`, `resampled_bars`,
+  `reference_roll_approximation` and `unverified_sessions`. Every numeric input is checked finite
+  (NaN/infinity raises `ConfigurationError` naming the field). `total_trials_for(registry,
+  declared)` uses the larger of the two counts and refuses a declared value below 1; a null DSR
+  (`dsr_unavailable`) can never yield a positive level. `FuturesVerdict.document()` writes the
+  carrier key names (`verdict_level`, `verdict_reason`, `vocabulary`, `text`, `blockers`, `flags`,
+  `compared`).
+- `futures_verdict_context.py` — the two context helpers a carrier computes outside the pure
+  function: `home_wide_dsr(returns, registry)` reads the home's distinct futures candidates and
+  their Sharpes from the registry, refuses to pool different return frequencies (ADR-0071), and
+  returns `HomeWideResult(home_trials, home_dsr, reason)` with a reason instead of a number when
+  fewer than two Sharpe ratios exist or the series is refused; `VaultEvaluationContext` carries
+  the authorized evaluation's provenance and contamination tuples sealed with its run.
+- `futures_document.py` — the futures-run document (ADR-0097, ADR-0124):
+  `futures_document(run_dir)` builds one versioned document
+  (`FUTURES_DOCUMENT_SCHEMA_VERSION` 2) from the sealed run directory alone (manifest + metrics +
+  `fills.parquet` for `round_trips`, after `verify_artifact`), so `futures run --json`, `futures
+  run`'s human output, `artifact show` and the MCP tools all emit the same document. It carries
+  the identity, the window, the datasets, the approximations, every metric as `{value, ci_low,
+  ci_high, assessment, unit, reason}` (a descriptive metric always carries null intervals, and
+  any null value states a `reason`, never zero in silence), the descriptive `round_trips` derived
+  from the sealed fills (null with a reason if unreadable), a `statistics` block (C6a/C6b:
+  convention, annualization, bootstrap recipe, family trial counts, `candidate_id`,
+  `missing_sessions`, `zero_position_days`, IC record and `supplementary`) and an optional
+  `evaluation` block. A plain run's `verdict` is null with `robustness_not_assessed`, message
+  saying it is a plain in-sample run, and `assessed_by: []`; an authorized vault evaluation's
+  `verdict` is the assigned block from its manifest `evaluation` (or through
+  `assigned_verdict_document`). A metrics entry that is descriptive may be null only with a
+  reason; an inferential null must state one; half an interval, a descriptive interval or an
+  invalid verdict shape is refused. Its JSON Schema is the output kind `futures-run-document`;
+  `verdict_document`, `plain_run_verdict_document`, `assigned_verdict_document` and
+  `metric_document` hold the invariants. The `fidelity` block (C5a, ADR-0100) is still exposed
+  verbatim, and an old manifest without one reads as `1m` + `full` (`DEFAULT_FIDELITY`).
 - `futures_batch.py` — batch evaluation of N DSL expressions on ONE base config (C5a, ADR-0100):
   `load_futures_batch(path)` (`FuturesBatchFile` = the file's contract and its JSON Schema,
   `futures_batch_json_schema`), `batch_id(base, candidates)` (`BAT-` + the hash of the base config
@@ -203,12 +214,13 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   The keys of `batch.json` are in `docs/SCHEMAS.md`; the CLI and MCP surfaces are
   `crucible futures batch` and `crucible_futures_batch`.
 - `futures_walkforward.py` — walk-forward evaluation of N DSL expressions on ONE base config (C5b,
-  ADR-0101): `load_futures_walkforward(path)` (`FuturesWalkForwardFile` = the file's contract and
-  its JSON Schema, `futures_walkforward_json_schema`, `crucible schema --kind
-  futures-walkforward`), `walkforward_id(base, file)` (`WFA-` + the hash of the file, base path
-  excluded, and the base config), `walkforward_trade_dates(config, store_root=)` (the base window's
-  Globex trade dates with on-schedule bars), `walkforward_folds(trade_dates, *, train_trade_dates,
-  test_trade_dates, scheme)` -> `(folds, unused_trade_dates)` and
+  ADR-0101; verdict C7f, ADR-0124): `load_futures_walkforward(path)` (`FuturesWalkForwardFile` =
+  the file's contract and its JSON Schema, `futures_walkforward_json_schema`, `crucible schema
+  --kind futures-walkforward`), `walkforward_id(base, file)` (`WFA-` + the hash of the file, base
+  path excluded, and the base config; optional `declared_total_trials` enters only when present),
+  `walkforward_trade_dates(config, store_root=)` (the base window's Globex trade dates with
+  on-schedule bars), `walkforward_folds(trade_dates, *, train_trade_dates, test_trade_dates,
+  scheme)` -> `(folds, unused_trade_dates)` and
   `run_futures_walkforward(walkforward, *, store_root, artifacts_root, overwrite=False)` ->
   `WalkForwardResult` (`walkforward_dir`, `wf_id`, `document`).
   - **Folds** (decision 2): fold k tests on trade dates `[N + k*M, N + (k+1)*M)` and trains on the N
@@ -231,21 +243,37 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   - **`oos_daily.parquet`** is the CONCATENATED chain: each fold's `closing_equity_usd` is its run's
     own daily equity shifted to `base capital + previous folds' net P&L`, the terminal exit is
     booked as a cost on the fold's last trade date, and a flat fold has one zero row per test trade
-    date. `walkforward.json` (`schema_version` 1) carries the folds, the `oos` summary computed from
-    that frame alone (net, costs, fills, trade dates, max drawdown on the chain, folds with a
-    selection), `window_stability` (each fold's OOS net P&L plus counts of positive/negative/flat
-    folds), `in_sample_audit` (every training run, marked `in_sample: true`) and the null verdict.
+    date. `walkforward.json` (`schema_version` 2) carries the folds, the `oos` summary computed from
+    that frame alone (net, costs, fills, `round_trips`, trade dates, max drawdown on the chain,
+    folds with a selection), `window_stability` (each fold's OOS net P&L plus counts of
+    positive/negative/flat folds), `in_sample_audit` (every training run, marked `in_sample: true`),
+    `contamination` and the assigned `verdict`. Each fold's `round_trips` comes from its selected
+    test run's sealed fills; a null count is reported with a reason and becomes
+    `round_trips_unavailable` in the verdict.
   - **Trials**: every training and test run is a sealed futures run that registers its trial, and
     each fold's candidates are `submissions` with `batch_id = wf_id` and position
     `fold * K + candidate`, so re-running is idempotent (every run `cached`, no duplicate
     submission). Each submission and each trial row carries the candidate's `CND-` id, so a
     candidate trained in several folds counts ONCE while every fold's row stays (ADR-0103).
-  - **Statistics (C6a, ADR-0103)**: `oos.statistics` is the C6a report computed on the
-    CONCATENATED OOS chain alone (`daily_returns_from_oos`, `owner_id = wf_id`) and deflated by the
-    FAMILY's `total_trials`; its IC is null with a reason (a concatenation of folds has no single
-    signal to rank). Each training run's own statistics are repeated under `in_sample_audit` with
-    `in_sample: true`, and the document's `trials` block carries the family's counts. The verdict
-    stays null with `robustness_not_assessed`: robustness is C7.
+  - **Statistics (C6a/C6b/C7f)**: `oos.statistics` is the C6a report computed on the CONCATENATED
+    OOS chain alone (`daily_returns_from_oos`, `owner_id = wf_id`), deflated by `total_trials` =
+    `max(registry_total_trials, declared_total_trials)` (the declaration is optional in the
+    walk-forward file and omitted from the `WFA-` id when absent; both counts are reported). Its
+    IC is null with a reason (a concatenation of folds has no single signal to rank). Each training
+    run's own statistics are repeated under `in_sample_audit` with `in_sample: true`, and the
+    document's `trials` block carries `submission_count`, `unique_candidate_count`,
+    `registry_total_trials`, `declared_total_trials` and `total_trials`. The verdict is computed by
+    `futures_verdict` from the OOS block alone, with `home_wide_dsr` over the home's futures
+    candidates and `earlier_overlaps` against the persisted carrier cutoff.
+  - **Contamination cutoff (ADR-0124)**: before its first run, `run_futures_walkforward` asks
+    `DuckDBTrialRegistry.carrier_cutoff(wf_id)`, which persists the current trial `seq` in the
+    additive `carrier_cutoffs` table the first time and returns it afterwards. A reproduction,
+    `--overwrite` or crash/resume therefore excludes the carrier's own runs while another
+    `WFA-` id takes a new cutoff and sees them. The check queries earlier overlapping runs of the
+    fold-selected candidates (same candidate -> blocker `contaminated`; another candidate of the
+    family -> flag `family_seen_oos_dates`; rows without dates/candidate -> flag
+    `prior_runs_not_checkable`), and the outcome and `cutoff_seq` are recorded in
+    `walkforward.json`.
   - **Interfaces:** `crucible futures walkforward` and MCP `crucible_futures_walkforward`; the keys
     and columns are in `docs/SCHEMAS.md`.
 - `futures_compare.py` — cross-run metrics and a DESCRIPTIVE daily P&L correlation against
@@ -653,10 +681,14 @@ human authorization and the one evaluation per registration.
   `evaluated`) and the counter increment. `<store>/vault.json` mirrors `{opens, last_log_hash}`, and
   `verify()` refuses a database that is missing, behind that state, or whose log does not contain the
   row the mirror names.
-- `register(config_path)` — records `VR-<16 hex>` with the COMPLETE config hash
-  (`futures_config_hash`), the datasets' content hashes, the `CND-` candidate id, the window (which
-  must lie INSIDE the vault), the requester and the config path. It reads manifests only: no
-  protected row. Registering the same config and window twice is refused (one registration).
+- `register(config_path, *, declared_total_trials=None)` — records `VR-<16 hex>` with the COMPLETE
+  config hash (`futures_config_hash`), the datasets' content hashes, the `CND-` candidate id, the
+  window (which must lie INSIDE the vault), the requester and the config path. The optional
+  positive `declared_total_trials` (ADR-0124) is stored in the additive
+  `registrations.declared_total_trials` column and enters the `VR-` id only when present, so
+  present declarations change identity while old registrations keep theirs. It reads manifests
+  only: no protected row. Registering the same config, window and declaration twice is refused
+  (one registration).
 - `authorize(vr_id)` — a HUMAN step. The admin token comes from an interactive TTY prompt or
   `CRUCIBLE_VAULT_TOKEN`, is verified with `hmac.compare_digest` against the salted `scrypt` hash in
   `<home>/vault_admin` (written by `set_admin`, TTY only, 0600 where supported), and is never
@@ -666,9 +698,15 @@ human authorization and the one evaluation per registration.
 - `evaluate(vr_id)` — recomputes the config hash and every dataset hash (a config or dataset that
   changed after registration is refused and logged), increments the persistent counter BEFORE any
   read (a crash consumes the evaluation), opens the `VaultSession`, runs `run_futures` into
-  `<artifacts_root>/VAULT/<VR-...>/`, seals it, and moves the status to `evaluated`. The trial is
-  recorded in the FAMILY's registry (`run_futures(registry_root=<artifacts_root>)`), so the C6a
-  deflation uses the family's `total_trials` while the artifact stays outside every pool. A second
+  `<artifacts_root>/VAULT/<VR-...>/`, seals it, and moves the status to `evaluated`. Before the
+  run it captures a fresh trial-registry cutoff and the earlier-overlap check for the same
+  candidate/family dates, builds a `VaultEvaluationContext`, and passes it to `run_futures`: the
+  sealed manifest gains an additive `evaluation` block (provenance, trial counts, contamination
+  cutoff and assigned verdict), and the futures-run document exposes it. The evaluation is
+  single-use, so its cutoff is not persisted (there is no reproduction or crash/resume of the same
+  `VR-`). The trial is recorded in the FAMILY's registry
+  (`run_futures(registry_root=<artifacts_root>)`); its DSR uses `max(registry_total_trials,
+  declared_total_trials)` and reports both, while the artifact stays outside every pool. A second
   evaluation is refused and logged.
 - `status()` / `access_log(limit)` — ids, the open counter, statuses and attempts. No metric:
   results stay hidden until the evaluation has run.
@@ -751,21 +789,28 @@ in their phase; hash coverage extends automatically because the hash is over
 the whole model.
 
 ## Known gaps
-- The futures path (ADR-0095, ADR-0100, ADR-0101, ADR-0102, ADR-0103). C5a (fidelity and
-  batches), C5b (walk-forward), C5c (cross-run metrics) and C6a (statistics) are done;
+- The futures path (ADR-0095, ADR-0100, ADR-0101, ADR-0102, ADR-0103, ADR-0105, ADR-0124). C5a
+  (fidelity and batches), C5b (walk-forward), C5c (cross-run metrics), C6a (statistics), C6b
+  (effective trials/PBO), C6c (holdout vault) and C7f (general futures verdict) are done;
   what remains:
   - **The prop evaluation reports, it does not judge.** It resamples the COMPLETE starts only, so
     a window much shorter than H reports wide bounds and an `unavailable` interval instead of a
     narrower one; the funded phase is descriptive (survival, breaches, payouts, fees) and carries no
     probability; the analyst's H is the only horizon the sequence knows, and a firm's own time limit
-    shorter than H ends attempts as `timeout`. There is no verdict and no threshold anywhere (C7e),
-    and a ruleset stays `unverified` until the owner confirms it, which the summary labels.
-  - **Statistics without a verdict.** C6a reports the per-period and annualized Sharpe, the mean
-    daily return, PSR, DSR, bootstrap intervals and (for a DSL expression) the IC, and C6b adds the
-    SUPPLEMENTARY effective-trials deflation and PBO on a valid panel, but no ROBUSTNESS
-    assessment: `verdict_level` is null everywhere with `robustness_not_assessed` (C7). There is no
-    holdout vault yet (C6c), and `dsr_effective_trials` is a second reading of the same evidence,
-    never a replacement for the primary deflation by `total_trials`.
+    shorter than H ends attempts as `timeout`. The ruleset stays `unverified` until the owner
+    confirms it, which the summary labels; the separate prop verdict is `crucible.prop.verdict`
+    (C7e, ADR-0114).
+  - **The futures verdict has stated limits.** A plain `futures run` (and `batch.json`,
+    `trials.json`, `cross_run.json`) stays null with `robustness_not_assessed`; only a
+    walk-forward's OOS chain or an authorized vault evaluation carries a level. The vault's
+    protected period starts on 2025-01-01, so `MIN_YEARS = 5.0` cannot be reached there before
+    2030: a vault evaluation can confirm or veto a walk-forward, not replace it as the
+    positive-evidence carrier. The home-wide DSR counts registry trials only (other families'
+    declared counts are not stored); the permutation null is not assessed (`null_not_assessed`);
+    a changed parameter is another candidate (avoids `contaminated`, still counted and flagged);
+    and rows without dates or a candidate id cannot be checked (`prior_runs_not_checkable`).
+    `dsr_effective_trials` remains a second reading of the same evidence, never a replacement for
+    the primary deflation by `total_trials`.
   - **The effective count and PBO are estimates with stated limits.** The effective count is
     threshold-dependent and needs a complete correlation matrix (one bad pair makes it unavailable);
     PBO needs a comparable panel, so the batch reports it only when the batch file asks for it and a

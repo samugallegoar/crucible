@@ -230,8 +230,10 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
    252` (the number of daily OOS return observations over
    `ANNUALIZATION_PERIODS_PER_YEAR`, `crucible/experiments/futures_config.py:93`; for a
    walk-forward this counts actual OOS observations, not the untested training gaps, so it is
-   conservative), and the contamination outcome described below. All thresholds are existing
-   named constants, moved to `crucible/core/types.py` beside the verdict vocabulary
+   conservative), and the contamination outcome described below. Every numeric input is checked
+   for finiteness before any comparison: NaN or infinity raises `ConfigurationError` naming the
+   field, because a NaN makes every comparison false and must never reach a level. All thresholds
+   are existing named constants, moved to `crucible/core/types.py` beside the verdict vocabulary
    (`crucible/product/summary.py` re-exports the same names, no behavior change):
    - `MIN_TRADES = 100`, `VERY_FEW_TRADES = 30` (completed round trips);
    - `MIN_YEARS = 5.0`, `VERY_SHORT_YEARS = 2.0`;
@@ -267,6 +269,8 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
        `VERY_FEW_TRADES <= round_trips < MIN_TRADES` (100). A completed round trip is a
        FIFO-matched entry and exit; roll legs are excluded and a position still open at the end
        is not completed. A position carried through a roll is one round trip, not two;
+       `round_trips_unavailable` — the count is null because a sealed run's fills cannot be read
+       or counted; a null count is a blocker, never zero in silence;
      - `very_short_sample` — `years < VERY_SHORT_YEARS` (2.0;
        `crucible/product/summary.py:25,191-198`) and `short_sample` —
        `VERY_SHORT_YEARS <= years < MIN_YEARS` (5.0;
@@ -281,17 +285,23 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
        (`crucible/experiments/futures_config.py:420-424`; the default is 0.95, so a narrower
        configured interval cannot buy `some_evidence`);
      - `contaminated` — an earlier run of the same `candidate_id` overlaps the carrier's OOS
-       dates. "Earlier" is a trial recorded before the carrier started (a registry `seq` cutoff
-       captured before it starts), so the carrier's own training, test and PBO panel runs are
-       excluded; a cached run or `--overwrite` re-run created by an earlier carrier keeps its
-       earlier `seq` and counts as earlier. A walk-forward checks the candidates its folds
-       selected. A changed parameter is another `candidate_id`, so it avoids this blocker (known
-       limit: it is still counted and flagged). An earlier overlapping run of another candidate
-       of the same family is the flag `family_seen_oos_dates`, not a blocker: a family is a
-       whole mechanism in Fathom ADR-0020, so a family blocker would let the first walk-forward
-       lock the period for every later candidate, and the DSR already deflates by the family's
-       trials. Rows with no dates or no candidate id cannot be checked and add the flag
-       `prior_runs_not_checkable`, never silence.
+       dates. "Earlier" is a trial recorded before the carrier started: a registry `seq` cutoff
+       captured before it starts. For a walk-forward the cutoff is persisted the first time its
+       `WFA-` id starts (additive `carrier_cutoffs` table) and reused on reproduction, an
+       `--overwrite` re-run and a crash/resume, so its own training, test and PBO panel runs
+       (higher `seq`) are excluded; a different `WFA-` id takes a fresh cutoff, so an earlier
+       different walk-forward over the same dates still contaminates. If no persisted cutoff
+       exists while runs do, the new cutoff is the current maximum `seq` (conservative). A cached
+       or `--overwrite` run created by an earlier carrier keeps its earlier `seq` and counts as
+       earlier. A vault evaluation is single-use and cannot be reproduced or resumed, so it
+       takes a fresh cutoff before its run and does not persist one. A walk-forward checks the
+       candidates its folds selected. A changed parameter is another `candidate_id`, so it avoids
+       this blocker (known limit: it is still counted and flagged). An earlier overlapping run
+       of another candidate of the same family is the flag `family_seen_oos_dates`, not a
+       blocker: a family is a whole mechanism in Fathom ADR-0020, so a family blocker would let
+       the first walk-forward lock the period for every later candidate, and the DSR already
+       deflates by the family's trials. Rows with no dates or no candidate id cannot be checked
+       and add the flag `prior_runs_not_checkable`, never silence.
 
      There is no `single_instrument` blocker for futures: a futures run is one root (ADR-0099
      decision 1), this ADR's evidence carriers are time folds or a vault evaluation, and the
@@ -364,20 +374,21 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      execution/fidelity fields the flags need. Adding `declared_total_trials` to the
      walk-forward file model changes the file schema; a file without it behaves as today.
    - **A sealed vault evaluation** keeps the run manifest's `schema_version` at 1: its additions
-     (evaluation provenance, trial counts, verdict block) are new keys under
-     `docs/COMPATIBILITY.md` §3. Its run's `document` is the futures-run document at version 2.
-     `vault.duckdb` gains a nullable `declared_total_trials` column by additive migration
-     (`ALTER TABLE ... ADD COLUMN`; no update/delete added); `VaultRegistrationDocument` gains
-     the nullable field. `VR-` identity includes the declaration only when present (3), so
+     (an `evaluation` block with provenance, trial counts, contamination cutoff and verdict, and
+     the statistics trial counts) are new keys under `docs/COMPATIBILITY.md` §3. Its run's
+     `document` is the futures-run document at version 2 and exposes the same `evaluation` block
+     and verdict. `vault.duckdb` gains a nullable `declared_total_trials` column by additive
+     migration (`ALTER TABLE ... ADD COLUMN`; no update/delete added); `VaultRegistrationDocument`
+     gains the nullable field. `VR-` identity includes the declaration only when present (3), so
      existing registrations without one keep their id.
-   - **Plain futures artifacts.** No field is added to `FuturesRunConfig`, so
-     `futures_config_hash`, `FUT-` ids and `futures_run.SCHEMA_VERSION` (1) stay unchanged, and a
-     plain run still reproduces its numbers. Adding the descriptive `round_trips` metric to
-     `metrics.json` is additive in shape but `metrics.json` is covered by the artifact seal, so a
-     new run's `artifact_id` (the seal's file hash) changes and its manifest gains the metric;
-     old sealed runs remain readable with `round_trips` absent. The document emitted for them
-     moves to `schema_version: 2` with the same null verdict and updated reason message, and
-     their verdict is still null with a reason.
+   - **Plain futures artifacts keep their ids and seals.** No field is added to
+     `FuturesRunConfig`, no metric is added to `metrics.json`, so `futures_config_hash`, `FUT-`
+     ids, `futures_run.SCHEMA_VERSION` (1), manifests and `ART-` ids stay unchanged. The document
+     emitted for a plain run moves to `schema_version: 2` with the null verdict, the new plain-run
+     reason message (`assessed_by: []`) and the descriptive `round_trips` metric derived when the
+     document is written from the sealed `fills.parquet`: existing sealed runs report it too, and
+     a run whose fills cannot be read reports a null metric with its reason (never zero). Its
+     verdict is still null with a reason.
    - **`BATCH_SCHEMA_VERSION`, `COMPARE_SCHEMA_VERSION` and `TRIALS_SCHEMA_VERSION` stay 1.** Their
      null verdict serialization is the existing three-key block and remains byte-identical; they
      are not verdict carriers. `docs/SCHEMAS.md` and `docs/COMPATIBILITY.md` are updated in the
@@ -462,6 +473,18 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
      distinct futures candidate across families; the earlier-overlap query respects the cutoff,
      half-open overlap, family/other-candidate distinction and uncheckable rows; an old registry
      file opens after the additive schema.
+   - **Non-finite inputs.** NaN and both infinities are refused with `ConfigurationError` naming
+     every numeric field.
+   - **Reproduction and cutoff.** A persisted `WFA-` cutoff reproduces identical verdict bytes on
+     a rerun, a crash/resume gives the same verdict as an uninterrupted run, and a second,
+     different walk-forward over the same dates is contaminated. A vault evaluation takes a fresh
+     cutoff and persists none.
+   - **Round trips from sealed fills.** The document derives `round_trips` from the sealed
+     `fills.parquet`, reports null with a reason when the fills are unreadable, and `metrics.json`
+     is unchanged; the verdict treats null as `round_trips_unavailable`.
+   - **Vault declared count.** `declared_total_trials` is an optional positive registration
+     argument that enters the `VR-` id only when present, migrates additively, and drives the
+     evaluation's sealed verdict and document.
    - The lookahead harness needs no new strategy or accessor: the verdict reads sealed artifacts
      and config fields, not market data; the existing lookahead suite stays green.
 
@@ -549,10 +572,14 @@ existing `ANNUALIZATION_PERIODS_PER_YEAR` (`crucible/experiments/futures_config.
 - The declaration is caller-side metadata: `WFA-` and `VR-` identities include it when present,
   `FUT-`/config/candidate ids do not, and a vault evaluation's sealed artifact bytes change with
   it. Existing futures config hashes and plain run ids stay stable.
-- Adding the descriptive `round_trips` metric to `metrics.json` changes the sealed bytes and the
-  `ART-` id of every new futures run (the seal covers `metrics.json`); `FUT-` ids, config hashes
-  and `futures_run.SCHEMA_VERSION` stay unchanged, and old sealed runs remain readable with the
-  metric absent. Cached old artifacts are not rewritten.
+- `round_trips` is derived from the sealed `fills.parquet` when the futures document (version 2)
+  and the carriers are written, never stored in `metrics.json`: plain run manifests, seals,
+  `ART-` ids and config hashes stay unchanged, and existing sealed runs report the metric too. A
+  null count is reported with a reason and blocks a positive level (`round_trips_unavailable`).
 - No existing golden fixture moves. The cost of a future verdict is a new pure module, the
   additive schema/registration fields, the round-trip counting and registry queries, and the
   tests in 8; no market data, backtest or vault is touched by this design.
+- Non-finite numeric inputs are refused naming the field, and a walk-forward's contamination
+  cutoff is persisted per `WFA-` id so reproduction and crash/resume keep the same verdict; a
+  different walk-forward over the same dates still contaminates. A vault evaluation does not
+  persist a cutoff (one evaluation, no reproduction with the same `VR-`).

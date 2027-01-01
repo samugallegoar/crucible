@@ -8,6 +8,62 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: a general futures verdict on out-of-sample evidence (C7f, ADR-0124)
+- **One verdict, two carriers.** A walk-forward's concatenated out-of-sample block
+  (`walkforward.json`, `schema_version` 2) and a human-authorized vault evaluation now carry
+  `verdict_level` (`some_evidence`, `not_conclusive`, `no_edge_detected`) or a null level with a
+  reason. A plain `futures run`, `batch.json`, `trials.json` and `cross_run.json` remain null with
+  `robustness_not_assessed`; an in-sample run is not a verdict carrier. The pure rule lives in
+  `crucible.experiments.futures_verdict` and reuses the shared verdict vocabulary and thresholds
+  moved to `crucible/core/types.py`; the product summary re-exports them with no behavior change.
+  A null primary DSR (`dsr_unavailable`), non-positive marked mean daily return or Sharpe
+  (`no_edge_detected`), and every blocker can only cap a positive result at `not_conclusive`;
+  blockers never raise a level.
+- **Trials and deflation.** The primary DSR always uses `total_trials`, never the effective count;
+  a walk-forward file or `vault register` may declare a positive family count and Crucible uses
+  the larger of it and the registry count, reporting both (`registry_total_trials`,
+  `declared_total_trials`, `total_trials`). The declaration does not enter the config hash, `FUT-`
+  id or `candidate_id`; it enters the `WFA-` and `VR-` ids only when present and changes an
+  authorized evaluation's sealed bytes and artifact id. A null DSR can never become positive.
+- **Home-wide deflation, contamination and flags.** `dsr_low_home_wide` is a blocker when the
+  home's distinct futures candidates exceed the carrier's `total_trials` and the home-wide DSR is
+  below 0.95, with frequency mismatch refused; when it cannot be computed the reason is reported
+  and `home_wide_not_assessed` is flagged. The permutation null cannot be computed for a daily
+  futures series and is flagged `null_not_assessed`. An earlier overlapping run of the same
+  candidate is blocker `contaminated`; another candidate of the same family is flag
+  `family_seen_oos_dates`; rows without dates or candidate id flag `prior_runs_not_checkable`.
+  A walk-forward's cutoff is persisted per `WFA-` in the additive `carrier_cutoffs` table before
+  its first run so `--overwrite` and crash/resume reproduce the same verdict, while a different
+  walk-forward over the same dates still contaminates; a vault evaluation takes a fresh cutoff
+  and persists none (single use). No `single_instrument` blocker is added for futures.
+- **Activity and round trips.** Completed round trips are counted FIFO over fills with roll legs
+  excluded (a position carried through a roll is one round trip; an open position at the end is
+  not completed), thresholds 100/30 (`few_round_trips`/`very_few_round_trips`), with no fills
+  fallback. `round_trips` is derived from the sealed `fills.parquet` when the document/carriers
+  are written and is deliberately NOT added to `metrics.json`: plain run manifests, seals,
+  `ART-` ids and config hashes are unchanged, and existing sealed runs report it too. If fills
+  cannot be read the metric is null with a reason and `round_trips_unavailable` blocks a positive
+  level. Non-finite numeric inputs are refused with `ConfigurationError` naming the field.
+- **Schema changes and compatibility.** `FUTURES_DOCUMENT_SCHEMA_VERSION` and
+  `WALKFORWARD_SCHEMA_VERSION` move 1 -> 2; `walkforward.json` gains `round_trips`,
+  `contamination`, trial counts and the assigned verdict; the futures-run document gains
+  `evaluation` (null for a plain run), `round_trips` and the assigned verdict for an authorized
+  vault evaluation. Vault registrations gain nullable `declared_total_trials` by additive
+  migration; the trial registry gains `carrier_cutoffs` additively and old files still open.
+  `BATCH_SCHEMA_VERSION`, `COMPARE_SCHEMA_VERSION` and `TRIALS_SCHEMA_VERSION` stay 1 and their
+  documents stay byte-identical; no existing golden fixture moves.
+- **Fathom must support version 2 before it updates Crucible**, then read the verdict key names
+  (`verdict_level`, `verdict_reason`, `vocabulary`, `text`, `blockers`, `flags`, `compared`).
+  The vault's protected period starts on 2025-01-01 and `MIN_YEARS` stays 5.0, so a vault
+  evaluation can confirm or veto a walk-forward but cannot itself reach `some_evidence` before
+  2030; other families' declared counts are not stored in the registry (known limit).
+- **Tests/docs:** new `tests/unit/test_futures_round_trips.py`,
+  `tests/unit/test_futures_verdict.py` and `tests/unit/test_futures_verdict_context.py`, plus
+  integration coverage in `test_futures_walkforward.py`, `test_vault_protocol.py`,
+  `test_futures_cli.py`, `test_futures_fathom_contract.py`, `test_futures_document.py` and
+  `test_futures_trial_counts.py`; `docs/adr/0124-general-futures-verdict.md`, `docs/SCHEMAS.md`,
+  `docs/COMPATIBILITY.md`, `docs/USAGE.md`, module pages, `AGENT_GUIDE.md` and generated docs.
+
 ### Changed: 90 Apex Trader Funding v2 rulesets remove the evaluation consistency rule (follows ADR-0119)
 - **90 new v2 files** (`rulesets/prop/apex/*.v2.yaml`, all `unverified`; the 90 v1 files, the 201 v1
   hashes, all sidecars and the 86 verified files are untouched; no `crucible prop confirm` ran):

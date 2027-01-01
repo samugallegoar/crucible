@@ -980,6 +980,13 @@ submissions count toward `total_trials` is decided in C6.
 
 <!-- END GENERATED: trial-submissions -->
 
+Since ADR-0124 the same file also holds `carrier_cutoffs` — additive (`CREATE TABLE IF NOT
+EXISTS`), one row per carrier (`carrier_id VARCHAR PRIMARY KEY`, `cutoff_seq BIGINT`): the trial
+`seq` cutoff persisted the first time a walk-forward's `WFA-` id starts, before its first run, so
+reproduction, `--overwrite` and crash/resume exclude that walk-forward's own runs while a
+different `WFA-` id still sees them. An old registry file opens unchanged and gains the empty
+table.
+
 ### 2.12 Checkpoints (`BacktestEngine.checkpoint(path)`)
 
 Canonical JSON: `{"schema_version": int, "header": {...}, "payload": {...}, "digest":
@@ -1127,13 +1134,15 @@ trained and tested:
 ```
 
 `WFA-<16 hex>` is a hash of the walk-forward file (its base path excluded) and the base config, so
-the same submission is the same walk-forward. The run directories it points at (`FUT-...`) are the
-futures runs above, unchanged. `walkforward.json` has `schema_version` **1**
+the same submission is the same walk-forward. Since ADR-0124 the file may carry the optional
+positive `declared_total_trials`: it enters the `WFA-` id only when present (an absent declaration
+is omitted, so files without it keep their existing id). The run directories it points at
+(`FUT-...`) are the futures runs above, unchanged. `walkforward.json` has `schema_version` **2**
 (`WALKFORWARD_SCHEMA_VERSION`); its JSON Schema is `crucible schema --kind futures-walkforward`.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schema_version` | int | `1` |
+| `schema_version` | int | `2` |
 | `kind` | string | `futures_walkforward` |
 | `wf_id` | string | `WFA-<16 hex>` (the directory name) |
 | `family` | string | the base config's trial family |
@@ -1151,27 +1160,36 @@ futures runs above, unchanged. `walkforward.json` has `schema_version` **1**
 | `pbo` | object | C6b (ADR-0104), PRESENT only when the file carries `pbo: {n_groups: N}`: a POINTER, `{pointer: "in_sample_audit.pbo_panel", note}`. The numbers live in the audit, because they come from in-sample runs |
 | `unused_trade_dates` | array<string> | the trailing base-window trade dates no fold evaluated (fewer than M) |
 | `terminal_exit` | string | how the fold boundary is costed, in words |
-| `trials` | object | the family's `submission_count`, `unique_candidate_count` and `total_trials` after the walk-forward (C6a) |
-| `verdict` | object | the null verdict with the `robustness_not_assessed` reason (ADR-0097, ADR-0103) |
+| `trials` | object | `submission_count`, `unique_candidate_count`, `registry_total_trials`, `declared_total_trials` (null when absent) and `total_trials` (the larger of registry and declaration, the count used for deflation) |
+| `contamination` | object | ADR-0124: `cutoff_seq`, `candidate_ids_checked` (the selected candidates checked, sorted), `same_candidate`, `family_candidates` and `not_checkable` (the registry rows that gave blocker `contaminated`, flag `family_seen_oos_dates` or flag `prior_runs_not_checkable`) |
+| `verdict` | object | ADR-0124: an assigned verdict block computed from the concatenated OOS chain alone — `verdict_level`, `verdict_reason: null`, `vocabulary`, fixed `text`, sorted `blockers`, `flags` and `compared` (below) |
 
 A `folds[]` entry has `fold` (int), `status` (`selected` or `no_eligible_candidate`), `train` and
 `test` (`{start, end, trade_dates}`), `selection` (`{candidate, position}`, null when no candidate
 was eligible), `selection_reason` (a sentence about counts and the tie rule, never a result) and
-`oos`: `{candidate, run_id, artifact_id, net_pnl_usd, costs_usd, fills, terminal_exit_cost_usd,
-open_contracts_at_last_bar, time_in_market}`. In a flat fold the run fields are null and every
-number is 0.
+`oos`: `{candidate, run_id, artifact_id, net_pnl_usd, costs_usd, fills, round_trips,
+terminal_exit_cost_usd, open_contracts_at_last_bar, time_in_market}`. `round_trips` is a
+descriptive metric derived from the selected test run's sealed `fills.parquet` (FIFO completed
+round trips, roll legs excluded; null with a `reason` when the fills cannot be read), and in a
+flat fold the run fields are null and every number is 0.
 
-`oos` holds `net_pnl_usd`, `total_costs_usd`, `fills`, `trade_dates`, `max_drawdown_usd` and
-`folds_with_selection`, each `{value, ci_low: null, ci_high: null, assessment: "descriptive", unit}`,
-plus the C6a `statistics` block described under the futures-run document (below), which carries
-the C6b `supplementary` reading computed on the OOS chain. The drawdown is
-peak-to-trough on the concatenated daily closing equity, in USD. `oos.statistics` is computed on
-the CONCATENATED OOS chain ALONE (`owner_id` = the `WFA-` id, via `daily_returns_from_oos`) and
-defined by the FAMILY's `total_trials`; its `ic_mean` is null with a reason, because a
-concatenation of folds has no single signal whose score could be ranked. Every training run's own
-statistics are repeated under `in_sample_audit.folds[].candidates[]` with `in_sample: true` and a
-`candidate_id`, and nowhere else. The verdict is `robustness_not_assessed` (ADR-0095, ADR-0097,
-ADR-0101, ADR-0103).
+`oos` holds `net_pnl_usd`, `total_costs_usd`, `fills`, `round_trips`, `trade_dates`,
+`max_drawdown_usd` and `folds_with_selection`, each `{value, ci_low: null, ci_high: null,
+assessment: "descriptive", unit}` (`oos.round_trips` is the sum over selected folds, or null with
+a reason naming every fold that could not be counted), plus the C6a `statistics` block described
+under the futures-run document (below), which carries the C6b `supplementary` reading computed on
+the OOS chain. The drawdown is peak-to-trough on the concatenated daily closing equity, in USD.
+`oos.statistics` is computed on the CONCATENATED OOS chain ALONE (`owner_id` = the `WFA-` id, via
+`daily_returns_from_oos`) and deflated by `total_trials` = the larger of the family's
+`registry_total_trials` and the walk-forward file's `declared_total_trials` (null when absent);
+its `trials` block reports both counts and `total_trials`. Its `ic_mean` is null with a reason,
+because a concatenation of folds has no single signal whose score could be ranked. Every training
+run's own statistics are repeated under `in_sample_audit.folds[].candidates[]` with
+`in_sample: true` and a `candidate_id`, and nowhere else. The verdict is computed from these OOS
+values alone (`futures_verdict`, ADR-0124); training runs and the PBO panel never enter it. The
+first time a `WFA-` id runs, its trial-registry `seq` cutoff is persisted in `carrier_cutoffs`
+before its first run and reused on reproduction, `--overwrite` and crash/resume; the document
+records it in `contamination.cutoff_seq`.
 
 <!-- BEGIN GENERATED: artifact-futures-walkforward-oos -->
 
@@ -1230,7 +1248,7 @@ futures-trials`.
 | `pairs` | array | every unordered pair, by candidate id: `{a, b, status, overlap, rho, differing_keys, detail}`. `status` is `ok`, `insufficient_overlap`, `incompatible`, `constant_series`, `unverified` or `missing`; `rho` is null exactly when the status is not `ok`, and `detail` says why |
 | `estimator` | object | the ESTIMATE: `{assessment: "estimator", note, status: "ok" or "unavailable", effective_trials, threshold, clusters, reasons, method}` (below) |
 | `sensitivity` | object | `rho* -> {effective_trials, clusters}` for `0.3`, `0.5`, `0.7` and `0.9`; EMPTY when the estimate is unavailable (there is no matrix to cluster) |
-| `verdict` | object | the null verdict with the `robustness_not_assessed` reason: an estimate feeds no verdict |
+| `verdict` | object | the null verdict with the `robustness_not_assessed` reason: an estimate feeds no verdict (ADR-0124 makes this document not a verdict carrier) |
 
 `estimator.method` records what the number is and how it was made: `name`
 (`average_linkage`), `linkage` (`average`), `distance` (`d = sqrt((1 - rho) / 2)`),
@@ -1250,16 +1268,16 @@ makes the whole estimate `unavailable` with its `reasons` — never a smaller co
 A sealed futures run also has one *document*: what `crucible futures run --json` prints and what
 `crucible artifact show <ART-ID> --json` prints for it. Both call
 `crucible.experiments.futures_document.futures_document(run_dir)`, which reads the sealed directory
-only (`manifest.json` + `metrics.json`) after `verify_artifact`, so the two interfaces cannot drift
-and an edited artifact is never described. `schema_version` is **1**
-(`FUTURES_DOCUMENT_SCHEMA_VERSION`); its JSON Schema is
+only (`manifest.json` + `metrics.json` + the sealed `fills.parquet` for `round_trips`) after
+`verify_artifact`, so the two interfaces cannot drift and an edited artifact is never described.
+`schema_version` is **2** (`FUTURES_DOCUMENT_SCHEMA_VERSION`, ADR-0124); its JSON Schema is
 `crucible schema --kind futures-run-document` (the kind `futures-run`, without `-document`, remains
 the futures-run *config*). Adding a key is additive; removing, renaming or changing the meaning of
 one bumps the version (`docs/COMPATIBILITY.md` §3).
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schema_version` | int | `1` |
+| `schema_version` | int | `2` |
 | `kind` | string | `futures_run` |
 | `artifact_id` | string | `ART-<16 hex>` of the sealed directory (§2.1) |
 | `experiment_id` | string | the `FUT-<16 hex>` run id (the directory name) |
@@ -1273,33 +1291,45 @@ one bumps the version (`docs/COMPATIBILITY.md` §3).
 | `fidelity` | object | how finely and how expensively the run read its series (below, C5a) |
 | `approximations` | array<string> | every assumption of the run, verbatim from the manifest |
 | `strict_execution` | boolean | whether the run refused off-schedule fills |
-| `verdict` | object | the null verdict and its reason (below) |
+| `verdict` | object | for a plain run, the null verdict and its reason; for an authorized vault evaluation, the assigned verdict block from its sealed `evaluation` (below) |
+| `evaluation` | object\|null | ADR-0124: only in an authorized vault evaluation's manifest, `{kind: "vault_evaluation", vr_id, vault_id, window, registry_total_trials, declared_total_trials, total_trials, cutoff_seq, contamination, verdict}`; null for a plain run |
 | `headline` | array<string> | the headline metrics, in reading order: `net_pnl_usd`, `final_equity_usd`, `min_equity_usd`, `max_intraday_drawdown_usd`, `total_costs_usd`, `fills`, `sharpe_annualized`, `psr`, `dsr` |
-| `metrics` | object | metric name -> `{value, ci_low, ci_high, assessment, unit, method, reason}` |
-| `statistics` | object\|null | the C6a statistics block (convention, annualization, bootstrap recipe, trial counts, `candidate_id`, session counts, IC record); null for a manifest written before C6a |
+| `metrics` | object | metric name -> `{value, ci_low, ci_high, assessment, unit, method, reason}`; includes `round_trips`, derived from the sealed `fills.parquet` (never stored in `metrics.json`) |
+| `statistics` | object\|null | the C6a statistics block (convention, annualization, bootstrap recipe, trial counts, `candidate_id`, session counts, IC record); null for a manifest written before C6a; a vault evaluation's `trials` adds `registry_total_trials`, `declared_total_trials` and `total_trials` |
 | `files` | array<string> | the result files of the run |
 
-**The verdict is null, with a reason.** `verdict.verdict_level` is `null` exactly when
-`verdict.verdict_reason.code` is present (the constructor refuses the other combinations). The
-reason code is a closed set (`VERDICT_REASON_CODES`), today only `robustness_not_assessed`, with
-`assessed_by: ["C7"]` and a fixed message. `verdict.vocabulary` repeats the levels of
-`crucible backtest` (`some_evidence`, `not_conclusive`, `no_edge_detected`) so a consumer reads the
-same vocabulary; a futures artifact assigns none of them before milestone C7.
+**A plain run's verdict is null, with a reason; a carrier's is assigned.** For a plain `futures
+run` (`futures run --json`, `artifact show --json`), `verdict.verdict_level` is `null`,
+`verdict.verdict_reason.code` is `robustness_not_assessed`, `assessed_by` is `[]`, and the fixed
+message says this is a plain run, not a walk-forward out-of-sample chain or an authorized vault
+evaluation. A sealed authorized vault evaluation carries `evaluation` in its manifest and exposes
+that block's assigned verdict: `verdict_level` (`some_evidence`, `not_conclusive`,
+`no_edge_detected`), `verdict_reason: null`, `vocabulary`, fixed `text`, sorted `blockers`, `flags`
+(`[{code, text}]`) and `compared` (every input and comparison the verdict read). A null verdict
+carries only the three keys `verdict_level`, `verdict_reason` and `vocabulary`. `walkforward.json`
+has the same assigned block computed from the concatenated OOS chain alone; `batch.json` and
+`trials.json` keep the null `robustness_not_assessed` verdict and stay at `schema_version` 1.
+`vocabulary` repeats the levels of `crucible backtest` (`some_evidence`, `not_conclusive`,
+`no_edge_detected`) so a consumer reads the same vocabulary.
 
 **An absence of a verdict is never negative evidence.** `robustness_not_assessed` is not
 `no_edge_detected`: the latter is a negative result, the former says no verdict was reached. A
-consumer must not map one onto the other (the message states it in words; ADR-0097, ADR-0103).
+consumer must not map one onto the other (the message states it in words; ADR-0097, ADR-0103,
+ADR-0124).
 
 **A metric is descriptive or inferential.** `assessment` is a closed set, `descriptive` |
 `inferential` | `statistical`. A `descriptive` metric (a total, a count, a conservative drawdown)
 MUST carry null intervals, which the constructor enforces; an `inferential` metric (C6a, ADR-0103)
 carries the bootstrap interval of its statistic, or none when it is a closed-form probability (PSR,
-DSR) and then states how it was computed in `method`. An inferential metric whose value is null
-MUST state a `reason`. `unit` is a closed set: `usd`, `count`, `contracts`, `trade_dates`,
-`sharpe`, `fraction`, `probability`, `correlation`.
+DSR) and then states how it was computed in `method`. A metric whose value is null, descriptive or
+inferential, MUST state a `reason` (ADR-0124 allows a descriptive null such as `round_trips` when
+the sealed fills cannot be read; it is never zero in silence). `unit` is a closed set: `usd`,
+`count`, `contracts`, `trade_dates`, `sharpe`, `fraction`, `probability`, `correlation`.
 
 **The statistics (C6a, ADR-0103).** `metrics.json` and the document carry six inferential metrics
-next to the descriptive ones:
+next to the descriptive ones, plus the descriptive `round_trips` document metric derived from the
+sealed fills (ADR-0124; `round_trips` is not written into `metrics.json`, so no run seal or
+`ART-` id changes):
 
 | Metric | Unit | Interval | What it is |
 |---|---|---|---|
@@ -1311,6 +1341,12 @@ next to the descriptive ones:
 | `ic_mean` | `correlation` | yes | mean per-trade-date Spearman IC of a DSL expression; null with a reason for a spec or Python strategy |
 | `dsr_effective_trials` | `probability` | no | the SUPPLEMENTARY deflation (C6b, ADR-0104): the same series and the same candidate-Sharpe dispersion as `dsr` with `N` = the family's effective number of trials; null with a reason when that estimate is unavailable. Also written under `statistics.supplementary` (below). It NEVER replaces `dsr` |
 
+The document also reports the descriptive `round_trips` count (`unit: "count"`,
+`assessment: "descriptive"`, null intervals) derived from the sealed `fills.parquet`: completed
+FIFO round trips with roll legs excluded; a position still open at the end is not completed. It is
+not in `metrics.json` and does not move the run's seal or `ART-` id. When the sealed fills cannot
+be read, its value is null with a `reason` and the verdict fires `round_trips_unavailable`.
+
 **The `statistics` block.** The manifest, a walk-forward's `oos.statistics` and the document's
 `statistics` key carry the recipe and the counts beside the numbers:
 
@@ -1319,7 +1355,7 @@ next to the descriptive ones:
 | `returns_convention` | string | what one number in the series means (daily marked P&L over the FIXED initial capital, `RETURNS_CONVENTION`) |
 | `annualization` | object | `{periods_per_year: 252, convention: "sqrt"}` |
 | `bootstrap` | object | `{rng: "numpy.random.PCG64", seed, block_length_policy: "ceil(sqrt(n))", block_length, resamples, confidence, observations, seeds}` |
-| `trials` | object | `{submission_count, unique_candidate_count, total_trials, trials_with_sharpe}` |
+| `trials` | object | `{submission_count, unique_candidate_count, total_trials, trials_with_sharpe}`; in an authorized vault evaluation's sealed statistics, also `registry_total_trials`, `declared_total_trials` (nullable) and the `total_trials` actually used (the larger of the two) |
 | `candidate_id` | string | the `CND-` identity of the candidate the run evaluated |
 | `observations` | int | daily return observations behind the statistics |
 | `missing_sessions` | int | session-calendar trade dates of the window that produced no bar (excluded, counted) |
@@ -1409,11 +1445,11 @@ expectation under uniform random tie-breaking), so a degenerate panel reports ab
 rather than 1.
 
 **The C5 boundary.** Everything a batch reports is descriptive: totals, counts and a conservative
-drawdown, with null intervals and a null verdict. No Sharpe, IC, PSR, DSR, p-value, confidence
-interval or ranking by a statistic appears here. **Inferential statistics from C6a; no edge
-verdict before C7.** Each candidate row carries its own run's statistics with their intervals and
-reasons, the document records the family's `trials` counts, and the verdict stays null with
-`robustness_not_assessed`.
+drawdown, with null intervals and a null verdict. No ranking by a statistic appears here. **The
+batch is not a verdict carrier (ADR-0124).** Each candidate row carries its own run's statistics
+with their intervals and reasons, the document records the family's `trials` counts, and the
+verdict stays null with `robustness_not_assessed`; only a walk-forward's OOS block or an authorized
+vault evaluation carries a level.
 
 ### `cross_run.json` (C5c, ADR-0102)
 
@@ -1503,13 +1539,13 @@ have real zero rows: being flat was a decision.)
 **The C5 boundary.** Everything here is descriptive: a number over an overlap, its size and
 its dates, with null intervals, no significance and no statistic naming it. The pool is
 sorted by id, never by a correlation, and `max_abs_correlation` is a summary, not a ranking.
-**Inferential statistics from C6a; no edge verdict before C7.** Since C6a (ADR-0103) a futures run
-reports its Sharpe, PSR, DSR, intervals and (for a DSL expression) its IC, and every futures output
-keeps `verdict_level` null with `robustness_not_assessed`. The comparison repeats each member's
-OWN recorded statistics (`sharpe_per_period`, `sharpe_annualized`, `psr`, `dsr`, read from its
-`metrics.json` or its `oos.statistics`) and never recomputes one: a member written before C6a
-reports them as nulls with a reason. An inferential metric may carry `method` and `reason` beside
-its value; the correlation itself stays descriptive with null intervals.
+**The comparison is not a verdict carrier (ADR-0124).** But a member's own verdict is not copied
+into `cross_run.json`: its `verdict` stays null with `robustness_not_assessed`, while its
+`metrics` repeat the member's OWN recorded statistics (`sharpe_per_period`, `sharpe_annualized`,
+`psr`, `dsr`, read from its `metrics.json` or its `oos.statistics`) and never recompute one; a
+member written before C6a reports them as nulls with a reason. An inferential metric may carry
+`method` and `reason` beside its value; the correlation itself stays descriptive with null
+intervals.
 
 ## The futures holdout vault (C6c, ADR-0105)
 
@@ -1541,7 +1577,7 @@ The two copies must agree on every key except `opens`/`last_log_hash`; a disagre
 
 | Column | DuckDB type | Meaning |
 |---|---|---|
-| `vr_id` | VARCHAR (PK) | `VR-<16 hex>`: the SHA-256 of (vault id, config hash, window). One registration per config and window. |
+| `vr_id` | VARCHAR (PK) | `VR-<16 hex>`: the SHA-256 of (vault id, config hash, window), plus `declared_total_trials` only when declared (ADR-0124). One registration per config, window and declaration. |
 | `vault_id` | VARCHAR | The `VLT-` the registration is evaluated against. |
 | `config_hash` | VARCHAR | The COMPLETE config hash of the registered `FuturesRunConfig` (`futures_config_hash`). An edited config hashes differently and refuses its evaluation. |
 | `dataset_hashes` | VARCHAR (JSON) | `{dataset id: content hash}` of the datasets the config reads, as they were at registration. A rebuilt dataset refuses its evaluation. |
@@ -1553,6 +1589,7 @@ The two copies must agree on every key except `opens`/`last_log_hash`; a disagre
 | `artifact_id` | VARCHAR \| null | The `ART-` of the sealed run, null before the evaluation and after a crashed one. |
 | `config_path` | VARCHAR | The absolute path of the registered config, so `evaluate --registration VR-...` reloads exactly that file and refuses a changed one. |
 | `store_root` | VARCHAR | The store the registration's dataset hashes were taken from. |
+| `declared_total_trials` | INTEGER \| null | ADR-0124: optional caller-declared family trial count from `vault register --declared-total-trials N` (positive when present); null when not declared. Added by additive migration; old rows read as null and keep their `VR-` id. |
 
 ### 7.3 `vault.duckdb` — `counter`
 
@@ -1578,6 +1615,17 @@ The two copies must agree on every key except `opens`/`last_log_hash`; a disagre
 
 The access log is written by BOTH the data layer (every read/whole-file attempt on a dataset of a
 protected root) and the protocol (`authorize`, `register`, `evaluate` steps): one log, never two.
+
+An authorized, evaluated registration seals a run under `<artifacts>/VAULT/<VR-...>/`. Its
+manifest keeps `schema_version` 1 and gains an additive `evaluation` block
+(`kind: "vault_evaluation"`, `vr_id`, `vault_id`, `window`, `registry_total_trials`,
+`declared_total_trials`, `total_trials`, `cutoff_seq`, `contamination`, `verdict`), and its
+futures-run document (version 2) exposes the same block and assigned verdict plus the descriptive
+`round_trips` metric derived from the sealed fills. The evaluation's `cutoff_seq` is captured from
+the trial registry before its run and is not persisted (a vault evaluation is single-use and
+cannot be reproduced or resumed); its `total_trials` is the larger of the registry count and the
+registration's declaration, and its verdict follows ADR-0124. `vault status` and `vault log` still
+return no metric or verdict.
 
 ## The prop-firm ruleset file (ADR-0106/0107, `crucible prop validate`)
 
