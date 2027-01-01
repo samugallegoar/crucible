@@ -894,10 +894,16 @@ uv run crucible futures prop \
 ```
 
 The dimensions are calendar year/quarter, a causal volatility regime (an expanding tercile of
-realized volatility over a lookback ending the day BEFORE the start — never a full-sample
+realized volatility over the last `vol_lookback` daily settlement closes ending the day BEFORE the
+start — `vol_lookback - 1` returns spanning `vol_lookback` closes — never a full-sample
 percentile), a causal trend regime (the sign of the lookback log return), the session of the
 terminal event (fails only, `rth`/`eth`) and roll exposure (`spans_roll` and the days to the next
-roll). Every label is causal; a start without enough history is `warmup`, never a silent fill. Each
+roll). Setting a dimension's `enabled: false` removes it from the artifact and the report, and
+the summary, report and verdict name what was disabled as not assessed (`cuts_not_assessed` when
+the calendar dimension is off; `regime_not_assessed` / `session_not_assessed` flags for the other
+caveats); `session.enabled: false` omits the session-of-fails block. Every label is causal; a
+start without
+enough history is `warmup`, never a silent fill. Each
 cut reports the same fields as the pooled result — the starts, the complete attempts, the five
 outcome counts, the conditional pass probability with its interval (the same seeded circular block
 bootstrap, restricted to the cut), the dominant failure rule, the median days to the terminal event

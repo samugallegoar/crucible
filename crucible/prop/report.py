@@ -41,6 +41,17 @@ NOT_A_RECOMMENDATION = (
 
 _REPORT_FILE = "prop_report.md"
 
+_CUT_DIMENSIONS = (
+    "calendar_year",
+    "calendar_quarter",
+    "regime",
+    "trend",
+    "roll_spans",
+    "roll_days",
+    "session",
+)
+"""Every cuts dimension in report order: the ones a disabled flag can remove."""
+
 
 def _mapping(value: object, what: str) -> Mapping[str, object]:
     if not isinstance(value, dict):
@@ -70,8 +81,10 @@ def _pct(value: object) -> str:
 
 
 def _interval_text(interval: Mapping[str, object]) -> str:
-    if interval.get("status") != "available":
-        return f"unavailable ({interval.get('reason') or 'no reason recorded'})"
+    status = interval.get("status")
+    if status != "available":
+        shown = status if isinstance(status, str) and status else "unavailable"
+        return f"{shown} ({interval.get('reason') or 'no reason recorded'})"
     return f"{_pct(interval.get('low'))} .. {_pct(interval.get('high'))}"
 
 
@@ -230,11 +243,41 @@ def _stress_section(summary: Mapping[str, object]) -> list[str]:
     return lines
 
 
+def _disabled_cuts(cuts: Mapping[str, object]) -> list[str]:
+    """The dimensions a cuts block did not assess (disabled in the cuts file or absent)."""
+    recorded = cuts.get("disabled_dimensions")
+    disabled: set[str] = set()
+    if isinstance(recorded, list) and all(isinstance(item, str) for item in recorded):
+        disabled.update(item for item in recorded if isinstance(item, str))
+    else:
+        present: set[str] = set()
+        for entry in _sequence(cuts.get("dimensions", []), "cuts.dimensions"):
+            dimension = _mapping(entry, "cuts.dimensions[]")
+            name = dimension.get("dimension")
+            if isinstance(name, str):
+                present.add(name)
+        disabled.update(
+            item for item in _CUT_DIMENSIONS if item != "session" and item not in present
+        )
+    if not isinstance(cuts.get("session_fails"), dict):
+        # an absent session block is never a passed session check
+        disabled.add("session")
+    return [item for item in _CUT_DIMENSIONS if item in disabled]
+
+
 def _cuts_section(summary: Mapping[str, object]) -> list[str]:
     cuts = summary.get("cuts")
     if not isinstance(cuts, dict):
         return ["## Cuts", "", "Not assessed: the evaluation ran without a cuts definition."]
     lines = ["## Cuts", ""]
+    disabled = _disabled_cuts(cuts)
+    if disabled:
+        lines.append(
+            "Not assessed (disabled in the cuts file): "
+            + ", ".join(f"`{item}`" for item in disabled)
+            + "."
+        )
+        lines.append("")
     for dimension_entry in _sequence(cuts["dimensions"], "cuts.dimensions"):
         dimension = _mapping(dimension_entry, "cuts.dimensions[]")
         lines.append(f"### {dimension['dimension']}")
@@ -250,14 +293,20 @@ def _cuts_section(summary: Mapping[str, object]) -> list[str]:
                 f"{cut.get('dominant_failure_rule') or '-'} |"
             )
         lines.append("")
-    session = _mapping(cuts["session_fails"], "cuts.session_fails")
+    session_entry = cuts.get("session_fails")
+    if isinstance(session_entry, dict):
+        session = _mapping(session_entry, "cuts.session_fails")
+        lines.extend(
+            [
+                "### Session of fails",
+                "",
+                f"RTH {session['rth']} · ETH {session['eth']} · non-fails "
+                f"{session['non_fails']} · total fails {session['total_fails']}.",
+                "",
+            ]
+        )
     lines.extend(
         [
-            "### Session of fails",
-            "",
-            f"RTH {session['rth']} · ETH {session['eth']} · non-fails {session['non_fails']} · "
-            f"total fails {session['total_fails']}.",
-            "",
             "These cuts are multiple comparisons and overlapping attempts make neighbouring cuts "
             "dependent; every cut inherits the baseline's labels and none of them is a separate "
             "result.",
@@ -269,7 +318,7 @@ def _cuts_section(summary: Mapping[str, object]) -> list[str]:
 def _cash_section(primary: Mapping[str, object]) -> list[str]:
     cash = _mapping(primary["cash"], "scenarios[0].cash")
     value = cash.get("mean_net_cash_usd")
-    if value is None:
+    if cash.get("status") == "unavailable" or value is None:
         shown = "not reported (no complete start or an unpriced cost)"
     else:
         shown = f"${float(str(value)):,.2f}"
