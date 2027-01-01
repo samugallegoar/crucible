@@ -2,23 +2,38 @@
 
 Python is the reference engine. The optional ``crucible-native`` distribution is an extension
 module: ``auto`` selects it only when it is installed, its interface version matches, it declares
-the simulation loop ready and it supports every rule kind of the phase; otherwise Python runs the
-attempt. ``python`` forces the reference and ``native`` refuses with an actionable error when the
-native engine cannot run the attempt.
+the simulation loop ready and its explicit whitelist covers every rule kind, field and value of
+the ruleset; otherwise Python runs the attempt. ``python`` forces the reference and ``native``
+refuses with an actionable error when the native engine cannot run the attempt.
+
+The whitelist is intentionally three-dimensional: a rule kind alone is not enough, because a new
+field or a new value of an existing field could otherwise be silently ignored by a native engine
+that only knew the kind. ``rule_variants_of`` produces ``(kind, field, canonical value)`` triples
+for every behavioral field of every rule (fees and pass conditions included; evidence, sources,
+descriptions, assumptions and promotions metadata are excluded). ``resolve_engine`` receives the
+whole ruleset, not only its kinds, and refuses any triple the installed module does not declare.
 
 The choice is internal process state, not a config field: it never enters a config hash, a
-manifest or any artifact byte. :func:`resolve_engine` returns the decision and the reason, which
-is how a caller or a test can see which engine would run (or ran).
+manifest or any artifact byte. :func:`resolve_engine` returns the decision and the reason;
+:func:`last_resolution` returns the decision the calling process last used, and the attempt
+boundary writes one line to stderr when a new decision is announced. The choice is carried into
+spawn workers by the pool initializer, exactly like the reference-path switch.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib
-from collections.abc import Callable, Collection, Iterator
+import json
+import sys
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+from functools import lru_cache
 from types import ModuleType
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from crucible.core.errors import ConfigurationError
 
@@ -27,12 +42,31 @@ if TYPE_CHECKING:
 
 EngineName = Literal["python", "native"]
 EngineChoice = Literal["auto", "python", "native"]
+RuleVariant = tuple[str, str, str]
+"""``(kind, field, canonical value)`` of one behavioral field of one rule."""
 NATIVE_MODULE_NAME = "crucible_native"
 """The import name of the optional native extension module."""
 NATIVE_INTERFACE_VERSION = 1
 """The interface version this Python seam understands; bump on any boundary change."""
 _CHOICES: tuple[EngineChoice, ...] = ("auto", "python", "native")
 _CHOICE: EngineChoice = "auto"
+_LAST_RESOLUTION: EngineResolution | None = None
+_ANNOUNCED_LINE: str | None = None
+_METADATA_FIELDS = frozenset(
+    {
+        "kind",
+        "rule_id",
+        "description",
+        "source",
+        "evidence",
+        "assumption",
+        "assumptions",
+        "supporting_sources",
+        "promotions",
+        "effective_from",
+        "effective_to",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +75,7 @@ class NativeCapabilities:
 
     interface_version: int
     simulation_ready: bool
-    supported_rule_kinds: tuple[str, ...]
+    supported_rule_variants: tuple[RuleVariant, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +86,7 @@ class EngineResolution:
     choice: EngineChoice
     reason: str
     native: NativeCapabilities | None = None
-    unsupported_rule_kinds: tuple[str, ...] = ()
+    unsupported_rule_variants: tuple[RuleVariant, ...] = ()
 
 
 def engine_choice() -> EngineChoice:
@@ -62,10 +96,12 @@ def engine_choice() -> EngineChoice:
 
 def set_engine_choice(choice: EngineChoice) -> None:
     """Set the process-level engine choice; refuses an unknown value."""
-    global _CHOICE
+    global _CHOICE, _ANNOUNCED_LINE
     if choice not in _CHOICES:
         msg = f"engine choice {choice!r} is not one of {list(_CHOICES)}"
         raise ConfigurationError(msg)
+    if choice != _CHOICE:
+        _ANNOUNCED_LINE = None
     _CHOICE = choice
 
 
@@ -80,11 +116,22 @@ def engine_choice_context(choice: EngineChoice) -> Iterator[None]:
         set_engine_choice(previous)
 
 
-def _native_module() -> ModuleType | None:
+@lru_cache(maxsize=1)
+def _import_native_module() -> ModuleType | None:
+    """Import the optional module once per process (a missing module is not retried per attempt)."""
     try:
         return importlib.import_module(NATIVE_MODULE_NAME)
     except ImportError:
         return None
+
+
+def _native_module() -> ModuleType | None:
+    return _import_native_module()
+
+
+def clear_native_module_cache() -> None:
+    """Forget the cached import (tests that install or uninstall the optional wheel)."""
+    _import_native_module.cache_clear()
 
 
 def _call(module: ModuleType, name: str) -> object:
@@ -95,6 +142,36 @@ def _call(module: ModuleType, name: str) -> object:
     return cast(Callable[[], object], member)()
 
 
+def _canonical(value: object) -> str:
+    """A deterministic, unambiguous string for a rule field value or nested structure."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, Decimal):
+        normalized = value.normalize()
+        if normalized == 0:
+            return "0"
+        return format(normalized, "f")
+    if isinstance(value, Enum):
+        return _canonical(value.value)
+    if isinstance(value, (dt.datetime, dt.date, dt.time)):
+        return value.isoformat()
+    if hasattr(value, "model_dump"):
+        dumped = value.model_dump()
+        return _canonical(dumped)
+    if isinstance(value, dict):
+        items = sorted(((str(key), item) for key, item in value.items()), key=lambda pair: pair[0])
+        return "{" + ",".join(f"{json.dumps(key)}:{_canonical(item)}" for key, item in items) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_canonical(item) for item in value) + "]"
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, (int, float)):
+        return str(value)
+    return json.dumps(str(value))
+
+
 def native_capabilities() -> NativeCapabilities | None:
     """The installed native module's declaration, or ``None`` when it is not installed."""
     module = _native_module()
@@ -102,20 +179,36 @@ def native_capabilities() -> NativeCapabilities | None:
         return None
     version = _call(module, "interface_version")
     ready = _call(module, "simulation_ready")
-    kinds = _call(module, "supported_rule_kinds")
+    raw_variants = _call(module, "supported_rule_variants")
     if type(version) is not int:
         msg = f"{NATIVE_MODULE_NAME}.interface_version() returned {version!r}, not an int"
         raise ConfigurationError(msg)
     if type(ready) is not bool:
         msg = f"{NATIVE_MODULE_NAME}.simulation_ready() returned {ready!r}, not a bool"
         raise ConfigurationError(msg)
-    if not isinstance(kinds, (list, tuple)) or not all(isinstance(kind, str) for kind in kinds):
-        msg = f"{NATIVE_MODULE_NAME}.supported_rule_kinds() returned {kinds!r}, not a list of str"
+    if not isinstance(raw_variants, (list, tuple)):
+        msg = (
+            f"{NATIVE_MODULE_NAME}.supported_rule_variants() returned {raw_variants!r}, "
+            "not a list of (kind, field, value) triples"
+        )
         raise ConfigurationError(msg)
+    variants: list[RuleVariant] = []
+    for item in raw_variants:
+        if (
+            not isinstance(item, (list, tuple))
+            or len(item) != 3
+            or not all(isinstance(part, str) for part in item)
+        ):
+            msg = (
+                f"{NATIVE_MODULE_NAME}.supported_rule_variants() has malformed entry "
+                f"{item!r}; every entry must be (kind, field, value) strings"
+            )
+            raise ConfigurationError(msg)
+        variants.append((item[0], item[1], item[2]))
     return NativeCapabilities(
         interface_version=version,
         simulation_ready=ready,
-        supported_rule_kinds=tuple(sorted(set(kinds))),
+        supported_rule_variants=tuple(sorted(set(variants))),
     )
 
 
@@ -133,8 +226,11 @@ def resolve_engine(choice: EngineChoice, rule_kinds: Collection[str] = ()) -> En
     """Select the engine for one attempt, refusing an explicit ``native`` that cannot run it.
 
     ``auto`` falls back to Python for any missing or incompatible native module, naming the reason.
-    A missing rule kind in the native whitelist is ``unsupported``: the explicit whitelist is what
-    keeps a newly added Python rule from being silently ignored by the native engine.
+    A rule field or value outside the native whitelist is ``unsupported``: the explicit whitelist
+    is what keeps a newly added Python rule field or value from being silently ignored by the
+    native engine. ``ruleset`` is required to prove that every rule variant is supported; when it
+    is omitted the resolution can only test module compatibility and never claims native support
+    for rules it did not see.
     """
     if choice not in _CHOICES:
         msg = f"engine choice {choice!r} is not one of {list(_CHOICES)}"
@@ -183,24 +279,62 @@ def resolve_engine(choice: EngineChoice, rule_kinds: Collection[str] = ()) -> En
                 "or choose engine 'python' or 'auto'"
             )
         return EngineResolution("python", choice, reason, capabilities)
-    unsupported = tuple(sorted(set(rule_kinds) - set(capabilities.supported_rule_kinds)))
+    required = rule_variants_of(ruleset) if ruleset is not None else ()
+    unsupported = tuple(sorted(set(required) - set(capabilities.supported_rule_variants)))
     if unsupported:
         reason = (
-            f"{NATIVE_MODULE_NAME} does not support rule kind(s) {', '.join(unsupported)}; "
-            "using the Python engine"
+            f"{NATIVE_MODULE_NAME} does not support rule variant(s) "
+            f"{_format_variants(unsupported)}; using the Python engine"
         )
         if choice == "native":
             raise ConfigurationError(
-                f"cannot use engine 'native': {reason}; the unsupported rule kind(s) have no "
+                f"cannot use engine 'native': {reason}; the unsupported variant(s) have no "
                 "native implementation, so refusing beats approximating them"
             )
         return EngineResolution(
-            "python", choice, reason, capabilities, unsupported_rule_kinds=unsupported
+            "python",
+            choice,
+            reason,
+            capabilities,
+            unsupported_rule_variants=unsupported,
         )
+    if ruleset is None:
+        reason = (
+            f"{NATIVE_MODULE_NAME} interface {capabilities.interface_version} is compatible, "
+            "but no ruleset was supplied to prove its rule whitelist; using the Python engine"
+        )
+        if choice == "native":
+            raise ConfigurationError(f"cannot use engine 'native': {reason}")
+        return EngineResolution("python", choice, reason, capabilities)
     return EngineResolution(
         "native",
         choice,
         f"{NATIVE_MODULE_NAME} interface {capabilities.interface_version} supports every rule "
-        "kind of this attempt",
+        "variant of this attempt",
         capabilities,
     )
+
+
+def last_resolution() -> EngineResolution | None:
+    """The engine resolution the calling process recorded for the most recent attempt."""
+    return _LAST_RESOLUTION
+
+
+def engine_line(resolution: EngineResolution) -> str:
+    """The one-line human-readable visibility record for a resolution."""
+    return f"prop engine: {resolution.engine} ({resolution.reason})"
+
+
+def record_resolution(resolution: EngineResolution) -> None:
+    """Record the decision for :func:`last_resolution` and print one line on stderr.
+
+    The line is emitted once per distinct decision in the process (not once per attempt), so an
+    evaluation of thousands of attempts still prints one line while a fresh process or a changed
+    engine choice announces itself again. Nothing here touches any artifact or config hash.
+    """
+    global _LAST_RESOLUTION, _ANNOUNCED_LINE
+    _LAST_RESOLUTION = resolution
+    line = engine_line(resolution)
+    if line != _ANNOUNCED_LINE:
+        print(line, file=sys.stderr)
+        _ANNOUNCED_LINE = line

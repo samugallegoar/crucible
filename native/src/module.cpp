@@ -12,6 +12,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <cstdint>
@@ -207,8 +208,11 @@ NB_MODULE(crucible_native, m) {
           "The native interface version this module implements.");
     m.def("simulation_ready", []() { return false; },
           "Whether the simulation loop is implemented in this native build.");
-    m.def("supported_rule_kinds", []() { return std::vector<std::string>{}; },
-          "The rule kinds the native engine supports (none in the milestone-1 skeleton).");
+    m.def("supported_rule_variants", []() {
+              return std::vector<std::tuple<std::string, std::string, std::string>>{};
+          },
+          "The explicit (kind, field, canonical value) whitelist the native engine implements "
+          "(empty in the milestone-1 skeleton).");
 
     nb::class_<ProbeResult>(m, "ProbeResult")
         .def_ro("n_bars", &ProbeResult::n_bars)

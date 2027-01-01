@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from crucible.experiments import futures_prop
 from crucible.prop import attempt as attempt_module
 from crucible.prop.attempt import _fast_path_enabled, _reference_path, _set_fast_path
+from crucible.prop.engine import engine_choice, engine_choice_context, set_engine_choice
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,11 +56,15 @@ def test_reference_path_flag_is_passed_to_the_pool_initializer(
         assert isinstance(initargs, tuple)
         assert captured["initializer"] is futures_prop._init_attempt_worker_from_file
         assert initargs[1] is False
+        assert initargs[2] == "auto"
         assert _fast_path_enabled() is True  # the context restored the parent's flag
-        futures_prop._simulate_attempts([], tasks, payload, 2)  # type: ignore[arg-type]
+        with engine_choice_context("python"):
+            futures_prop._simulate_attempts([], tasks, payload, 2)  # type: ignore[arg-type]
         initargs = captured["initargs"]
         assert isinstance(initargs, tuple)
         assert initargs[1] is True
+        assert initargs[2] == "python"
+        assert engine_choice() == "auto"
     finally:
         _set_fast_path(True)
 
@@ -84,3 +89,18 @@ def test_worker_initializer_applies_the_reference_flag(
         assert attempt_module._FAST_PATH is False
     finally:
         _set_fast_path(True)
+
+
+def test_worker_initializer_applies_the_engine_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(futures_prop, "_init_attempt_worker", lambda inputs: None)
+    payload = tmp_path / "inputs.pkl"
+    with payload.open("wb") as handle:
+        pickle.dump({"marker": 1}, handle)
+    try:
+        set_engine_choice("auto")
+        futures_prop._init_attempt_worker_from_file(str(payload), fast_path=True, choice="python")
+        assert engine_choice() == "python"
+    finally:
+        set_engine_choice("auto")

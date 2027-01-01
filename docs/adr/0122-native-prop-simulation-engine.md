@@ -44,8 +44,11 @@ of an undeclared package. AGENTS.md section 9 stays as it is: no native dependen
 and any hot path sits behind an existing interface and stays optional.
 
 The interface has an explicit `NATIVE_INTERFACE_VERSION` (currently `1`) and declares its
-capabilities: `interface_version()`, `simulation_ready()`, `supported_rule_kinds()`. The
-extension is built against Python >= 3.12 with only standard C++20: no SIMD intrinsics, no compiler
+capabilities: `interface_version()`, `simulation_ready()`, `supported_rule_variants()`, the
+explicit `(rule kind, field, canonical value)` whitelist. The optional import is cached once per
+process (`_import_native_module` is `lru_cache(maxsize=1)`), so a missing module is not retried on
+every attempt; tests can clear the cache. The extension is built against Python >= 3.12 with only
+standard C++20: no SIMD intrinsics, no compiler
 extensions, no platform calls, no floating point in the simulation arithmetic. MSVC gets
 `/fp:strict`, GCC and Clang get `-fno-fast-math -ffp-contract=off`. Money and ticks are 64-bit
 integers; every addition, subtraction and multiplication that can overflow checks and refuses
@@ -66,21 +69,27 @@ planted difference in a price, an event order, a payout and a fee.
 The selection is an **internal process-level switch**, not a config field:
 `crucible.prop.engine` has `auto | python | native` (default `auto`), with
 `engine_choice_context()` for tests and debugging. `auto` selects native only when the module is
-installed, its interface version matches, `simulation_ready()` is true and its supported-rule
-whitelist covers every rule kind declared by the ruleset (phases, pass conditions and fees).
-Otherwise Python runs, and the returned `EngineResolution` names the reason. `native` refuses with
-an actionable `ConfigurationError` whenever it cannot run the attempt. A rule kind or field the
-native side does not know is `unsupported` **before** simulation: a newly added Python rule can
-never be silently ignored.
+installed, its interface version matches, `simulation_ready()` is true and its supported-variant
+whitelist covers every `(kind, field, canonical value)` triple of every rule in the ruleset
+(phases, pass conditions and fees). Otherwise Python runs, and the returned `EngineResolution`
+names the reason. `native` refuses with an actionable `ConfigurationError` whenever it cannot run
+the attempt. `resolve_engine(choice, ruleset)` receives the whole ruleset, not only its kinds: a
+new rule kind, a new field or a new value of an existing field is `unsupported` **before**
+simulation, so a newly added Python rule field or value can never be silently ignored.
+
+The choice travels into spawn pool workers exactly like the reference-path switch: the pool
+initializer receives `(path, fast_path, engine_choice)` and calls `set_engine_choice` in the
+worker, tested in `tests/unit/test_prop_fast_path_switch.py`.
 
 Because the choice is not in a config model, it cannot enter a config hash, and it is not written
-into any artifact byte. Visibility is out of band, proposed as follows (the seam and resolution API
-exist in milestone 1; the CLI/structured diagnostic is wired when native first actually runs in
-milestone 2): `resolve_engine(choice, rule_kinds)` returns the `EngineResolution` (`engine`,
-`choice`, `reason`, capabilities, unsupported kinds); the CLI/MCP layer may print one diagnostic
-line (`engine: python (auto: ...)`) to stderr, never into the sealed artifact; library callers and
-tests call the same function to see which engine would run. There is no change to `config.yaml`,
-`manifest.json`, `summary.json`, `attempts.parquet`, the evaluation id or the config hash.
+into any artifact byte. Visibility is out of band: `last_resolution()` returns the
+`EngineResolution` (`engine`, `choice`, `reason`, capabilities, unsupported variants) of the most
+recent attempt in the calling process, and `record_resolution` writes one human-readable line to
+stderr (`prop engine: python (crucible_native is not installed; ...)`), once per distinct decision
+per process rather than once per attempt. Library callers and tests call `resolve_engine` or read
+`last_resolution`; the CLI/MCP option waits for milestone 3 because another agent is changing the
+CLI and `futures_prop.py` in parallel. Nothing here touches `config.yaml`, `manifest.json`,
+`summary.json`, `attempts.parquet`, the evaluation id or the config hash.
 
 ### 4. The boundary: one call per batch of attempts, one shared read-only layout
 
@@ -124,10 +133,98 @@ simulate.
 
 ### 6. Rule whitelist
 
-The native capability whitelist in milestone 2 must list every rule kind **and every field** it
-implements. Selection checks the kinds before simulating; the native decoder checks the fields and
-returns an unsupported error if a descriptor contains a field it does not know. The shipped
-rulesets declare 17 rule kinds (374 files, 7,245 rule occurrences); see the inventory table below.
+The native capability whitelist is a set of `(kind, field, canonical value)` triples. Milestone 2
+implements the variants that shipped rulesets use and refuses every other field value before
+simulating; it must never approximate an unknown value. `rule_variants_of(ruleset)` produces
+every behavioral triple (metadata such as sources, descriptions, assumptions and promotions is
+excluded); `resolve_engine` subtracts the declared whitelist and returns the complete unsupported
+tuple, falling back under `auto` or raising under `native`. `rule_variants_of` includes
+`compliance` and `fee` fields too: compliance is not read by the loop, but keeping it in the
+whitelist prevents a future compliance rule from being silently ignored. The shipped rulesets
+declare 17 rule kinds (374 files, 7,245 rule occurrences and 378 distinct behavioral variants);
+see the inventory table below.
+
+### 7. Proof harness: what it proved before and what it proves now
+
+The first milestone-1 harness ran one random bar path per shipped ruleset and planted its payout
+and event-order faults with `dataclasses.replace` on a finished result. That was not an engine
+test: on the shipped-ruleset case every sampled attempt failed early (94 of 94 on every fourth
+file; no pass, funded phase, payout, timeout, inactivity or news event), so a native engine with a
+wrong payout rule would have been green. The review's blocking finding was correct.
+
+The harness now builds deterministic, seeded scenarios **from each ruleset's own fields** and runs
+all 374 shipped rulesets through a matrix that drives: pass then funded phase; funded failure;
+two payouts (all 374 rulesets pay twice; the alternate payout path of the `labs` payout group is
+driven separately); payout refused by consistency, buffer and day counts; soft daily lock with
+`entry_blocked`, unlock and re-entry; high-water-mark and first-payout locks; one-tick boundary
+breach/safe cases for every hard failure rule; profit-target exact/missed/over boundaries and
+synthetic one-micro-dollar boundaries; roll; gap-at-open and intrabar breach; bracket stop/target
+in one bar; short; early close; news block, flatten and contract-cap with real events on the
+matching root; scaling up and down with two resize events; inactivity; activity; profit cap;
+timeout; forced flat; and account censoring; every field of `AttemptResult` is compared with
+`attempt_differences`.
+
+| Rule kind | Variants | Covered | Allowlisted | Effect observed |
+|---|---:|---:|---:|---|
+| `activity_requirement` | 1 | 1 | 0 | `close_account` / `breach` |
+| `compliance` | 26 | 0 | 26 | metadata only (not in the bar loop) |
+| `consistency` | 11 | 11 | 0 | pass refused / payout refused by consistency |
+| `daily_loss` | 24 | 24 | 0 | soft lock+unlock+blocked entry / `breach` |
+| `daily_profit_cap` | 7 | 7 | 0 | `forfeit_excess` / `promote_phase` |
+| `fee` | 97 | 74 | 23 | charged in the fee bucket; zero amount charges zero |
+| `flat_by` | 5 | 5 | 0 | `forced_flat` / `session_entry_block` / `breach` |
+| `inactivity` | 4 | 4 | 0 | `breach` at the exceeded gap |
+| `max_contracts` | 21 | 21 | 0 | `resize` (clip/reject) |
+| `min_trading_days` | 3 | 3 | 0 | evaluation pass |
+| `news_restriction` | 11 | 11 | 0 | `news_entry_block` / `news_flatten` / `resize` |
+| `payout` | 73 | 67 | 6 | two payouts, refusal by buffer and days, alternate path, caps |
+| `profit_target` | 15 | 15 | 0 | evaluation pass and boundary outcomes |
+| `scaling_plan` | 14 | 14 | 0 | resize up and down (clip/reject) |
+| `static_drawdown` | 4 | 4 | 0 | `breach` |
+| `time_limit` | 2 | 2 | 0 | `timeout` |
+| `trailing_drawdown` | 60 | 60 | 0 | `breach`, lock by high-water mark, lock by first payout |
+| **Total** | **378** | **323** | **55** | |
+
+The four allowlist reasons (every row is printed by `build_coverage_rows` and the test fails on
+any other uncovered row):
+
+1. `compliance` (26 variants): execution-mode eligibility metadata; the bar loop never reads it
+   (it stays in the whitelist so a future compliance rule cannot be ignored).
+2. `fee when=on_reset` (16 variants): a reset fee needs a purchased reset; this harness runs one
+   attempt with no reset.
+3. `fee when=at_pass` (7 variants): an at-pass fee needs the final outcome to be `pass`; shipped
+   funded phases without a pass condition end censored after payouts (the profit-cap promote
+   rulesets do pass and cover the reachable at-pass fee variants).
+4. `payout` day gate no stricter than the consistency minimum (6 variants): no path can satisfy
+   consistency while failing a gate whose count is not larger than the consistency minimum.
+
+The one-tick/micro-dollar boundaries are exercised for real, not inferred: a synthetic ES ruleset
+with $4 round-trip commission hits the exact profit target, static/daily failure thresholds, payout
+minimum and split rounding with four-tick moves, and its targets/thresholds are perturbed by one
+tick and by one micro-dollar on each side; the order-tie scenario has a hard and soft threshold at
+the same equity. The 9 mffu-studio rulesets have only micro roots (`MES`, `MNQ`, `MYM`, `M2K`);
+their own contract specs do not exist in this repository (a separate matter), so the harness
+evaluates them with an ES-derived synthetic micro spec and records that limitation.
+
+Mutation testing is in the engine, not in the result: 36 single-behaviour mutations of the Python
+engine (`tests/property/prop_engine_mutants.py`, all in `MUTANTS`) are applied one at a time and
+the harness must produce a non-empty field difference for every one. They cover profit-target and
+drawdown comparison strictness, breach-price floor direction, daily-loss amount/hard/soft, trailing
+high-water-mark update, lock offset, first-payout and HWM lock, trailing threshold, contract-limit
+weight/action, overlay clip-vs-reject, scaling step/threshold/update/action, payout second
+disable/split rounding/buffer/minimum/profit floor/cycle goal/day counter/profitable days/rounding,
+consistency `<` vs `<=`, news window edge, flat clock edge, inactivity `>` vs `>=`, time-limit
+`>` vs `>=`, profit cap, per-side fee, monthly fee, and soft-before-hard breach ordering. All 36
+are caught.
+
+Times on this Windows machine (single process, warm, measured while developing; the suite gate
+runs the full matrix on CI): the fast-tier micro-boundary tests ~2.4 s and the small seven-ruleset
+scenario selection ~8.3 s; the full 374-ruleset fast-vs-reference scenario matrix is 3 min 16 s
+and marked `@pytest.mark.slow`; the 378-variant coverage table is ~1 min 36 s and marked
+`@pytest.mark.slow`; the 36-mutant run over the selected scenarios is ~25 s and marked
+`@pytest.mark.slow`. The normal tier runs only the small selection and synthetic boundaries; the
+full matrix and mutations run in the full suite (and are the gates milestone 2 will point at the
+native engine).
 
 ## Inventory (milestone 1 design note, deliverable A)
 
@@ -392,13 +489,15 @@ an input array, which is a bug.
   `clean-install` do not build or install `crucible-native`; they stay within their budgets.
   Tests that exercise the native probe use `pytest.importorskip("crucible_native")`, so the
   current jobs remain green without a compiler.
-- **A separate optional workflow** (e.g. `.github/workflows/native.yml`, triggered on `native/**`,
-  `crucible/prop/engine.py`, `crucible/prop/equivalence.py`, `docs/adr/0122-*.md` and
-  `workflow_dispatch`, not a required check at first) builds and smoke-tests wheels on the three
-  runners:
+- **A separate optional workflow** (`.github/workflows/native.yml`) is **switched on in
+  milestone 2, not required at first**. It triggers on every change under `native/**`, the native
+  seam (`crucible/prop/engine.py`, `crucible/prop/equivalence.py`, `crucible/prop/attempt.py`) and
+  `workflow_dispatch`. It builds and smoke-tests wheels on:
   - `windows-latest` (MSVC Build Tools 2022, `cl` through CMake/vswhere/VS generator);
   - `ubuntu-latest` (GCC, standard C++20);
-  - `macos-latest` (Clang arm64; a x86-64 job optional).
+  - `macos-latest` (Clang arm64) only by `workflow_dispatch`, because GitHub has had no free
+    macOS machines; the workflow definition still names it so a self-hosted or future runner can
+    use it without changes. A x86-64 macOS job is optional.
   Each job: `uv build --wheel native`, install the wheel into a fresh `uv` venv, then
   `uv run pytest -q tests/unit/test_native_probe.py tests/unit/test_prop_engine_selection.py`
   and the engine-equivalence property test on synthetic bars. `scikit-build-core` injects CMake
@@ -409,8 +508,12 @@ an input array, which is a bug.
   optional. Publishing/manylinux tags are a later decision (milestone 3) and not part of this
   workflow plan. The root `uv.lock` is untouched.
 - **Optional local check:** `uv build --wheel native` then install the wheel and run
-  `tools.check`; the suite must be green both with and without the module installed, which is the
-  milestone-1 done condition.
+  `tools.check`; the suite must be green both with and without the module installed.
+- **Nine mffu-studio rulesets on their own roots.** They trade only micro roots
+  (`MES`, `MNQ`, `MYM`, `M2K`), for which this repository has no contract specs yet. Adding micro
+  contract specs is a separate matter, explicitly out of this milestone; the harness evaluates
+  them with its ES-derived synthetic micro spec and records that limitation instead of pretending
+  they were evaluated on their own contract specs.
 
 ## Alternatives considered
 
@@ -447,16 +550,18 @@ an input array, which is a bug.
   harness; `simulate_attempt` still runs Python (with installed or absent native module), all
   artifacts and goldens are unchanged, and `auto` resolves to Python because the skeleton declares
   `simulation_ready() == False`.
-- Milestone 2 ports rules under an explicit kind+field whitelist; an unsupported kind/field makes
-  the attempt unsupported before simulation and falls back to Python under `auto` or refuses under
-  `native`. The property harness over all shipped rulesets and planted faults is the acceptance
-  gate.
+- Milestone 2 ports the variants shipped rulesets use under an explicit kind+field+value whitelist
+  and refuses every other field value; an unsupported variant makes the attempt unsupported before
+  simulation and falls back to Python under `auto` or refuses under `native`. The scenario matrix,
+  the 378-variant coverage table (with its four written allowlist reasons) and the 36-mutant
+  engine-fault suite are the acceptance gate; any surviving mutant means a missing scenario.
 - Milestone 3 adds native threads with `max_workers` (default cores, 1 works), one shared read-only
   array copy, deterministic start-order merging and memory measurements; the ADR's estimate is
   replaced by observed peaks.
 - The native module is optional; a machine without a compiler still installs and runs Crucible
-  and all tests (probe tests skip). The optional CI workflow is the guard against bit-rot,
-  missing wheels and silent rule drift.
+  and all tests (probe tests skip). The milestone-2 native CI workflow (Linux and Windows on every
+  native change; macOS only by `workflow_dispatch`) is the guard against bit-rot, missing wheels
+  and silent rule drift.
 - Risks to watch: exact `Decimal` ratio/rounding semantics across Python and C++; 64-bit overflow
   in money/ticks (refused, never wrapped); ABI/interface version mismatch (refused); determinism
   under threads (merge order and no shared mutable state); time zones/calendars/news windows

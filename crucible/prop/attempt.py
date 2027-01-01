@@ -81,7 +81,7 @@ from crucible.prop.coverage import (
     rule_coverage,
     session_calendar_gaps,
 )
-from crucible.prop.engine import engine_choice, resolve_engine, rule_kinds_of
+from crucible.prop.engine import engine_choice, record_resolution, resolve_engine
 from crucible.prop.news import (
     Coverage,
     NewsEvent,
@@ -1137,7 +1137,8 @@ def simulate_attempt(
     # the overlay, while every identity the result cites (``ruleset_sha256``, verification) is read
     # from the ruleset the file defines
     promoted_ruleset, promotions = resolve_promotions(ruleset, profile)
-    resolution = resolve_engine(engine_choice(), rule_kinds_of(promoted_ruleset))
+    resolution = resolve_engine(engine_choice(), promoted_ruleset)
+    record_resolution(resolution)
     if resolution.engine != "python":
         msg = (
             f"engine {resolution.engine!r} was selected ({resolution.reason}) but this build only "

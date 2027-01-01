@@ -8,6 +8,32 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: prop-engine proof scenarios, variant coverage, engine mutations and variant whitelist (ADR-0122 review)
+- **Proof harness (ADR-0122 section 7):** every one of the 374 shipped rulesets now has
+  deterministic seeded scenarios built from its own target, drawdown, size, payout, lock,
+  inactivity, time-limit and clock fields: pass with funded phase, two payouts, payout refusals by
+  consistency/buffer/days, soft daily lock/unlock/entry block, HWM and first-payout locks,
+  one-tick breach/safe boundaries, news block/flatten/cap, scaling up/down, rolls, gaps, brackets,
+  shorts, early close, limits, censoring and boundary cases; synthetic ES cases cover exact and
+  one-micro-dollar/one-tick target, drawdown, payout-minimum, split-rounding and consistency
+  boundaries. Every field of `AttemptResult` is still compared through `equivalence`.
+- **Coverage table and mutations:** 378 shipped behavioral variants (kind, all field values) are
+  checked; 323 are covered by an observed effect and 55 are in four written allowlist groups
+  (compliance metadata; reset fees; at-pass fees whose final pass is unreachable; payout day gates
+  no stricter than the consistency minimum), with no uncovered variant. A parametrised mutation
+  suite applies 36 single-behaviour faults to the Python engine (comparisons, rounding, lock
+  offset, payout split/buffer/day counter, news/flat clock edges, fee, scaling, ordering, ...)
+  and requires a field difference for every one. The small selection and synthetic boundaries stay
+  fast; the full matrix, coverage and mutations are `@pytest.mark.slow`.
+- **Selection seam:** the whitelist is now `(kind, field, canonical value)` and `resolve_engine`
+  receives the whole ruleset; a new field or value is refused before simulating. The optional
+  import is cached once per process, `last_resolution()`/one stderr line expose engine and reason,
+  and the choice is carried into spawn workers (tested). ADR-0122 records the honest before/after
+  harness status, the four allowlist reasons, the 9 mffu-studio micro-root limitation (synthetic
+  ES-derived micro spec; no micro specs are added), and the milestone-2 CI plan (Linux and Windows
+  on native changes, macOS only by `workflow_dispatch`). No rule is ported and no golden or
+  artifact byte changes.
+
 ### Added: native C++ prop simulation engine milestone 1 (ADR-0122, proposed)
 - **Design (ADR-0122):** optional `crucible-native` distribution (`native/`, C++20, nanobind,
   scikit-build-core, not in `[project].dependencies`), Python remains the reference, portable

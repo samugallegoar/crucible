@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -13,29 +15,50 @@ from crucible.prop.engine import (
     EngineResolution,
     engine_choice,
     engine_choice_context,
+    engine_line,
+    last_resolution,
+    record_resolution,
     resolve_engine,
-    rule_kinds_of,
+    rule_variants_of,
     set_engine_choice,
 )
 from crucible.prop.equivalence import assert_attempts_identical, attempt_differences
-from crucible.prop.ruleset import load_ruleset
+from crucible.prop.ruleset import PropRuleset, load_ruleset
+
+RULESET_PATH = "rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml"
+
+
+@pytest.fixture(scope="module")
+def ruleset() -> PropRuleset:
+    return load_ruleset(RULESET_PATH)
+
+
+@pytest.fixture(autouse=True)
+def _clear_engine_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine_module.clear_native_module_cache()
+    monkeypatch.setattr(engine_module, "_ANNOUNCED_LINE", None)
+    yield
+    engine_module.clear_native_module_cache()
 
 
 def _fake_native(
+    *,
     version: int = NATIVE_INTERFACE_VERSION,
     ready: bool = True,
-    kinds: tuple[str, ...] = ("profit_target",),
+    variants: tuple[tuple[str, str, str], ...] = (),
 ) -> SimpleNamespace:
     return SimpleNamespace(
         interface_version=lambda: version,
         simulation_ready=lambda: ready,
-        supported_rule_kinds=lambda: list(kinds),
+        supported_rule_variants=lambda: [list(variant) for variant in variants],
     )
 
 
-def test_auto_uses_python_when_native_is_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_auto_uses_python_when_native_is_not_installed(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     monkeypatch.setattr(engine_module, "_native_module", lambda: None)
-    resolution = resolve_engine("auto", ["profit_target", "static_drawdown"])
+    resolution = resolve_engine("auto", ruleset)
     assert resolution == EngineResolution(
         "python",
         "auto",
@@ -45,88 +68,122 @@ def test_auto_uses_python_when_native_is_not_installed(monkeypatch: pytest.Monke
     )
 
 
-def test_explicit_native_refuses_when_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_explicit_native_refuses_when_not_installed(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     monkeypatch.setattr(engine_module, "_native_module", lambda: None)
     with pytest.raises(ConfigurationError, match="crucible_native is not installed"):
-        resolve_engine("native", ["profit_target"])
+        resolve_engine("native", ruleset)
 
 
-def test_auto_falls_back_on_interface_version_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_auto_falls_back_on_interface_version_mismatch(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(version=99))
-    resolution = resolve_engine("auto", ["profit_target"])
+    resolution = resolve_engine("auto", ruleset)
     assert resolution.engine == "python"
     assert "interface version 99" in resolution.reason
     with pytest.raises(ConfigurationError, match="interface version 99"):
-        resolve_engine("native", ["profit_target"])
+        resolve_engine("native", ruleset)
 
 
-def test_auto_falls_back_when_simulation_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_auto_falls_back_when_simulation_is_not_ready(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(ready=False))
-    resolution = resolve_engine("auto", ["profit_target"])
+    resolution = resolve_engine("auto", ruleset)
     assert resolution.engine == "python"
     assert "simulation loop" in resolution.reason
     with pytest.raises(ConfigurationError, match="simulation_ready"):
-        resolve_engine("native", ["profit_target"])
+        resolve_engine("native", ruleset)
 
 
-def test_auto_falls_back_on_an_unsupported_rule_kind(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        engine_module,
-        "_native_module",
-        lambda: _fake_native(kinds=("profit_target", "fees")),
-    )
-    resolution = resolve_engine("auto", ["profit_target", "payout", "fee"])
-    assert resolution.engine == "python"
-    assert resolution.unsupported_rule_kinds == ("fee", "payout")
-    assert "fee, payout" in resolution.reason
-    with pytest.raises(ConfigurationError, match="fee, payout"):
-        resolve_engine("native", ["profit_target", "payout", "fee"])
-
-
-def test_auto_selects_native_only_when_every_condition_holds(
-    monkeypatch: pytest.MonkeyPatch,
+def test_auto_falls_back_on_an_unsupported_rule_field_or_value(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
 ) -> None:
+    variants = rule_variants_of(ruleset)
+    dropped = variants[0]
     monkeypatch.setattr(
         engine_module,
         "_native_module",
-        lambda: _fake_native(kinds=("profit_target", "static_drawdown")),
+        lambda: _fake_native(variants=variants[1:]),
     )
-    resolution = resolve_engine("auto", ["profit_target"])
+    resolution = resolve_engine("auto", ruleset)
+    assert resolution.engine == "python"
+    assert resolution.unsupported_rule_variants == (dropped,)
+    kind, field, value = dropped
+    assert f"{kind}.{field}={value}" in resolution.reason
+    with pytest.raises(ConfigurationError, match=f"{kind}\\.{field}"):
+        resolve_engine("native", ruleset)
+
+    changed = (dropped[0], dropped[1], '"a-value-the-native-side-never-saw"')
+    monkeypatch.setattr(
+        engine_module,
+        "_native_module",
+        lambda: _fake_native(variants=(changed, *variants[1:])),
+    )
+    resolution = resolve_engine("auto", ruleset)
+    assert resolution.engine == "python"
+    assert dropped in resolution.unsupported_rule_variants
+
+
+def test_auto_selects_native_only_when_every_variant_is_whitelisted(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
+    variants = rule_variants_of(ruleset)
+    monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(variants=variants))
+    resolution = resolve_engine("auto", ruleset)
     assert resolution.engine == "native"
     assert resolution.reason.startswith("crucible_native interface 1 supports every rule kind")
     assert resolve_engine("native", ["profit_target"]).engine == "native"
 
 
-def test_python_choice_does_not_touch_the_native_module(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_python_choice_does_not_touch_the_native_module(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     def explode() -> None:
         raise AssertionError("python choice must not import the native module")
 
     monkeypatch.setattr(engine_module, "_native_module", explode)
-    assert resolve_engine("python", ["profit_target"]).engine == "python"
+    assert resolve_engine("python", ruleset).engine == "python"
 
 
-def test_a_malformed_native_module_is_refused_or_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_malformed_native_module_is_refused_or_skipped(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
     monkeypatch.setattr(
         engine_module,
         "_native_module",
         lambda: SimpleNamespace(
             interface_version=lambda: "one",
             simulation_ready=lambda: True,
-            supported_rule_kinds=lambda: [],
+            supported_rule_variants=lambda: [],
         ),
     )
-    resolution = resolve_engine("auto", ["profit_target"])
+    resolution = resolve_engine("auto", ruleset)
     assert resolution.engine == "python"
     assert "not an int" in resolution.reason
     with pytest.raises(ConfigurationError, match="not an int"):
-        resolve_engine("native", ["profit_target"])
+        resolve_engine("native", ruleset)
+
+    bad_variants = SimpleNamespace(
+        interface_version=lambda: NATIVE_INTERFACE_VERSION,
+        simulation_ready=lambda: True,
+        supported_rule_variants=lambda: [("only", "two")],
+    )
+    monkeypatch.setattr(engine_module, "_native_module", lambda: bad_variants)
+    resolution = resolve_engine("auto", ruleset)
+    assert resolution.engine == "python"
+    assert "malformed entry" in resolution.reason
+    with pytest.raises(ConfigurationError, match="malformed entry"):
+        resolve_engine("native", ruleset)
 
 
-def test_unknown_engine_choice_is_refused() -> None:
+def test_unknown_engine_choice_is_refused(ruleset: PropRuleset) -> None:
     with pytest.raises(ConfigurationError, match="not one of"):
         set_engine_choice("rust")  # type: ignore[arg-type]
     with pytest.raises(ConfigurationError, match="not one of"):
-        resolve_engine("rust", [])  # type: ignore[arg-type]
+        resolve_engine("rust", ruleset)  # type: ignore[arg-type]
 
 
 def test_engine_choice_context_restores_the_previous_choice() -> None:
@@ -136,19 +193,65 @@ def test_engine_choice_context_restores_the_previous_choice() -> None:
     assert engine_choice() == "auto"
 
 
-def test_rule_kinds_include_fees_and_pass_conditions() -> None:
-    ruleset = load_ruleset("rulesets/prop/topstep/topstep-trading-combine-50k.v2.yaml")
-    kinds = rule_kinds_of(ruleset)
+def test_rule_variants_cover_fields_values_and_fees_but_not_metadata(
+    ruleset: PropRuleset,
+) -> None:
+    variants = rule_variants_of(ruleset)
+    assert list(variants) == sorted(variants)
+    kinds = {kind for kind, _field, _value in variants}
     assert "fee" in kinds
     assert "profit_target" in kinds
     assert "trailing_drawdown" in kinds
     assert "consistency" in kinds
-    assert list(kinds) == sorted(kinds)
+    fields = {field for _kind, field, _value in variants}
+    assert "amount_usd" in fields
+    assert "source" not in fields
+    assert "description" not in fields
+    payout = [variant for variant in variants if variant[0] == "payout"]
+    assert payout
+    assert any(field == "split" and value == "0.9" for _kind, field, value in payout)
+    assert all(isinstance(part, str) for variant in variants for part in variant)
+
+
+def test_missing_native_module_is_imported_once_per_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+    original = importlib.import_module
+
+    def counting_import(name: str, package: str | None = None) -> object:
+        nonlocal calls
+        calls += 1
+        assert name == engine_module.NATIVE_MODULE_NAME
+        raise ModuleNotFoundError(name)
+
+    monkeypatch.setattr(engine_module.importlib, "import_module", counting_import)
+    try:
+        assert engine_module.native_capabilities() is None
+        assert engine_module.native_capabilities() is None
+        assert calls == 1
+    finally:
+        engine_module.clear_native_module_cache()
+        monkeypatch.setattr(engine_module.importlib, "import_module", original)
+
+
+def test_visibility_records_the_resolution_and_emits_one_stderr_line(
+    monkeypatch: pytest.MonkeyPatch,
+    ruleset: PropRuleset,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(engine_module, "_native_module", lambda: None)
+    resolution = resolve_engine("auto", ruleset)
+    record_resolution(resolution)
+    record_resolution(resolution)
+    assert last_resolution() == resolution
+    captured = capfd.readouterr()
+    lines = [line for line in captured.err.splitlines() if line.startswith("prop engine:")]
+    assert lines == [engine_line(resolution)]
+    assert lines[0].startswith("prop engine: python (crucible_native is not installed")
 
 
 def test_comparison_harness_reports_nested_and_decimal_differences() -> None:
-    from decimal import Decimal
-
     from crucible.prop.attempt import FeeBreakdown
 
     left = FeeBreakdown(

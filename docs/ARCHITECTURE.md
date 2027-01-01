@@ -186,9 +186,12 @@ tests) in `docs/INVENTORY.md`; Protocols and how to implement them in `docs/EXTE
 **Optional native prop engine (ADR-0122).** `native/` is a separate, optional `crucible-native`
 distribution (C++20 + nanobind, scikit-build-core) outside the `crucible` package and outside the
 layering contract; it is never a core dependency. `crucible/prop/engine.py` is the thin typed
-selection seam (`auto | python | native`) and loads `crucible_native` dynamically; `crucible` keeps
-Python as the reference engine and does all preparation and post-processing. The phase layout and
-the milestone-1 skeleton are documented in `docs/adr/0122-native-prop-simulation-engine.md` and
+selection seam (`auto | python | native`), loads `crucible_native` dynamically and checks an
+explicit `(kind, field, canonical value)` whitelist against the whole ruleset; the choice travels
+to spawn workers and its resolution and reason are readable through `last_resolution()` and one
+stderr line. `crucible` keeps Python as the reference engine and does all preparation and
+post-processing. The phase layout, scenarios, coverage table, mutation suite and milestone-1
+skeleton are documented in `docs/adr/0122-native-prop-simulation-engine.md` and
 `native/README.md`.
 
 ## Load-bearing decisions in force

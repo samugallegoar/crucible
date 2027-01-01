@@ -270,6 +270,7 @@ def _base_document(
     *,
     fees: list[dict[str, object]] | None = None,
     phases: list[dict[str, object]] | None = None,
+    per_side: str = "2.00",
 ) -> dict[str, object]:
     source = _source()
     return {
@@ -293,7 +294,7 @@ def _base_document(
                 }
                 for name in ("exchange", "clearing", "nfa", "other")
             },
-            "per_side_usd": {"ES": "2.00"},
+            "per_side_usd": {"ES": per_side},
             "platform": None,
             "source": source,
         },

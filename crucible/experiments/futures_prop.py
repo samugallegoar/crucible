@@ -2250,15 +2250,19 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
     )
 
 
-def _init_attempt_worker_from_file(path: str, fast_path: bool) -> None:
+def _init_attempt_worker_from_file(
+    path: str, fast_path: bool, choice: EngineChoice = "auto"
+) -> None:
     """Worker initializer for the pool: read the one pickled input file (ADR-0116).
 
     Passing a 50+ MB payload through spawn's initargs serialises it once per worker over the
     process pipe; writing it once to a private temp file and reading it in each worker cuts that
-    fixed cost without changing a byte of any result. ``fast_path`` carries the parent's internal
-    reference-path switch into the worker so ``_reference_path()`` works with a spawn pool too.
+    fixed cost without changing a byte of any result. ``fast_path`` and ``choice`` carry the
+    parent's internal reference-path switch and engine choice into the worker so both work with a
+    spawn pool too (ADR-0122).
     """
     _set_fast_path(fast_path)
+    set_engine_choice(choice)
     with open(path, "rb") as handle:
         inputs = pickle.load(handle)
     _init_attempt_worker(inputs)
@@ -2308,7 +2312,7 @@ def _simulate_attempts(
         with ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_attempt_worker_from_file,
-            initargs=(str(payload), _fast_path_enabled()),
+            initargs=(str(payload), _fast_path_enabled(), engine_choice()),
             mp_context=multiprocessing.get_context("spawn"),
         ) as pool:
             return list(pool.map(_attempt_worker, list(tasks)))

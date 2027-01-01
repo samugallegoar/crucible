@@ -179,7 +179,7 @@ def _probe_kwargs(
 def test_interface_version_and_capabilities() -> None:
     assert native.interface_version() == NATIVE_INTERFACE_VERSION
     assert native.simulation_ready() is False
-    assert native.supported_rule_kinds() == []
+    assert native.supported_rule_variants() == []
 
 
 def test_probe_accepts_the_real_phase_arrays_and_checksums_them() -> None:

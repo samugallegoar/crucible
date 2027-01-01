@@ -176,16 +176,26 @@
   component by its declared status, then the assumption.
 - **`engine.py`** (ADR-0122): the internal engine-selection seam. `EngineChoice` is
   `auto | python | native` (process-level switch and `engine_choice_context`, never a config field
-  and never written to an artifact); `EngineResolution`/`resolve_engine` choose Python unless the
-  optional `crucible_native` module is installed, its interface version matches, it is
-  simulation-ready and its explicit rule-kind whitelist covers every kind of the ruleset
-  (fees and pass conditions included); `native` refuses with `ConfigurationError` when it cannot.
-  `rule_kinds_of` is the whitelist input; `native_capabilities` reads the module's capabilities.
+  and never written to an artifact); `EngineResolution`/`resolve_engine(choice, ruleset)` choose
+  Python unless the optional `crucible_native` module is installed, its interface version
+  matches, it is simulation-ready and its explicit `(kind, field, canonical value)` whitelist
+  covers every behavioral variant of every rule in the ruleset (fees and pass conditions
+  included); `native` refuses with `ConfigurationError` when it cannot. `rule_variants_of` and
+  `rule_variant_fields` are the whitelist input; `native_capabilities` reads the module's
+  capabilities, caching the optional import once per process; `record_resolution` and
+  `last_resolution` expose the decision and emit one stderr line per distinct decision.
   Milestone 1 of ADR-0122 wires the seam while Python still does all the work.
 - **`equivalence.py`** (ADR-0122): the proof harness `attempt_differences` /
   `assert_attempts_identical`, comparing every field of `AttemptResult` (nested dataclasses and
   exact `Decimal` representations included) and reporting every differing path. It is the
   comparison gate for the native port and the planted-fault tests.
+- **Proof-harness scenario module** (`tests/property/prop_engine_scenarios.py`, with
+  `prop_engine_coverage.py` and `prop_engine_mutants.py`): deterministic per-ruleset scenarios
+  covering pass/funded/payouts, payout refusals (consistency, buffer, days), locks (soft daily,
+  high-water-mark, first payout), limits and their one-tick boundaries, news block/flatten/cap,
+  scaling up/down, rolls, brackets, short, early close, inactivity, activity, profit cap,
+  timeout and censoring; the shipped-variant coverage table and the parametrised Python-engine
+  mutation suite (>=25 single-behaviour faults) live there with the equivalence matrix.
 - **`attempt.py`**: `simulate_attempt(...) -> AttemptResult`, one attempt from one start trade
   date: phases in order, each a fresh `PropAccountOverlay` inside `simulate_futures`; outcome
   `pass`/`fail`/`timeout`/`censored`, `PhaseOutcome` per phase, `min_buffer_usd` with where it

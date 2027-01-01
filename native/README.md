@@ -6,9 +6,9 @@ the reference engine and the core install never requires this package or a compi
 Milestone 1 is a buildable skeleton: it exposes the interface version and capabilities and a
 `probe_phase` function that takes the real per-phase integer array layout and returns a
 trivially checkable `ProbeResult` (counts, first/last timestamp and an FNV-1a 64-bit checksum). It
-does **not** simulate rules yet; `simulation_ready()` is `False` and `supported_rule_kinds()` is
-empty, so the Python selection seam (`crucible.prop.engine`) always chooses Python under `auto`
-and refuses `native`.
+does **not** simulate rules yet; `simulation_ready()` is `False` and
+`supported_rule_variants()` is empty, so the Python selection seam (`crucible.prop.engine`)
+always chooses Python under `auto` and refuses `native`.
 
 ## Build and install
 
@@ -27,8 +27,10 @@ On POSIX use the venv's `bin/python`. The extension module imports as `crucible_
 
 - `interface_version() -> int`: `1`, matching `crucible.prop.engine.NATIVE_INTERFACE_VERSION`.
 - `simulation_ready() -> bool`: `False` in milestone 1.
-- `supported_rule_kinds() -> list[str]`: `[]` in milestone 1; milestone 2 lists only the explicit
-  whitelist it implements.
+- `supported_rule_variants() -> list[tuple[str, str, str]]`: `[]` in milestone 1; milestone 2
+  lists the explicit `(kind, field, canonical value)` whitelist it implements. The Python seam
+  compares every behavioral field value of the ruleset against it before simulating; a missing
+  triple is refused under `native` and falls back to Python under `auto`.
 - `probe_phase(...) -> ProbeResult`: validates the real per-phase arrays (`times`, tick OHLC,
   `trades`, `decided`, `close_ns`, `segment_boundary`, `rule_days`, spread/slippage tables, roll
   arrays, policy/cost scalars) and checksums them. The checksum is FNV-1a 64-bit over little-endian
@@ -48,3 +50,7 @@ On POSIX use the venv's `bin/python`. The extension module imports as `crucible_
 - Threads (milestone 3) follow the existing `max_workers` (default CPU count, `1` works), share
   one read-only copy of the prepared arrays and merge results in start order.
 - The module is optional and is not listed in the root `[project].dependencies`.
+- Milestone 2 implements the variants that shipped rulesets use and refuses every other field
+  value; the whitelist is on kind, field and value, not kind alone. Nine mffu-studio rulesets trade
+  only micro roots and cannot be evaluated on their own contract specs until micro specs exist
+  (separate matter); the proof harness uses a synthetic ES-derived micro spec for them.
