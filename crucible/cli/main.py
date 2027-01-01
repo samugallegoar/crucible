@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from crucible import __version__
-from crucible.cli import machine, product_commands
+from crucible.cli import dsl_commands, machine, product_commands
 from crucible.core.errors import ConfigurationError, CrucibleError
 from crucible.data.vault import _iso_ns, declared, first_protected_session
 from crucible.experiments.contracts import OUTPUT_SCHEMAS, output_json_schema
@@ -817,6 +817,7 @@ def build_parser() -> argparse.ArgumentParser:
             "prop-stress",
             "prop-cuts",
             "prop-null-reference",
+            "dsl-analysis",
             *OUTPUT_SCHEMAS,
         ],
         default="experiment",
@@ -826,7 +827,7 @@ def build_parser() -> argparse.ArgumentParser:
         "ruleset, attempt or evaluation summary (C7b, ADR-0107), or an "
         "output document: run, verification, error, manifest (ADR-0084), "
         "futures-run-document (the document a sealed futures run prints, ADR-0097), "
-        "futures-compare (cross_run.json, C5c)",
+        "futures-compare (cross_run.json, C5c), dsl-analysis (crucible dsl analyze --json)",
     )
 
     data = subparsers.add_parser(
@@ -1169,6 +1170,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_json(prop_confirm)
 
     product_commands.add_parsers(subparsers)
+    dsl_commands.add_parsers(subparsers)
     return parser
 
 
@@ -1882,6 +1884,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
     import json
 
     from crucible.experiments.futures_config import (
+        candidate_id,
         canonical_futures_yaml,
         futures_config_hash,
         load_futures_config,
@@ -1904,6 +1907,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
     config = load_futures_config(Path(args.config))
     if args.futures_command == "check":
         config_hash = futures_config_hash(config)
+        candidate = candidate_id(config)
         compiled = (
             config.strategy.compiled_signal(config.signal.input)
             if config.strategy.expression is not None
@@ -1912,6 +1916,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
         if args.json:
             document: dict[str, object] = {
                 "kind": "futures_run_config",
+                "candidate_id": candidate,
                 "config_hash": config_hash,
                 "config": config.model_dump(mode="json"),
             }
@@ -1921,6 +1926,7 @@ def _cmd_futures(args: argparse.Namespace) -> int:
             return 0
         sys.stdout.write(canonical_futures_yaml(config))
         sys.stdout.write(f"config hash: {config_hash}\n")
+        sys.stdout.write(f"candidate id: {candidate}\n")
         if compiled is not None:
             sys.stdout.write(f"expression:          {compiled.canonical_text}\n")
             sys.stdout.write(f"structure id:        {compiled.structure_id}\n")
@@ -3079,6 +3085,10 @@ def _cmd_schema(args: argparse.Namespace) -> int:
         from crucible.experiments.futures_prop import prop_cuts_json_schema
 
         schema = prop_cuts_json_schema()
+    elif args.kind == "dsl-analysis":
+        from crucible.cli.dsl_commands import dsl_analysis_json_schema
+
+        schema = dsl_analysis_json_schema()
     elif args.kind in OUTPUT_SCHEMAS:
         schema = output_json_schema(args.kind)
     else:
@@ -3439,6 +3449,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         product_exit = product_commands.dispatch(args.command, args)
         if product_exit is not None:
             return product_exit
+        if args.command == "dsl":
+            return dsl_commands.dispatch(args)
         if args.command == "run":
             return _cmd_run(args)
         if args.command == "run-vectorized":

@@ -1245,6 +1245,23 @@ NOT a count of independent hypotheses and NOT the primary deflation. `1 <=
 effective_trials <= unique_candidate_count` always, and a pair without a valid correlation
 makes the whole estimate `unavailable` with its `reasons` — never a smaller count.
 
+### `futures check` output (ADR-0095, ADR-0103)
+
+`crucible futures check --config FILE --json` prints one document without writing anything:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `kind` | string | `futures_run_config` |
+| `candidate_id` | string | `CND-<16 hex>` from `candidate_id(config)` (ADR-0103 decision 4): the candidate the config evaluates, excluding the window, warm-up, `run.name`, `run.family` and `statistics` |
+| `config_hash` | string | SHA-256 of the canonical config JSON (includes the window, warm-up and run name/family) |
+| `config` | object | the canonical `FuturesRunConfig` dump |
+| `expression` | object | present only for a DSL `strategy.expression`: `CompiledSignal.describe()` |
+
+The text output prints the canonical YAML, `config hash: <config_hash>`, `candidate id:
+<candidate_id>` and, for a DSL expression, its canonical text and three ids. Two configs differing
+only in the window, `run.name`, `run.family` or `statistics` share `candidate_id` and have
+different `config_hash`; changing a parameter value changes both.
+
 ### The futures-run document (ADR-0097)
 
 A sealed futures run also has one *document*: what `crucible futures run --json` prints and what
@@ -1510,6 +1527,35 @@ OWN recorded statistics (`sharpe_per_period`, `sharpe_annualized`, `psr`, `dsr`,
 `metrics.json` or its `oos.statistics`) and never recomputes one: a member written before C6a
 reports them as nulls with a reason. An inferential metric may carry `method` and `reason` beside
 its value; the correlation itself stays descriptive with null intervals.
+
+## `dsl_analysis` documents (ADR-0129)
+
+`crucible dsl analyze --json` prints one JSON document (`DSL_ANALYSIS_SCHEMA_VERSION` = 1) and
+writes no artifact and records no trial. Its JSON Schema is
+`crucible schema --kind dsl-analysis`. It is computed from `compile_expression`,
+`structural_metrics` and `pool_similarity` as they are: no new formula and no threshold.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schema_version` | int | `1` |
+| `kind` | string | `dsl_analysis` |
+| `expression` | string | the expression text as given |
+| `canonical_text` | string | the canonical text after binding and canonicalization |
+| `structure_id` | string | `DSX-` structure id |
+| `parameterization_id` | string | `DSP-` parameterization id |
+| `compiled_id` | string | `DSC-` compiled id for `signal_input` |
+| `signal_input` | string | `ratio_adjusted` or `unadjusted`, the role compiled for |
+| `warmup_bars` | int | leading bars of a gap-free stream that are null by construction |
+| `metrics` | object | every field of `StructuralMetrics` (below) |
+| `similarity` | array or null | pool hits in `pool_similarity` order (`-similarity`, then `key`); `null` when no `--pool` was given, `[]` for an empty pool |
+
+`metrics` is `nodes`, `depth` (a leaf is 1), `operators` (`{name: count}`, `neg` for unary minus),
+`features` (sorted distinct names), `fixed_literals`, `free_parameters` (distinct),
+`parameter_references`, `optimizable_parameters` and `result` (the canonical root type as the
+readable string `bool`, `literal` or `series(...)`, e.g. `series(price^1)`). A `similarity` entry
+is `{key, structure_id, similarity, common_nodes}`: the pool's own key, the member's `DSX-` id,
+the Dice coefficient `2 * common_nodes / (nodes_expression + nodes_member)` in `[0, 1]` and the
+node count of the largest complete subtree shared with the analyzed expression.
 
 ## The futures holdout vault (C6c, ADR-0105)
 

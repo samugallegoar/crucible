@@ -281,6 +281,15 @@ uv run crucible schema --kind futures-run-document
 `trial_registry.duckdb`), its `data/` folder the default store. Pass it or `--artifacts`, never
 both (a refusal); without `--home`, `futures run` still requires `--store`.
 
+`crucible futures check --json` prints `{"kind": "futures_run_config", "candidate_id",
+"config_hash", "config"}` (plus `"expression"`, the compiled definition's `describe()`, for a DSL
+expression); its text output is the canonical YAML, `config hash:`, `candidate id:` and, for a
+DSL expression, its canonical text and three expression ids. `candidate_id` is `CND-<16 hex>`
+from `candidate_id(config)` (ADR-0103 decision 4): an identity of the candidate evaluated
+(strategy, size, root, datasets, execution, costs, fidelity, session, signal) that excludes the
+window, warm-up, `run.name`, `run.family` and `statistics`. Two configs differing only in those
+share `candidate_id` while `config_hash` differs; a different parameter value changes it.
+
 The config (`kind: futures_run`, `crucible schema --kind futures-run`) names:
 - the root and its continuous datasets (ADR-0092);
 - a window in Globex trade dates;
@@ -1032,6 +1041,31 @@ three draws. The no-edge reference for a driftless ±1R walk is `loss / (loss + 
 reference — and in particular a cell above 0.5 — can be noise from that tiny sample rather than a
 property of the firm: a firm-to-size comparison needs many more seeds than a matrix usually runs.
 Read the per-seed values and their intervals, not only the three-seed mean.
+
+## 15. Structural metrics and similarity of a DSL expression (ADR-0129)
+
+`crucible dsl analyze` prints what Crucible's DSL knows about an expression's structure, with no
+market data, no artifact and no trial:
+
+```bash
+cat > pool.json <<'EOF'
+{"same": "close > ts_mean(close, 5)", "other": "volume > 1000"}
+EOF
+uv run crucible dsl analyze --expression "close > ts_mean(close, 5)" --pool pool.json --json
+uv run crucible schema --kind dsl-analysis
+```
+
+The `--json` document (`schema_version: 1`, `kind: "dsl_analysis"`, keys in `docs/SCHEMAS.md`) has
+`expression` (as given), `canonical_text`, `structure_id`, `parameterization_id`, `compiled_id`,
+`signal_input`, `warmup_bars`, `metrics` (every field of `StructuralMetrics`, with `result` as a
+readable type such as `bool` or `series(price^1)`) and `similarity`. `--params FILE` is a JSON
+object of `{name: number}` bindings passed to compilation; `--signal-input` is `ratio_adjusted`
+(default) or `unadjusted`. `--pool FILE` is a JSON object of `{key: expression text}` and
+`similarity` lists `{key, structure_id, similarity, common_nodes}` in the library's order (most
+similar first, ties by key); with no `--pool` it is `null`, and for an empty pool `[]`. Other
+shapes and an unparsable pool entry are refused (exit 1, structured `{"error": ...}` under
+`--json`), naming the offending pool key. The command reports numbers only: it chooses no
+threshold and makes no duplicate or keep decision.
 
 ## Known gaps
 

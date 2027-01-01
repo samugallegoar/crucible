@@ -22,6 +22,7 @@ import yaml
 from crucible.cli.main import main
 from crucible.experiments.artifact_id import verify_artifact
 from crucible.experiments.futures_config import (
+    candidate_id,
     canonical_futures_yaml,
     futures_config_hash,
     load_futures_config,
@@ -172,12 +173,16 @@ def test_check_reports_the_config_hash_and_the_canonical_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = _write_config(tmp_path)
-    expected_hash = futures_config_hash(load_futures_config(config))
+    expected = load_futures_config(config)
+    expected_hash = futures_config_hash(expected)
+    expected_candidate = candidate_id(expected)
 
     assert main(["futures", "check", "--config", str(config), "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["kind"] == "futures_run_config"
     assert doc["config_hash"] == expected_hash
+    assert doc["candidate_id"] == expected_candidate
+    assert doc["candidate_id"].startswith("CND-")
     assert doc["config"]["kind"] == "futures_run"
     assert doc["config"]["datasets"] == {
         "execution": "es_1m_cont_v3",
@@ -190,6 +195,55 @@ def test_check_reports_the_config_hash_and_the_canonical_config(
     text = capsys.readouterr().out
     assert canonical_futures_yaml(load_futures_config(config)) in text
     assert expected_hash in text
+    assert expected_candidate in text
+
+
+def test_check_candidate_id_ignores_window_and_family_but_config_hash_does_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _write_config(tmp_path)
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    second = _write_config(
+        other_dir,
+        **{
+            "run.family": "another-family",
+            "window.start": "2024-03-05",
+            "window.end": "2024-03-05",
+        },
+    )
+
+    assert main(["futures", "check", "--config", str(first), "--json"]) == 0
+    one = json.loads(capsys.readouterr().out)
+    assert main(["futures", "check", "--config", str(second), "--json"]) == 0
+    two = json.loads(capsys.readouterr().out)
+
+    assert one["candidate_id"] == two["candidate_id"]
+    assert one["candidate_id"].startswith("CND-")
+    assert one["config_hash"] != two["config_hash"]
+
+
+def test_check_candidate_id_changes_when_a_parameter_value_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def write(name: str, n: int) -> Path:
+        directory = tmp_path / name
+        directory.mkdir()
+        return _write_config(
+            directory,
+            strategy={"expression": "ts_mean(close, $n:int[1,20]=3) > close", "params": {"n": n}},
+        )
+
+    first = write("three", 3)
+    second = write("four", 4)
+    assert main(["futures", "check", "--config", str(first), "--json"]) == 0
+    three = json.loads(capsys.readouterr().out)
+    assert main(["futures", "check", "--config", str(second), "--json"]) == 0
+    four = json.loads(capsys.readouterr().out)
+
+    assert three["candidate_id"] != four["candidate_id"]
+    assert three["config_hash"] != four["config_hash"]
+    assert three["expression"]["compiled_id"] != four["expression"]["compiled_id"]
 
 
 def test_an_unknown_config_key_is_refused(

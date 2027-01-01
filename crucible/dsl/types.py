@@ -120,7 +120,12 @@ _TIME_HINT: Final[str] = (
 _ROLLING_OVER_CONSTANT: Final[str] = "a rolling operator over a constant"
 
 
-def _describe(expr_type: ExprType) -> str:
+def describe_type(expr_type: ExprType) -> str:
+    """A stable, readable name for a type: ``bool``, ``literal`` or ``series(...)``.
+
+    Used in refusal messages and in the ``result`` field of ``crucible dsl analyze``; the
+    dimension is rendered from its price and volume exponents and its time flag.
+    """
     dimension = expr_type.dimension
     if expr_type.is_literal:
         return "literal"
@@ -163,7 +168,8 @@ def _unify(left: ExprType, right: ExprType, *, op: str, node: Expr) -> ExprType:
             return BOOL_TYPE
         raise _refuse(
             node,
-            f"`{op}` mixes {_describe(left)} with {_describe(right)}: bool only combines with bool",
+            f"`{op}` mixes {describe_type(left)} with {describe_type(right)}: "
+            "bool only combines with bool",
             "use `and`/`or`/`not` on conditions, or `if(cond, a, b)` to pick a value",
         )
     if left.is_literal and right.is_literal:
@@ -172,7 +178,8 @@ def _unify(left: ExprType, right: ExprType, *, op: str, node: Expr) -> ExprType:
         if right.dimension.price != 0:
             raise _refuse(
                 node,
-                f"`{op}` combines {_describe(left)} with {_describe(right)}: {_PRICE_LEVEL_HINT}",
+                f"`{op}` combines {describe_type(left)} with {describe_type(right)}: "
+                f"{_PRICE_LEVEL_HINT}",
                 _PRICE_LEVEL_HINT,
             )
         return ExprType(SERIES, right.dimension)
@@ -180,14 +187,16 @@ def _unify(left: ExprType, right: ExprType, *, op: str, node: Expr) -> ExprType:
         if left.dimension.price != 0:
             raise _refuse(
                 node,
-                f"`{op}` combines {_describe(left)} with {_describe(right)}: {_PRICE_LEVEL_HINT}",
+                f"`{op}` combines {describe_type(left)} with {describe_type(right)}: "
+                f"{_PRICE_LEVEL_HINT}",
                 _PRICE_LEVEL_HINT,
             )
         return ExprType(SERIES, left.dimension)
     if left.dimension != right.dimension:
         raise _refuse(
             node,
-            f"`{op}` combines {_describe(left)} with {_describe(right)}: the dimensions differ",
+            f"`{op}` combines {describe_type(left)} with {describe_type(right)}: "
+            "the dimensions differ",
             "normalize both to the same units, e.g. a ratio, a return or a z-score",
         )
     return ExprType(SERIES, left.dimension)
@@ -358,7 +367,7 @@ def _check_call(
         if not first.dimension.dimensionless:
             raise _refuse(
                 arg_list[0],
-                f"cs_rank() of {_describe(first)}: rank only normalized, comparable features "
+                f"cs_rank() of {describe_type(first)}: rank only normalized, comparable features "
                 "(price degree 0, volume degree 0, not time)",
                 "rank a normalized feature, e.g. cs_rank(close/delay(close,1)) or "
                 "cs_rank(ts_zscore(close, 20))",
@@ -388,7 +397,7 @@ def _check_call(
         if not first.is_bool:
             raise _refuse(
                 arg_list[0],
-                f"if() condition is {_describe(first)}, not a bool",
+                f"if() condition is {describe_type(first)}, not a bool",
                 "use a comparison, e.g. if(close > ts_mean(close, 20), 1, -1)",
             )
         return _unify(arg_types[1], arg_types[2], op=name, node=node)
@@ -432,7 +441,7 @@ def _check(node: Expr, bindings: Mapping[str, FreeParam] | None) -> ExprType:
             if not operand.is_bool:
                 raise _refuse(
                     node,
-                    f"not applied to {_describe(operand)}",
+                    f"not applied to {describe_type(operand)}",
                     "not() needs a condition, e.g. not (close > open)",
                 )
             return BOOL_TYPE
@@ -447,8 +456,8 @@ def _check(node: Expr, bindings: Mapping[str, FreeParam] | None) -> ExprType:
             if not left.is_bool or not right.is_bool:
                 raise _refuse(
                     node,
-                    f"`{node.op}` needs bool operands, got {_describe(left)} and "
-                    f"{_describe(right)}",
+                    f"`{node.op}` needs bool operands, got {describe_type(left)} and "
+                    f"{describe_type(right)}",
                     "compare both sides first, e.g. close > open and volume > 1000",
                 )
             return BOOL_TYPE

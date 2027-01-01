@@ -8,6 +8,39 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: `crucible futures check --json` reports `candidate_id` (follows ADR-0103)
+- **Additive key:** `crucible futures check --json` now prints `candidate_id` (`CND-<16 hex>`
+  from `crucible.experiments.futures_config.candidate_id(config)`, ADR-0103 decision 4) beside
+  `config_hash` and `config`; the text output adds a `candidate id:` line. `config_hash` includes
+  `run.family`, `run.name` and the window, so two configs that differ only there share the same
+  `candidate_id` and have different hashes; changing a parameter value changes both. For a DSL
+  expression the document keeps `expression` (`CompiledSignal.describe()`). No existing key,
+  id or formula changes.
+- **Docs/tests:** `docs/SCHEMAS.md` (`futures check` output), `docs/USAGE.md`,
+  `docs/modules/cli.md`, and `tests/integration/test_futures_cli.py` (same candidate across
+  window/family and different hash; parameter change moves the candidate).
+
+### Added: `crucible dsl analyze` exposes structural metrics and similarity (ADR-0129)
+- **New command:** `crucible dsl analyze --expression TEXT [--params FILE] [--signal-input
+  ratio_adjusted|unadjusted] [--pool FILE] [--json]` calls `compile_expression`,
+  `structural_metrics` and `pool_similarity` as they are (no new formula, threshold, judgement,
+  market data or trial) and prints the `dsl_analysis` document (`schema_version: 1`):
+  `expression` as given, `canonical_text`, `structure_id`, `parameterization_id`, `compiled_id`,
+  `signal_input`, `warmup_bars`, every `StructuralMetrics` field (`result` as the readable type
+  string via the now-public `crucible.dsl.types.describe_type`) and `similarity` in the library's
+  order as `{key, structure_id, similarity, common_nodes}` (`null` without `--pool`, `[]` for an
+  empty pool). `--params` is a JSON object of bindings, `--pool` a JSON object of expression
+  texts; other shapes and unparsable pool entries are refused through the structured error path
+  (exit 1, naming the offending pool key). Without `--json` it prints a short text rendering.
+- **Schema:** `crucible schema --kind dsl-analysis` serves the document's JSON Schema. The
+  command lives in `crucible/cli/dsl_commands.py` (no MCP tool added).
+- **Docs/tests:** new `tests/unit/test_cli_dsl_analyze.py` with hand-computed metrics and
+  similarity (identical, one shared subtree, disjoint, commutative swap, null vs `[]` similarity,
+  param binding, bad params/pool, unknown signal input, schema validation);
+  `docs/adr/0129-dsl-analyze-command.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`,
+  `docs/modules/cli.md`, `docs/modules/dsl.md`, `docs/COMPATIBILITY.md`. No golden fixture,
+  artifact schema, config hash or existing id changes.
+
 ### Fixed: disabled cuts never read as assessed (PR #64 review, 2027-01-01)
 - **The verdict counts cuts as assessed only when the calendar_year dimension was really tallied.**
   `_verdict_inputs` now sets `cuts_assessed` from the cuts block's `calendar_year` cuts, not from
