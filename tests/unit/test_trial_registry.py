@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from crucible.validation.trial_registry import (
     PBO_PANEL_MODE,
+    PROP_STRESS_MODE,
     DuckDBTrialRegistry,
     TrialRecord,
 )
@@ -283,3 +284,262 @@ def test_a_pbo_panel_trial_is_auditable_but_is_not_a_submission_event(tmp_path: 
     assert registry.total_trials("fam") == 2
     # and the panel runs are still readable back, with their mode
     assert {record.mode for record in registry.all_trials("fam")} == {"futures", PBO_PANEL_MODE}
+
+
+# --- home-wide futures candidates and earlier overlaps (ADR-0124) ---------------------------
+
+
+def test_home_futures_candidates_are_one_representative_sharpe_per_distinct_candidate(
+    tmp_path: Path,
+) -> None:
+    registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
+    # candidate CND-A has two futures runs in one family: the one with more observations wins
+    registry.record_trial(
+        "fam-a",
+        "FUT-A1",
+        sharpe=0.1,
+        mode="futures",
+        candidate_id="CND-A",
+        n_obs=10,
+        period_ns=_DAY,
+    )
+    registry.record_trial(
+        "fam-a",
+        "FUT-A2",
+        sharpe=0.2,
+        mode="futures",
+        candidate_id="CND-A",
+        n_obs=20,
+        period_ns=_DAY,
+    )
+    # candidate CND-B has a futures run and a longer PBO panel run: still one candidate
+    registry.record_trial(
+        "fam-b",
+        "FUT-B1",
+        sharpe=0.3,
+        mode="futures",
+        candidate_id="CND-B",
+        n_obs=15,
+        period_ns=_DAY,
+    )
+    registry.record_trial(
+        "fam-b",
+        "FUT-B2",
+        sharpe=0.4,
+        mode=PBO_PANEL_MODE,
+        candidate_id="CND-B",
+        n_obs=40,
+        period_ns=_DAY,
+    )
+    # a prop stress parameter cell, an equity evaluation and a legacy row without candidate_id
+    registry.record_trial(
+        "fam-b",
+        "FUT-PROP",
+        sharpe=None,
+        mode=PROP_STRESS_MODE,
+        candidate_id="CND-PROP",
+        period_ns=_DAY,
+    )
+    registry.record_trial(
+        "equity",
+        "EXP-EQ",
+        sharpe=0.9,
+        mode="evaluation",
+        candidate_id="CND-EQ",
+        n_obs=100,
+        period_ns=_DAY,
+    )
+    registry.record_trial(
+        "fam-old",
+        "FUT-OLD",
+        sharpe=0.5,
+        mode="futures",
+        period_ns=_DAY,
+    )
+
+    entries = registry.home_futures_candidates()
+    assert [(entry.candidate_id, entry.sharpe, entry.period_ns) for entry in entries] == [
+        ("CND-A", 0.2, _DAY),
+        ("CND-B", 0.4, _DAY),
+        ("EXP:FUT-OLD", 0.5, _DAY),
+    ]
+    assert registry.home_futures_candidates() == entries  # deterministic
+
+
+def test_home_futures_candidates_of_an_empty_registry_is_empty(tmp_path: Path) -> None:
+    assert DuckDBTrialRegistry(tmp_path / "empty.duckdb").home_futures_candidates() == []
+
+
+def test_trial_seq_cutoff_is_the_highest_recorded_seq_and_ignores_duplicates(tmp_path: Path) -> None:
+    registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
+    assert registry.trial_seq_cutoff() == 0
+    registry.record_trial("f", "E1", mode="futures", candidate_id="CND-1")
+    assert registry.trial_seq_cutoff() == 1
+    registry.record_trial("f", "E2", mode="futures", candidate_id="CND-2")
+    assert registry.trial_seq_cutoff() == 2
+    registry.record_trial("f", "E1", mode="futures", candidate_id="CND-1")  # idempotent
+    assert registry.trial_seq_cutoff() == 2
+
+
+def test_earlier_overlaps_classifies_same_candidate_family_and_uncheckable_rows(
+    tmp_path: Path,
+) -> None:
+    registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
+    registry.record_trial(
+        "fam",
+        "P-SAME",
+        sharpe=0.1,
+        mode="futures",
+        start_ns=0,
+        end_ns=150,
+        period_ns=_DAY,
+        candidate_id="CND-SAME",
+        n_obs=10,
+    )
+    # same candidate in another family still contaminates the candidate
+    registry.record_trial(
+        "other",
+        "P-XFAM-SAME",
+        sharpe=0.2,
+        mode="futures",
+        start_ns=150,
+        end_ns=300,
+        period_ns=_DAY,
+        candidate_id="CND-SAME",
+        n_obs=10,
+    )
+    # another candidate of the same family: flag only
+    registry.record_trial(
+        "fam",
+        "P-OTHER",
+        sharpe=0.3,
+        mode="futures",
+        start_ns=120,
+        end_ns=130,
+        period_ns=_DAY,
+        candidate_id="CND-OTHER",
+        n_obs=10,
+    )
+    # non-overlapping rows and another family are not matches
+    registry.record_trial(
+        "fam",
+        "P-ABUT",
+        sharpe=0.4,
+        mode="futures",
+        start_ns=0,
+        end_ns=100,
+        period_ns=_DAY,
+        candidate_id="CND-ABUT",
+        n_obs=10,
+    )
+    registry.record_trial(
+        "other",
+        "P-XFAM-OTHER",
+        sharpe=0.5,
+        mode="futures",
+        start_ns=0,
+        end_ns=150,
+        period_ns=_DAY,
+        candidate_id="CND-XFAM",
+        n_obs=10,
+    )
+    # rows with no dates or no candidate id cannot be checked
+    registry.record_trial(
+        "fam",
+        "P-UNCHECK-CAND",
+        sharpe=0.6,
+        mode="futures",
+        start_ns=0,
+        end_ns=150,
+        period_ns=_DAY,
+    )
+    registry.record_trial(
+        "fam",
+        "P-UNCHECK-DATES",
+        sharpe=0.7,
+        mode="futures",
+        candidate_id="CND-UNCHECK",
+        period_ns=_DAY,
+    )
+    cutoff = registry.trial_seq_cutoff()
+    # the carrier's own runs (after the cutoff) are excluded
+    registry.record_trial(
+        "fam",
+        "OWN-SAME",
+        sharpe=0.1,
+        mode="futures",
+        start_ns=100,
+        end_ns=200,
+        period_ns=_DAY,
+        candidate_id="CND-SAME",
+        n_obs=10,
+    )
+    registry.record_trial(
+        "fam",
+        "OWN-OTHER",
+        sharpe=0.2,
+        mode="futures",
+        start_ns=100,
+        end_ns=200,
+        period_ns=_DAY,
+        candidate_id="CND-OWN",
+        n_obs=10,
+    )
+    # a cached/--overwrite re-run keeps the earlier seq, so it still counts as earlier
+    registry.record_trial(
+        "fam",
+        "P-SAME",
+        sharpe=0.1,
+        mode="futures",
+        start_ns=0,
+        end_ns=150,
+        period_ns=_DAY,
+        candidate_id="CND-SAME",
+        n_obs=10,
+    )
+
+    result = registry.earlier_overlaps("fam", ("CND-SAME",), 100, 200, cutoff)
+    assert result.cutoff_seq == cutoff
+    assert result.candidate_ids == ("CND-SAME",)
+    assert result.same_candidate == ("P-SAME", "P-XFAM-SAME")
+    assert result.family_candidates == ("CND-OTHER",)
+    assert result.not_checkable == ("P-UNCHECK-CAND", "P-UNCHECK-DATES")
+    assert registry.trial_seq_cutoff() == cutoff + 2  # the duplicate added no row
+
+
+def test_earlier_overlaps_with_no_candidates_still_flags_the_family(tmp_path: Path) -> None:
+    registry = DuckDBTrialRegistry(tmp_path / "r.duckdb")
+    registry.record_trial(
+        "fam",
+        "P-OTHER",
+        sharpe=0.3,
+        mode="futures",
+        start_ns=0,
+        end_ns=150,
+        period_ns=_DAY,
+        candidate_id="CND-OTHER",
+        n_obs=10,
+    )
+    cutoff = registry.trial_seq_cutoff()
+    result = registry.earlier_overlaps("fam", (), 100, 200, cutoff)
+    assert result.same_candidate == ()
+    assert result.family_candidates == ("CND-OTHER",)
+    assert result.not_checkable == ()
+
+
+def test_an_old_registry_opens_and_reports_prior_rows_it_cannot_check(tmp_path: Path) -> None:
+    import duckdb
+
+    path = tmp_path / "old.duckdb"
+    with duckdb.connect(str(path)) as conn:
+        conn.execute(
+            "CREATE TABLE trials (family VARCHAR NOT NULL, experiment_id VARCHAR NOT NULL, "
+            "sharpe DOUBLE, mode VARCHAR, start_ns BIGINT, end_ns BIGINT, "
+            "PRIMARY KEY (family, experiment_id))"
+        )
+        conn.execute("INSERT INTO trials VALUES ('fam', 'OLD', 0.1, NULL, NULL, NULL)")
+    registry = DuckDBTrialRegistry(path)
+    assert registry.trial_seq_cutoff() == 0
+    assert registry.home_futures_candidates() == []
+    result = registry.earlier_overlaps("fam", ("CND-1",), 0, 10, 0)
+    assert result.not_checkable == ("OLD",)

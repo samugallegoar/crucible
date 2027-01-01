@@ -51,13 +51,42 @@ class CandidateTrial:
     ``experiment_id`` is the run with the most observations for ``candidate_id`` (a tie going to
     the earliest recorded); ``sharpe`` and ``n_obs`` are that run's. The effective-trials report
     reads the representative run's daily returns from it, which is why the run id travels here and
-    not only the Sharpe.
+    not only the Sharpe. ``period_ns`` is that run's return period, so a home-wide DSR can refuse
+    to pool daily and weekly Sharpes (ADR-0071).
     """
 
     candidate_id: str
     experiment_id: str
     sharpe: float | None
     n_obs: int | None
+    period_ns: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EarlierOverlaps:
+    """Prior trials that could have seen a carrier's out-of-sample dates (ADR-0124).
+
+    Captured before the carrier starts: ``cutoff_seq`` is the registry's highest ``seq`` at that
+    moment. Every row with ``seq <= cutoff_seq`` is "earlier"; the carrier's own rows have higher
+    ``seq`` and are excluded. A cached or ``--overwrite`` row created by an earlier carrier keeps
+    its earlier ``seq`` and counts as earlier.
+
+    ``same_candidate`` holds experiment ids of earlier overlapping trials of the checked
+    ``candidate_ids`` (blocker ``contaminated``); ``family_candidates`` holds distinct candidate
+    ids of earlier overlapping trials of other candidates of ``family`` (flag
+    ``family_seen_oos_dates``); ``not_checkable`` holds experiment ids of prior family/candidate
+    rows whose missing dates or missing candidate id make the overlap unknown (flag
+    ``prior_runs_not_checkable``). All tuples are sorted.
+    """
+
+    family: str
+    candidate_ids: tuple[str, ...]
+    start_ns: int
+    end_ns: int
+    cutoff_seq: int
+    same_candidate: tuple[str, ...] = ()
+    family_candidates: tuple[str, ...] = ()
+    not_checkable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +179,11 @@ candidate the family already holds. ``mode`` is otherwise the run's own mode (``
 ``optimization``, ...), and contamination reads only ``mode = 'optimization'``, so this value
 is inert everywhere else.
 """
+
+FUTURES_TRIAL_MODES: tuple[str, ...] = ("futures", PBO_PANEL_MODE)
+"""The registry ``mode`` values of futures-run trials (``futures_run.MODE`` and a walk-forward's
+PBO panel): the rows a home-wide futures DSR counts (ADR-0124). ``prop_stress_parameter`` rows are
+excluded: a prop attempt sequence is not a daily-returns run and records no Sharpe."""
 
 PROP_STRESS_MODE = "prop_stress_parameter"
 """The ``mode`` of a trial a prop stress grid's PARAMETER cell records (C7c, ADR-0110).
@@ -397,6 +431,45 @@ class DuckDBTrialRegistry:
             assert row is not None
             return int(row[0])
 
+    def home_futures_candidates(self) -> list[CandidateTrial]:
+        """One representative trial per distinct FUTURES candidate across all families (ADR-0124).
+
+        A futures candidate is a trial recorded with a futures-run mode (``FUTURES_TRIAL_MODES``),
+        keyed by ``COALESCE(candidate_id, 'EXP:' || experiment_id)`` so old rows without a
+        candidate id still count once each. Across the whole registry the candidate's
+        representative row is the one with the most observations (tie: earliest ``seq``, then
+        ``experiment_id``, then family), the same rule as :meth:`candidate_trials`. Candidates may
+        have no recorded Sharpe; they still count in the returned list and cannot enter the
+        dispersion. Sorted by candidate key.
+
+        Known limit (ADR-0124): only registry trials are counted. Other families' declared trial
+        counts are not stored in the registry and are not included here.
+        """
+        candidates = ", ".join("?" for _ in FUTURES_TRIAL_MODES)
+        with duckdb.connect(str(self._path)) as conn:
+            conn.execute(_SCHEMA)
+            rows = conn.execute(
+                "SELECT COALESCE(candidate_id, 'EXP:' || experiment_id) AS candidate, "
+                "experiment_id, sharpe, n_obs, period_ns FROM trials "
+                f"WHERE mode IN ({candidates}) "
+                "ORDER BY candidate, COALESCE(n_obs, -1) DESC, COALESCE(seq, 0) ASC, "
+                "experiment_id ASC, family ASC",
+                list(FUTURES_TRIAL_MODES),
+            ).fetchall()
+        best: dict[str, CandidateTrial] = {}
+        for candidate, experiment_id, sharpe, n_obs, period_ns in rows:
+            best.setdefault(
+                str(candidate),
+                CandidateTrial(
+                    candidate_id=str(candidate),
+                    experiment_id=str(experiment_id),
+                    sharpe=None if sharpe is None else float(sharpe),
+                    n_obs=None if n_obs is None else int(n_obs),
+                    period_ns=None if period_ns is None else int(period_ns),
+                ),
+            )
+        return [best[key] for key in sorted(best)]
+
     def total_trials(self, family: str) -> int:
         """The number of trials a deflation is computed against (ADR-0103 decision 4).
 
@@ -425,13 +498,13 @@ class DuckDBTrialRegistry:
             conn.execute(_SCHEMA)
             rows = conn.execute(
                 "SELECT COALESCE(candidate_id, 'EXP:' || experiment_id) AS candidate, "
-                "experiment_id, sharpe, n_obs FROM trials WHERE family = ? "
+                "experiment_id, sharpe, n_obs, period_ns FROM trials WHERE family = ? "
                 "ORDER BY candidate, COALESCE(n_obs, -1) DESC, COALESCE(seq, 0) ASC, "
                 "experiment_id ASC",
                 [family],
             ).fetchall()
         best: dict[str, CandidateTrial] = {}
-        for candidate, experiment_id, sharpe, n_obs in rows:  # first row per candidate wins
+        for candidate, experiment_id, sharpe, n_obs, period_ns in rows:  # first row wins
             best.setdefault(
                 str(candidate),
                 CandidateTrial(
@@ -439,6 +512,7 @@ class DuckDBTrialRegistry:
                     experiment_id=str(experiment_id),
                     sharpe=None if sharpe is None else float(sharpe),
                     n_obs=None if n_obs is None else int(n_obs),
+                    period_ns=None if period_ns is None else int(period_ns),
                 ),
             )
         return [best[key] for key in sorted(best)]
@@ -527,6 +601,80 @@ class DuckDBTrialRegistry:
                 )
                 for row in rows
             ]
+
+    def trial_seq_cutoff(self) -> int:
+        """The registry's current highest ``seq`` (0 when it has no seq rows).
+
+        Capture this BEFORE a carrier (walk-forward or vault evaluation) starts and pass it to
+        :meth:`earlier_overlaps`; every trial recorded afterwards, including the carrier's own
+        training, test and PBO panel runs, has a higher ``seq`` and is excluded (ADR-0124).
+        """
+        with duckdb.connect(str(self._path)) as conn:
+            conn.execute(_SCHEMA)
+            row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM trials").fetchone()
+            assert row is not None
+            return int(row[0])
+
+    def earlier_overlaps(
+        self,
+        family: str,
+        candidate_ids: Sequence[str],
+        start_ns: int,
+        end_ns: int,
+        cutoff_seq: int,
+    ) -> EarlierOverlaps:
+        """Earlier trials overlapping ``[start_ns, end_ns)`` (half-open) for a carrier (ADR-0124).
+
+        Only rows with ``COALESCE(seq, 0) <= cutoff_seq`` are considered, so a cutoff captured
+        before the carrier starts excludes the carrier's own training, test and PBO panel runs. A
+        cached or ``--overwrite`` row created by an earlier carrier keeps its earlier ``seq`` and
+        counts as earlier. The query checks the given ``candidate_ids`` across every family (a
+        same-``candidate_id`` overlap is the blocker ``contaminated``) and other candidates of
+        ``family`` (a flag ``family_seen_oos_dates`` only). Rows in ``family`` or with a checked
+        candidate id that lack a window or a candidate id are returned in ``not_checkable``; they
+        are never ignored silently. Rows in another family with a different candidate are not
+        relevant. Deterministic ordering: all result tuples are sorted.
+        """
+        checked = tuple(sorted(set(candidate_ids)))
+        checked_set = set(checked)
+        clauses = ["family = ?"]
+        params: list[object] = [cutoff_seq, family]
+        if checked:
+            placeholders = ", ".join("?" for _ in checked)
+            clauses.append(f"candidate_id IN ({placeholders})")
+            params.extend(checked)
+        where = "COALESCE(seq, 0) <= ? AND (" + " OR ".join(clauses) + ")"
+        with duckdb.connect(str(self._path)) as conn:
+            conn.execute(_SCHEMA)
+            rows = conn.execute(
+                "SELECT experiment_id, family, candidate_id, start_ns, end_ns FROM trials "
+                f"WHERE {where} "
+                "ORDER BY COALESCE(seq, 0) ASC, experiment_id ASC, family ASC",
+                params,
+            ).fetchall()
+        same: set[str] = set()
+        family_seen: set[str] = set()
+        uncheckable: set[str] = set()
+        for experiment_id, row_family, candidate, row_start, row_end in rows:
+            if candidate is None or row_start is None or row_end is None:
+                uncheckable.add(str(experiment_id))
+                continue
+            if not (int(row_start) < end_ns and int(row_end) > start_ns):
+                continue
+            if candidate in checked_set:
+                same.add(str(experiment_id))
+            elif row_family == family:
+                family_seen.add(str(candidate))
+        return EarlierOverlaps(
+            family=family,
+            candidate_ids=checked,
+            start_ns=start_ns,
+            end_ns=end_ns,
+            cutoff_seq=cutoff_seq,
+            same_candidate=tuple(sorted(same)),
+            family_candidates=tuple(sorted(family_seen)),
+            not_checkable=tuple(sorted(uncheckable)),
+        )
 
     def overlapping_optimization_trials(
         self, family: str, start_ns: int, end_ns: int
