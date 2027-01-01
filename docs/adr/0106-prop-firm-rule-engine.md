@@ -355,3 +355,10 @@ golden fixture of the plain simulation.
   declared and in one direction only: against passing.
 - Liquidation at the rounded breach price, plus spread, slippage and the extra ticks, is still an
   approximation. A fast market can fill worse. C7c stresses `liquidation_extra_slippage_ticks`.
+
+## Amended by ADR-0125 and ADR-0126 (2027-01-01)
+
+The rule-day transition of section 3 is keyed by the CME trade date of the bar's session, not by
+applying a reset clock to the bar's open (ADR-0125). The end-of-day order, the post-payout and
+post-forfeit threshold tests, the breach-once rule and the at-pass fee definition are fixed by
+ADR-0126. The decisions above stand except for those points.

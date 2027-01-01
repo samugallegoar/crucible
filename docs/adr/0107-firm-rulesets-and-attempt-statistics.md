@@ -1249,3 +1249,11 @@ conditions are required.
 fixture is re-pinned with the corrected outcome (bugfix, `docs/COMPATIBILITY.md` section 6). The
 regression is `tests/unit/test_prop_pass_every_condition.py` and
 `tests/property/test_prop_pass_conditions.py`.
+
+## Amended by ADR-0125 and ADR-0126 (2027-01-01)
+
+The end-of-day order of section 9 is superseded by ADR-0126 (day statistics, loss rules,
+activity/time limit, daily profit cap, pass, payout, post-close threshold tests, balance ladders
+for the next day). The rule-day boundary and day-unit calculations are keyed by the CME trade
+date (ADR-0125). The schema values the engine does not honour are refused at load; the shipped
+values that are merely not read stay loadable and are listed in `docs/modules/prop.md`.

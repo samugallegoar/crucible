@@ -139,3 +139,12 @@ None of the outputs were allowed to move: the task is speed with byte-identical 
   roll and forced-flat clocks are unchanged, which the candidate mask and the property test
   enforce. New rule kinds that can change state on a flat bar must add themselves to the
   candidate mask or the predicate.
+
+## Amended by ADR-0125 and ADR-0126 (2027-01-01)
+
+The skip predicate's rule-day is the CME trade date, and the candidate mask uses the trade-date
+key. A fixed `flat_by` whose instant lies inside a scheduled halt treats the halt edge as its
+effective flat instant, so the last pre-halt bar (a segment boundary) is never skipped; the
+`nothing_can_happen` test covers that edge. Fill-time high-water updates and the close-time
+post-payout threshold tests happen only on bars that are already candidates (fills and the
+session's closing bar), so the skip predicate is unchanged otherwise.
