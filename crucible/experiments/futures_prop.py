@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 import numpy as np
 import polars as pl
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from crucible.core.errors import ConfigurationError, CrucibleError, DataQualityError
 from crucible.core.types import DatasetId, TimestampNs
@@ -930,6 +930,7 @@ class PropCutsReport(_Strict):
     dimensions: list[PropCutDimension]
     session_fails: PropSessionFails | None = None
     source_note: str
+    disabled_dimensions: list[str] = Field(default_factory=list)
 
 
 def prop_cuts_json_schema() -> dict[str, object]:
@@ -2805,6 +2806,7 @@ def _cuts_report(
         dimensions=dimension_docs,
         session_fails=session_doc,
         source_note=_CUTS_SOURCE_NOTE,
+        disabled_dimensions=list(cuts.disabled_dimensions()),
     )
 
 
@@ -3179,8 +3181,15 @@ def _verdict_inputs(
         stress_to_pass=sum(flip[1] for flip in cell_flips),
         stress_to_fail=sum(flip[2] for flip in cell_flips),
         stress_flip_cells=cell_flips,
-        cuts_assessed=cuts_block is not None,
+        cuts_assessed=(
+            cuts_block is not None
+            and any(
+                dimension.dimension == "calendar_year" and dimension.cuts
+                for dimension in cuts_block.dimensions
+            )
+        ),
         cuts=cuts,
+        cuts_disabled=() if cuts_block is None else tuple(cuts_block.disabled_dimensions),
         session_fails_eth=(
             None
             if cuts_block is None or cuts_block.session_fails is None
@@ -3727,6 +3736,9 @@ def run_prop_evaluation(
         if cuts_block.session_fails is None:
             # session.enabled: false removes the session block from the artifact, not nulls it
             cuts_payload.pop("session_fails", None)
+        if not cuts_block.disabled_dimensions:
+            # all-enabled output is unchanged: the key appears only when something was disabled
+            cuts_payload.pop("disabled_dimensions", None)
         payload["cuts"] = cuts_payload
     if superseded_block is not None:
         # added ONLY when the file is superseded (ADR-0119): a current-version artifact keeps
@@ -3824,13 +3836,16 @@ def run_prop_evaluation(
     if cuts_block is not None:
         # the cuts block is in the manifest ONLY when a definition was given: a run without
         # --cuts keeps the manifest (and the artifact id) it had before C7d (ADR-0113)
-        manifest["cuts"] = {
+        cuts_manifest: dict[str, object] = {
             "cuts_sha256": cuts_block.cuts_sha256,
             "result_file": CUTS_RESULT_FILE,
             "min_attempts": cuts_block.min_attempts,
             "dimensions": [dimension.dimension for dimension in cuts_block.dimensions],
             "source_note": cuts_block.source_note,
         }
+        if cuts_block.disabled_dimensions:
+            cuts_manifest["disabled_dimensions"] = list(cuts_block.disabled_dimensions)
+        manifest["cuts"] = cuts_manifest
     if superseded_block is not None:
         # only when superseded (ADR-0119), so a current-version artifact keeps its exact bytes
         manifest["superseded"] = superseded_block

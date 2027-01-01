@@ -280,6 +280,17 @@ class PropCuts(_Strict):
             active.extend(("roll_spans", "roll_days"))
         return tuple(active)
 
+    def disabled_dimensions(self) -> tuple[str, ...]:
+        """The dimensions whose ``enabled`` flag is false, in report order.
+
+        The summary, manifest and report name these explicitly so a missing regime or session
+        caveat is never read as an assessed, clean result; an absent block never means passed.
+        """
+        active = set(self.active_dimensions())
+        if self.session.enabled:
+            active.add("session")
+        return tuple(dimension for dimension in ALL_DIMENSIONS if dimension not in active)
+
     def as_document(self) -> dict[str, object]:
         """The cuts as the artifact records them (its inputs, verbatim, in a fixed order)."""
         return {

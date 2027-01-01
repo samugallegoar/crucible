@@ -8,6 +8,25 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: disabled cuts never read as assessed (PR #64 review, 2027-01-01)
+- **The verdict counts cuts as assessed only when the calendar_year dimension was really tallied.**
+  `_verdict_inputs` now sets `cuts_assessed` from the cuts block's `calendar_year` cuts, not from
+  `cuts_block is not None`: `calendar.enabled: false` fires `cuts_not_assessed` instead of turning
+  a check off to remove a blocker. Only regime, trend, roll or session disabled keeps it assessed.
+- **The summary, manifest and report name disabled cut dimensions.** `PropCuts.disabled_dimensions`
+  records the removed names in `summary.json["cuts"]["disabled_dimensions"]` (and the manifest
+  cuts block) only when non-empty, so an all-enabled cuts artifact is byte-identical;
+  `prop_report.md` prints `Not assessed (disabled in the cuts file): ...` and derives missing
+  dimensions from an older artifact without the key.
+- **An absent cut caveat never reads as clean.** The verdict flags `regime_not_assessed` when the
+  regime cut rows are disabled or absent and `session_not_assessed` when the session-of-fails
+  block is disabled or absent while the cuts are assessed; flags never change the level.
+- **Tests/docs:** new parametrized evaluation-level cases in `tests/integration/test_prop_cuts.py`
+  (calendar disabled -> `cuts_not_assessed`, only regime/trend/roll/session disabled -> not, summary
+  disabled names, report line, not-assessed flags) and unit cases in
+  `tests/unit/test_prop_verdict.py` (disabled and absent regime/session); ADR-0114 amendment
+  2027-01-01, `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`.
+
 ### Fixed: prop statistics on attempts (2027-01-01)
 - **Scenario rule coverage comes from the attempts.** `futures_prop._scenario_summary` now builds
   the scenario's coverage with `coverage.attempt_coverage` over the attempts' own coverage rows: a

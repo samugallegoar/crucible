@@ -2506,6 +2506,12 @@ def _prop_cuts_lines(cuts: dict[str, object]) -> list[str]:
         for entry in by_rule:
             assert isinstance(entry, dict)
             lines.append(f"    {entry['session']} {entry['rule']}: {entry['fails']}")
+    disabled = cuts.get("disabled_dimensions")
+    if isinstance(disabled, list) and disabled:
+        lines.append(
+            "  not assessed (disabled in the cuts file): "
+            + ", ".join(str(item) for item in disabled)
+        )
     return lines
 
 

@@ -1834,17 +1834,19 @@ passes over complete starts; with fewer than `min_attempts` complete starts it i
 `rth`/`eth`) has no pass probability and is reported in the `cuts` block as `session_fails`.
 
 The `cuts` block is `{schema_version, cuts_sha256, min_attempts, regime_warmup, inherited,
-dimensions, session_fails, source_note}`. `inherited` carries the baseline's labels
-(`evaluation_status`, `estimate_status`, `cash_status`, `cost_bound`, `unverified_ruleset`,
-`counterfactual_starts`, `practical_eligibility`, `reasons`); `dimensions` holds one entry per
-ENABLED probability dimension with its `cuts` (each `{dimension, label, starts, complete_starts,
-counts, conditional_pass_probability, interval, dominant_failure_rule, median_days_to_terminal,
-mean_net_cash_usd, cash_status}`), and `session_fails` is `{rth, eth, non_fails, total_fails,
-by_rule}`. A cuts file that sets a dimension's `enabled: false` removes that dimension from
-`dimensions`, `prop_cuts.parquet` and the report; `session.enabled: false` omits the
-`session_fails` key altogether. Every label is causal (it depends only on data available at or
-before the start), the cuts are descriptive, they are multiple comparisons, and there is no
-threshold and no verdict.
+dimensions, session_fails, disabled_dimensions, source_note}`. `inherited` carries the baseline's
+labels (`evaluation_status`, `estimate_status`, `cash_status`, `cost_bound`,
+`unverified_ruleset`, `counterfactual_starts`, `practical_eligibility`, `reasons`); `dimensions`
+holds one entry per ENABLED probability dimension with its `cuts` (each `{dimension, label, starts,
+complete_starts, counts, conditional_pass_probability, interval, dominant_failure_rule,
+median_days_to_terminal, mean_net_cash_usd, cash_status}`), and `session_fails` is `{rth, eth,
+non_fails, total_fails, by_rule}`. A cuts file that sets a dimension's `enabled: false` removes
+that dimension from `dimensions`, `prop_cuts.parquet` and the report; `session.enabled: false`
+omits the `session_fails` key altogether. `disabled_dimensions` lists the removed dimension names
+when any dimension is disabled (the key is absent when all are enabled); the report prints the
+same names as not assessed. Every label is causal (it depends only on data available at or before
+the start), the cuts are descriptive, they are multiple comparisons, and there is no threshold and
+no verdict.
 
 `summary.json` (`crucible schema --kind prop-evaluation`) has one `scenarios` entry per scenario
 simulated:

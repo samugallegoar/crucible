@@ -118,8 +118,9 @@
   (`rth_open`, `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by
   default), `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, `PropCuts.active_dimensions()` (the
   probability dimensions whose `enabled` flag is true; a disabled dimension, and the session block
-  when `session.enabled` is false, is absent from the artifact and the report), the causal labelers
-  `regime_labels`,
+  when `session.enabled` is false, is absent from the artifact and the report) and
+  `PropCuts.disabled_dimensions()` (the removed dimension names, recorded in the summary/manifest
+  and named by the report), the causal labelers `regime_labels`,
   `trend_labels`, `session_label`, `roll_label` (plus `roll_effective_dates`), the
   `CutObservation`/`CutTally`/`tally_cuts` tally (counts, pass rate, dominant failure rule, median
   days to the terminal event, mean cash, the session-of-fails breakdown) and `check_partition(...)`,
@@ -632,7 +633,9 @@ through an attempt's coverage, e.g. a news rule whose period the calendar does n
 `short_sample` flag), `not_above_null` (adjusted lower bound at or below the bar, or no interval),
 `stress_not_assessed` / `fragile_to_stress` (worst-corner point at or below the bar),
 `cuts_not_assessed` / `uneven_across_years` (a calendar-year cut with an upper bound at or below the
-bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). An evaluation on an
+bar; `cuts_assessed` requires the calendar_year dimension to be really tallied, so disabling the
+calendar cut fires `cuts_not_assessed`), `estimate_not_conditional` (`estimate_status` worse than
+`conditional`). An evaluation on an
 unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. The
 verdict's window is the evaluation's EFFECTIVE window (the first attempt start through the last
 trade date the data holds, the same dates the null-reference match keys record), never the
@@ -641,8 +644,11 @@ in calendar-year arithmetic: exactly one calendar year is `1.0` (not below one),
 one day less is below the boundary, and 29 February clamps its anniversary to 28 February. Which
 rulesets are verified is in `rulesets/prop/INDEX.json` (ADR-0107 section 2).
 Flags (never blocking): `counterfactual_rules`, `cost_upper_bound`, `cash_unavailable`,
-`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `fails_concentrated_eth`,
-`stress_flips`, `short_sample`. The wording never says a strategy passes, works or is recommended.
+`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `regime_not_assessed`,
+`fails_concentrated_eth`, `session_not_assessed`, `stress_flips`, `short_sample`. The wording
+never says a strategy passes, works or is recommended. The `*_not_assessed` flags fire when the
+regime or session cut is disabled or absent while the cuts are assessed, so an absent caveat never
+reads as a clean result.
 Invariant I17 refuses a level that rises when a blocker is added.
 
 `summary.json` always carries the `verdict` block (schema version 2; the field is additive -- no
@@ -651,9 +657,11 @@ Without `--null-reference` the verdict is `not_conclusive` with `null_not_assess
 `crucible futures prop-report DIR` renders `prop_report.md` from the artifact: the verdict, the
 probability against the bar (raw and adjusted), the labels, the stress table, the cuts and the
 session of fails (omitted when the cuts file disables the session cut), the cash per attempt and
-the provenance. A cut interval prints its artifact status verbatim (`available`, `unavailable` or
-`insufficient`) with its reason, and an unavailable cash status never renders a number. It holds no
-new number and is deterministic.
+the provenance. Disabled cut dimensions are named explicitly (`Not assessed (disabled in the cuts
+file): ...`) in the report and in the summary's `disabled_dimensions`, so a missing regime or
+session caveat is not read as a clean result. A cut interval prints its artifact status verbatim
+(`available`, `unavailable` or `insufficient`) with its reason, and an unavailable cash status
+never renders a number. It holds no new number and is deterministic.
 
 ## Interfaces
 

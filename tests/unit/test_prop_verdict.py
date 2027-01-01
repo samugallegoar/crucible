@@ -264,6 +264,36 @@ def test_the_window_length_is_inclusive_calendar_days_in_calendar_years(
     assert ("short_sample" in [flag.code for flag in verdict.flags]) is short
 
 
+@pytest.mark.parametrize(
+    ("override", "code"),
+    [
+        ({"cuts_disabled": ("regime",)}, "regime_not_assessed"),
+        ({"cuts_disabled": ("session",)}, "session_not_assessed"),
+        (
+            {"cuts_disabled": ("session",), "session_fails_eth": None, "session_fails_total": None},
+            "session_not_assessed",
+        ),
+    ],
+)
+def test_a_disabled_or_absent_cut_caveat_is_a_flag_not_a_clean_result(
+    override: dict[str, object], code: str
+) -> None:
+    """A disabled regime/session cut is reported as not assessed; absence never reads as passed."""
+    verdict = prop_verdict(_inputs(**override), _reference())
+    assert code in [flag.code for flag in verdict.flags]
+    assert verdict.level == SOME_EVIDENCE  # a flag never changes the level
+
+
+def test_absent_regime_and_session_blocks_are_flagged_not_read_as_passed() -> None:
+    """An assessed evaluation with no regime cut rows and no session block must say so."""
+    verdict = prop_verdict(
+        _inputs(cuts=(), session_fails_eth=None, session_fails_total=None), _reference()
+    )
+    codes = {flag.code for flag in verdict.flags}
+    assert {"regime_not_assessed", "session_not_assessed"} <= codes
+    assert verdict.level == SOME_EVIDENCE
+
+
 def test_the_cost_upper_bound_flag_states_real_costs_can_only_be_lower() -> None:
     """A ceiling is the MOST the cost can be: real costs can only be lower, net cash higher."""
     verdict = prop_verdict(_inputs(cost_bound="upper", cash_status="lower_bound"), _reference())

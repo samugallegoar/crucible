@@ -146,6 +146,7 @@ class PropVerdictInputs:
     session_fails_eth: int | None
     session_fails_total: int | None
     match_keys: NullReferenceKeys
+    cuts_disabled: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,12 +312,36 @@ def _flags(i: PropVerdictInputs, uneven_regimes: list[str]) -> list[Flag]:
                 "valid pass.",
             )
         )
+    regime_unassessed = "regime" in i.cuts_disabled or (
+        i.cuts_assessed and not any(cut.dimension == "regime" for cut in i.cuts)
+    )
+    if regime_unassessed:
+        flags.append(
+            _flag(
+                "regime_not_assessed",
+                "The regime cut was disabled or absent, so the uneven-regime caveat was not "
+                "assessed: the verdict does not say the pass probability is even across "
+                "volatility regimes.",
+            )
+        )
     if uneven_regimes:
         flags.append(
             _flag(
                 "regime_uneven",
                 "The pass probability in these regime cut(s) has an upper bound at or below the "
                 "null bar: " + ", ".join(uneven_regimes) + ". That is a caveat, not a blocker.",
+            )
+        )
+    session_unassessed = "session" in i.cuts_disabled or (
+        i.cuts_assessed and (i.session_fails_eth is None or i.session_fails_total is None)
+    )
+    if session_unassessed:
+        flags.append(
+            _flag(
+                "session_not_assessed",
+                "The session cut was disabled or absent, so the session-of-fails caveat was not "
+                "assessed: the verdict does not say failures are spread across the RTH and ETH "
+                "sessions.",
             )
         )
     if (

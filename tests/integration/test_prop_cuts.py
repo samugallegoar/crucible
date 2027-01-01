@@ -69,12 +69,25 @@ def store(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return _shared_store(tmp_path_factory.mktemp("prop_cuts_store") / "store")
 
 
-def _cuts(*, min_attempts: int = 2, regime_warmup: int = 2, vol_lookback: int = 2) -> PropCuts:
+def _cuts(
+    *,
+    min_attempts: int = 2,
+    regime_warmup: int = 2,
+    vol_lookback: int = 2,
+    calendar: CalendarCut | None = None,
+    regime: RegimeCut | None = None,
+    trend: TrendCut | None = None,
+    session: SessionCut | None = None,
+    roll: RollCut | None = None,
+) -> PropCuts:
     return PropCuts(
         min_attempts=min_attempts,
         regime_warmup=regime_warmup,
-        regime=RegimeCut(vol_lookback=vol_lookback),
-        trend=TrendCut(trend_lookback=2, trend_flat_bps=10.0),
+        calendar=calendar or CalendarCut(),
+        regime=regime or RegimeCut(vol_lookback=vol_lookback),
+        trend=trend or TrendCut(trend_lookback=2, trend_flat_bps=10.0),
+        session=session or SessionCut(),
+        roll=roll or RollCut(),
     )
 
 
@@ -224,11 +237,72 @@ def test_all_dimensions_enabled_reports_every_dimension_and_session(
     result = _evaluate(tmp_path / "on", store, _cuts())
     block = result.summary["cuts"]
     assert [entry["dimension"] for entry in block["dimensions"]] == list(PROBABILITY_DIMENSIONS)
+    assert not block.get("disabled_dimensions", [])
     assert block["session_fails"]["total_fails"] == result.summary["scenarios"][0]["counts"]["fail"]
     report = prop_report(result.summary, None)
     assert "### Session of fails" in report
+    assert "Not assessed (disabled in the cuts file):" not in report
     for dimension in PROBABILITY_DIMENSIONS:
         assert f"### {dimension}" in report
+
+
+@pytest.mark.parametrize(
+    ("override", "cuts_not_assessed", "disabled", "flags"),
+    [
+        (
+            {"calendar": CalendarCut(enabled=False)},
+            True,
+            ("calendar_year", "calendar_quarter"),
+            (),
+        ),
+        (
+            {"regime": RegimeCut(enabled=False, vol_lookback=2)},
+            False,
+            ("regime",),
+            ("regime_not_assessed",),
+        ),
+        (
+            {"trend": TrendCut(enabled=False, trend_lookback=2, trend_flat_bps=10.0)},
+            False,
+            ("trend",),
+            (),
+        ),
+        ({"roll": RollCut(enabled=False)}, False, ("roll_spans", "roll_days"), ()),
+        (
+            {"session": SessionCut(enabled=False)},
+            False,
+            ("session",),
+            ("session_not_assessed",),
+        ),
+    ],
+)
+def test_a_disabled_cuts_dimension_never_reads_as_assessed(
+    store: Path,
+    tmp_path: Path,
+    override: dict[str, object],
+    cuts_not_assessed: bool,
+    disabled: tuple[str, ...],
+    flags: tuple[str, ...],
+) -> None:
+    """Only a tallied calendar_year assesses the year check; other disabled cuts do not.
+
+    With ``calendar.enabled: false`` the calendar_year dimension is absent and the verdict must
+    fire ``cuts_not_assessed`` (turning a check off cannot remove a blocker). Disabling regime,
+    trend, roll or session leaves the year check assessed, but a disabled regime or session cut
+    flags that its caveat was not assessed and the summary/report names every disabled dimension.
+    """
+    result = _evaluate(tmp_path / "disabled", store, _cuts(**override))
+    verdict = result.summary["verdict"]
+    assert ("cuts_not_assessed" in verdict["blockers"]) is cuts_not_assessed
+    codes = [flag["code"] for flag in verdict["flags"]]
+    for code in flags:
+        assert code in codes
+    block = result.summary["cuts"]
+    assert block["disabled_dimensions"] == list(disabled)
+    report = prop_report(result.summary, None)
+    assert "Not assessed (disabled in the cuts file):" in report
+    for dimension in disabled:
+        assert f"`{dimension}`" in report
 
 
 def test_the_report_prints_insufficient_with_its_reason_and_status(
