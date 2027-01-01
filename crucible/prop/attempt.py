@@ -69,6 +69,7 @@ from crucible.prop.costs import (
     ComponentFeeSource,
     ComponentFeeTable,
     CostAssumption,
+    StoreComponentFees,
     price_components,
 )
 from crucible.prop.coverage import (
@@ -420,6 +421,20 @@ class PhaseOutcome:
     first_bar: int
     last_bar: int
     trading_days: int
+
+
+def evaluations_passed(phase_outcomes: Sequence[PhaseOutcome]) -> bool:
+    """Whether the EVALUATION phases passed: the one rule ``classify_attempt`` uses.
+
+    ``pass`` requires every evaluation phase to have passed (the funded phase's own outcome is
+    descriptive). A ruleset with no evaluation phase (a funded-only file) falls back to all its
+    phases, exactly as ``classify_attempt`` does. Shared by the attempt's fee timing, its
+    ``days_to_pass_*`` gate and the evaluation's classification (ADR-0126).
+    """
+    phases = [phase for phase in phase_outcomes if phase.kind == "evaluation"]
+    if not phases:
+        phases = list(phase_outcomes)
+    return bool(phases) and all(phase.outcome == "pass" for phase in phases)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1402,7 +1417,7 @@ def simulate_attempt(
         # class (never folded into a failure)
         outcome = "censored"
         phase_outcomes[-1] = replace(phase_outcomes[-1], outcome="censored")
-    if passed_absolute is None:
+    if passed_absolute is None or not evaluations_passed(phase_outcomes):
         days_trading, days_calendar = None, None
     else:
         # ``dates`` spans the attempt window from its FIRST bar, and ``passed_absolute`` is an
@@ -1446,10 +1461,8 @@ def simulate_attempt(
                 f"{rule_id} ({reason})" for rule_id, reason in sorted(news_unmodeled.items())
             )
         )
-    change = (
-        None
-        if not isinstance(fee_source, ComponentFeeTable)
-        else next(
+    if isinstance(fee_source, ComponentFeeTable):
+        change = next(
             (
                 row.effective_from
                 for row in sorted(fee_source.rows, key=lambda row: row.effective_from)
@@ -1457,14 +1470,18 @@ def simulate_attempt(
             ),
             None,
         )
-    )
+    elif isinstance(fee_source, StoreComponentFees):
+        changes = fee_source.change_dates(spec.root, start_trade_date, data_last)
+        change = changes[0] if changes else None
+    else:
+        change = None
     if change is not None:
         warnings.append(
             f"a per-side fee for {spec.root} changes on {change} inside the attempt, and the "
             f"schedule of {start_trade_date} is charged for the whole window"
         )
     payouts_usd = sum((record.net_usd for record in payouts), Decimal(0))
-    passed = outcome == "pass"
+    passed = evaluations_passed(phase_outcomes)
     practical = practical_eligibility(ruleset, execution_mode)
     fee_breakdown = _fees(
         promoted_ruleset,

@@ -26,14 +26,19 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import polars as pl
 import pytest
 import yaml
 
 from crucible.core.errors import ConfigurationError
 from crucible.data import exchange_fees as ef
+from crucible.data.cme_session_table import cme_session_table
+from crucible.data.cme_sessions import SessionCalendar
+from crucible.data.contracts import ROLL_SCHEMA
+from crucible.data.futures_specs import futures_spec
 from crucible.data.store import ParquetDataStore
 from crucible.execution.futures_sim import CostSchedule
-from crucible.prop.attempt import cash_estimate
+from crucible.prop.attempt import cash_estimate, simulate_attempt
 from crucible.prop.costs import (
     PARTICIPANT_PROFILE_REASON,
     load_cost_assumption,
@@ -41,6 +46,7 @@ from crucible.prop.costs import (
     store_component_fees,
 )
 from crucible.prop.rules_schema import Commissions
+from crucible.prop.ruleset import Attribution, PropRuleset
 from tests.prop_verified import CONFIRMED_BY
 
 if TYPE_CHECKING:
@@ -48,6 +54,9 @@ if TYPE_CHECKING:
 
 WHEN = dt.date(2026, 8, 3)
 """The attempt date every resolution test prices: the official NFA rows cover it."""
+
+CALENDAR = SessionCalendar(cme_session_table(), "ES")
+NS = 1_000_000_000
 
 CME_PAGE = "https://www.cmegroup.com/company/clearing-fees/historical-fees.html"
 """The owner's document; nothing here is fetched from it."""
@@ -282,7 +291,8 @@ def test_a_missing_nfa_dimension_makes_the_nfa_a_named_gap(tmp_path: Path) -> No
         who=NON_MEMBER,
     )
     assert pricing.schedule.exchange_fee == Decimal("0.62")
-    assert pricing.schedule.regulatory_fee == Decimal("0")
+    # the unknown nfa gap keeps the run's own 9.99 placeholder, never zero
+    assert pricing.schedule.regulatory_fee == Decimal("9.99")
     assert pricing.gaps == ("nfa",)
     detail = pricing.component_charge("nfa").detail
     assert "classification nfa_assessment_eligibility not declared" in detail
@@ -313,7 +323,7 @@ def test_a_member_profile_does_not_take_the_only_row_that_is_there(tmp_path: Pat
         store,
         who=profile(cme_membership_status="member", nfa_assessment_eligibility="fcm_member"),
     )
-    assert pricing.schedule.exchange_fee == Decimal("0")
+    assert pricing.schedule.exchange_fee == Decimal("9.99")  # the run's own placeholder, never 0
     assert pricing.gaps == ("exchange",)
     detail = pricing.component_charge("exchange").detail
     assert "no fee row for ES exchange on 2026-08-03" in detail
@@ -361,13 +371,119 @@ def test_an_unknown_profile_value_is_a_gap_named_by_its_reason(tmp_path: Path) -
         who=profile(cme_membership_status="unknown"),
     )
     assert pricing.gaps == ("exchange",)
-    assert pricing.schedule.exchange_fee == Decimal("0")
+    assert pricing.schedule.exchange_fee == Decimal("9.99")  # the run's own placeholder, never 0
     assert "classification cme_membership_status not declared" in (
         pricing.component_charge("exchange").detail
     )
 
 
 # ------------------------------------------------------- 7. the refusals an `other` row earns
+
+
+def test_a_fee_change_inside_the_attempt_warns_on_the_dataset_backed_source(tmp_path: Path) -> None:
+    """AD 2026-06-15 changes ES exchange 0.62 -> 0.70; an attempt starting Jun 12 warns.
+
+    The warning used to be produced only for an in-code ``ComponentFeeTable``; the dataset-backed
+    ``StoreComponentFees`` the evaluation runner uses must report the same warning. The start-date
+    schedule (0.62) is still what is charged for the whole window.
+    """
+    store = build(
+        tmp_path,
+        [
+            exchange_row(effective_from="2026-01-01", effective_to="2026-06-14"),
+            exchange_row(
+                effective_from="2026-06-15",
+                per_side_usd="0.70",
+                quote="SYNTHETIC TEST VALUE: ES exchange fee 0.70 per side",
+            ),
+        ],
+    )
+    source = Attribution(
+        url="https://example.invalid/synthetic-rules",
+        quote="Synthetic rule value invented for a test, not a real firm's rule",
+        snapshot_sha256="0" * 64,
+        retrieved_at=dt.datetime(2024, 1, 1, tzinfo=dt.UTC),
+        synthetic=True,
+    ).model_dump(mode="json")
+    components = {
+        "exchange": {
+            "status": "excluded",
+            "evidence": "official_quote",
+            "text": "SYNTHETIC TEST VALUE",
+        },
+        **{
+            name: {
+                "status": "included",
+                "evidence": "official_quote",
+                "text": "SYNTHETIC TEST VALUE",
+            }
+            for name in ("clearing", "nfa", "other")
+        },
+    }
+    ruleset = PropRuleset.model_validate(
+        {
+            "schema_version": 2,
+            "ruleset_id": "synthetic-fee-change-warning",
+            "version": 1,
+            "firm": "SyntheticFirm A",
+            "program": "Synthetic Evaluation",
+            "account_size_usd": "50000",
+            "as_of": "2026-01-01",
+            "effective_from": "2026-01-01",
+            "instruments": [{"root": "ES", "contract_weight": "1"}],
+            "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+            "commissions": {
+                "status": "known",
+                "components": components,
+                "per_side_usd": {"ES": "0.50"},
+                "platform": None,
+                "source": source,
+            },
+            "phases": [
+                {
+                    "phase_id": "evaluation",
+                    "kind": "evaluation",
+                    "starting_balance_usd": "50000",
+                    "rules": [],
+                    "pass_conditions": [],
+                    "fees": [],
+                }
+            ],
+        }
+    )
+    stamps = [
+        int(dt.datetime(2026, 6, 12, 15, 0, tzinfo=dt.UTC).timestamp()) * NS,
+        int(dt.datetime(2026, 6, 15, 15, 0, tzinfo=dt.UTC).timestamp()) * NS,
+    ]
+    bars = pl.DataFrame(
+        {
+            "event_time": stamps,
+            "open": [4800.0, 4800.0],
+            "high": [4800.0, 4800.0],
+            "low": [4800.0, 4800.0],
+            "close": [4800.0, 4800.0],
+            "contract": ["ESU6", "ESU6"],
+        }
+    )
+    targets = pl.DataFrame({"event_time": stamps, "target": pl.Series([0, 0], dtype=pl.Int64)})
+    result = simulate_attempt(
+        bars=bars,
+        targets=targets,
+        rolls=pl.DataFrame(schema=ROLL_SCHEMA),
+        spec=futures_spec("ES"),
+        costs=CostSchedule(commission=Decimal("0.50")),
+        ruleset=ruleset,
+        start_trade_date=dt.date(2026, 6, 12),
+        max_horizon_days=10,
+        calendar=CALENDAR,
+        execution_mode="manual",
+        fee_source=store_component_fees(store),
+        profile=BOTH,
+    )
+    assert any(
+        "a per-side fee for ES changes on 2026-06-15 inside the attempt" in warning
+        for warning in result.warnings
+    )
 
 
 @pytest.mark.parametrize(
@@ -464,7 +580,7 @@ def test_a_named_other_charge_is_priced_only_when_the_component_is_excluded(tmp_
     assert declared.gaps == ()
 
     unknown = price(components(exchange="excluded", clearing="included", nfa="included"), store)
-    assert unknown.schedule.other_fee == Decimal("0")
+    assert unknown.schedule.other_fee == Decimal("9.99")  # the run's own placeholder, never 0
     assert unknown.gaps == ("other",)
 
     assumption_path = write_assumption(

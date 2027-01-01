@@ -124,6 +124,7 @@ from crucible.prop.attempt import (
     _build_attempt_inputs,
     _fast_path_enabled,
     _set_fast_path,
+    evaluations_passed,
     practical_eligibility,
     simulate_attempt,
 )
@@ -1040,7 +1041,7 @@ def classify_attempt(attempt: AttemptResult, *, complete: bool) -> str:
         phases = list(attempt.phase_outcomes)
     if any(phase.outcome == "fail" for phase in phases):
         return "fail"
-    if phases and all(phase.outcome == "pass" for phase in phases):
+    if evaluations_passed(attempt.phase_outcomes):
         return "pass"
     if any(phase.outcome == "timeout" for phase in phases):
         return "timeout"

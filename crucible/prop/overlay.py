@@ -418,7 +418,10 @@ class PropAccountOverlay:
             weighted = Decimal(allowed) * self.weight
             if abs(weighted) > limit:
                 if self._on_excess() == "reject":
-                    allowed = self._reduction(marks, 0)
+                    # refuse an increase or a flip and keep the position; a reduction or a
+                    # close is always allowed (ADR-0126)
+                    if not self._is_reduction(marks, allowed):
+                        allowed = marks.position
                 else:
                     sign = 1 if allowed > 0 else -1
                     allowed = sign * rl.allowed_contracts(limit, self.weight)
@@ -516,8 +519,19 @@ class PropAccountOverlay:
     def breach_filled(
         self, i: int, marks: AccountMarks, price_ticks: int, rule_id: str, hard: bool
     ) -> None:
-        """The simulator liquidated at ``price_ticks``: record the consequence."""
-        self._consequence(rule_id, hard, self._adjusted(marks), price_ticks)
+        """The simulator liquidated at ``price_ticks``: record the consequence.
+
+        The liquidation fill itself already ran the post-fill threshold test, so a consequence
+        already recorded (a hard fail or a soft lock) is final and this is a no-op; only a
+        breach the fill's own basis did not re-cross is recorded here, stamped at the fill.
+        """
+        self._consequence(
+            rule_id,
+            hard,
+            self._adjusted(marks),
+            price_ticks,
+            when=self._last_fill_time_ns,
+        )
 
     def fill(
         self,
@@ -538,14 +552,23 @@ class PropAccountOverlay:
         remains, the rest is liquidated at the same price by the simulator.
         """
         marks = self._adjusted(marks)
+        if self.closed:
+            return
+        self._last_fill_time_ns = int(time_ns)
         if kind not in ("roll_close", "roll_open"):
             if self._first_trade_date is None:
                 self._first_trade_date = self._trade_date(marks)
             self._day_stats(marks).trades += 1
             for evaluator in self.inactivity:
                 evaluator.note_trade(self.day, self._trade_date(marks))
-        if self.closed:
-            return
+        for rule_evaluator in self.rules:
+            if (
+                isinstance(rule_evaluator, rl.TrailingDrawdown)
+                and rule_evaluator.rule.mode == "intraday"
+            ):
+                # equity realised by the fill counts at once (a flat close at the open after a
+                # favourable gap), using only the price the position actually held (ADR-0126)
+                rule_evaluator.favorable(marks, price_ticks)
         self._breach_after_fill(marks, price_ticks, int(time_ns))
 
     def take_pending_liquidation(self) -> BreachPrice | None:
@@ -559,22 +582,14 @@ class PropAccountOverlay:
         The most adverse crossing wins: a hard rule before a soft one, then the lower threshold,
         then the rule id, so the outcome never depends on the order rules are declared in.
         """
-        found: list[tuple[int, int, str, BreachPrice]] = []
+        found: list[tuple[rl.Evaluator, BreachPrice]] = []
         for evaluator in self.failure_rules:
             for breach in evaluator.observed(marks, price_ticks):
-                threshold = getattr(evaluator, "threshold", None)
-                found.append(
-                    (
-                        0 if breach.hard else 1,
-                        -int(threshold) if threshold is not None else 0,
-                        breach.rule_id,
-                        breach,
-                    )
-                )
+                found.append((evaluator, breach))
         if not found:
             return
-        found.sort(key=lambda item: (item[0], item[1], item[2]))
-        breach = found[0][3]
+        found.sort(key=lambda item: self._breach_rank(item[0], item[1]))
+        breach = found[0][1]
         self._consequence(breach.rule_id, breach.hard, marks, price_ticks, when=time_ns)
         if marks.position != 0:
             self.pending_liquidation = breach
@@ -955,11 +970,15 @@ class PropAccountOverlay:
         if self.locked_by is not None:
             self._record("unlock", self.locked_by, marks)
             self.locked_by = None
-            self.lifecycle.transition(
-                "funded_active" if self.phase.kind == "funded" else "evaluation",
-                time_ns=int(marks.open_time_ns),
-                cause="the soft rule's reset clock reopened trading",
+            target_state: Literal["funded_active", "evaluation"] = (
+                "funded_active" if self.phase.kind == "funded" else "evaluation"
             )
+            if self.lifecycle.state != target_state:
+                self.lifecycle.transition(
+                    target_state,
+                    time_ns=int(marks.open_time_ns),
+                    cause="the soft rule's reset clock reopened trading",
+                )
 
     def _rule_day_ended(self, i: int, marks: AccountMarks) -> bool:
         """The last bar of the rule-day, known causally: its close is the session's scheduled
@@ -970,13 +989,19 @@ class PropAccountOverlay:
         return close != 0 and int(marks.close_time_ns) >= close
 
     def _gap_breach(self, marks: AccountMarks) -> BreachPrice | None:
-        """Step 2: a threshold whose breach price the bar's open is already at or beyond."""
+        """Step 2: a threshold whose breach price the bar's open is already at or beyond.
+
+        A hard breach wins over a soft one whatever the declaration order (as the fill path
+        ranks them), then the most adverse reached price, then the rule id.
+        """
         breaches = self.breach_prices(marks.bar, marks)
         if marks.position > 0:
             reached = [b for b in breaches if marks.open_ticks <= b.price_ticks]
-            return min(reached, key=lambda b: b.price_ticks) if reached else None
-        reached = [b for b in breaches if marks.open_ticks >= b.price_ticks]
-        return max(reached, key=lambda b: b.price_ticks) if reached else None
+            reached.sort(key=lambda b: (0 if b.hard else 1, b.price_ticks, b.rule_id))
+        else:
+            reached = [b for b in breaches if marks.open_ticks >= b.price_ticks]
+            reached.sort(key=lambda b: (0 if b.hard else 1, -b.price_ticks, b.rule_id))
+        return reached[0] if reached else None
 
     @staticmethod
     def _breach_rank(evaluator: rl.Evaluator, breach: BreachPrice) -> tuple[int, int, str]:
@@ -998,7 +1023,8 @@ class PropAccountOverlay:
         when: int | None = None,
     ) -> OverlayAction:
         price = marks.open_ticks if at_open else breach.price_ticks
-        self._consequence(breach.rule_id, breach.hard, marks, price, when=when)
+        instant = int(marks.open_time_ns) if at_open else when
+        self._consequence(breach.rule_id, breach.hard, marks, price, when=instant)
         kind: Literal["liquidate", "lock", "close_account"] = (
             "close_account" if breach.hard else "lock"
         )
@@ -1013,14 +1039,21 @@ class PropAccountOverlay:
         *,
         when: int | None = None,
     ) -> None:
+        """Record one breach once: a soft rule never replaces a hard failure's rule, a second
+        consequence appends no second lock, and the time is the fill or gap instant, never the
+        bar's close unless nothing else is known (ADR-0126)."""
+        if self.outcome != "running":
+            return
+        instant = int(marks.close_time_ns) if when is None else int(when)
+        if not hard and self.locked_by is not None:
+            return
         self._observe_buffer(marks, price)
-        self.breach_time_ns = int(marks.close_time_ns) if when is None else int(when)
+        self.breach_time_ns = instant
         self.breached_rule = rule_id
         if hard:
-            self._fail(rule_id, marks, price, when=when)
+            self._fail(rule_id, marks, price, when=instant)
             return
-        if self.locked_by is None:
-            self.locked_by = rule_id
+        self.locked_by = rule_id
         self._record("lock", rule_id, marks, note="soft rule: liquidate and lock until reset")
         if not self.lifecycle.terminal and self.lifecycle.state != "funded_locked_until_reset":
             self.lifecycle.transition(
@@ -1131,11 +1164,14 @@ class PropAccountOverlay:
         choices = [e.on_excess() for e in self.limiters if e.contract_limit() is not None]
         return "reject" if "reject" in choices else "clip"
 
+    @staticmethod
+    def _is_reduction(marks: AccountMarks, requested: int) -> bool:
+        """Whether a target reduces or closes the position without flipping it."""
+        return abs(requested) <= abs(marks.position) and requested * marks.position >= 0
+
     def _reduction(self, marks: AccountMarks, requested: int) -> int:
         """No entry may increase exposure: only a reduction or a close is allowed."""
-        if abs(requested) <= abs(marks.position) and requested * marks.position >= 0:
-            return requested
-        return marks.position
+        return requested if self._is_reduction(marks, requested) else marks.position
 
     def _segments_at(self, bar: int) -> tuple[tuple[int, int], ...]:
         """The scheduled segments of the session the bar belongs to, when known."""
