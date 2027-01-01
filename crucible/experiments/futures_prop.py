@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 import numpy as np
 import polars as pl
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from crucible.core.errors import ConfigurationError, CrucibleError, DataQualityError
 from crucible.core.types import DatasetId, TimestampNs
@@ -139,12 +139,11 @@ from crucible.prop.costs import (
 )
 from crucible.prop.coverage import (
     EvaluationStatus,
+    attempt_coverage,
     evaluation_status,
     rule_coverage,
 )
 from crucible.prop.cuts import (
-    ALL_DIMENSIONS,
-    PROBABILITY_DIMENSIONS,
     CutObservation,
     PropCuts,
     check_partition,
@@ -918,7 +917,11 @@ class PropCutsInherited(_Strict):
 
 
 class PropCutsReport(_Strict):
-    """``summary.json["cuts"]``: the per-cut table, the session of fails and inherited labels."""
+    """``summary.json["cuts"]``: the per-cut table, the session of fails and inherited labels.
+
+    ``session_fails`` is absent from the artifact when the cuts file sets ``session.enabled:
+    false``; the model keeps it optional so the enabled output is unchanged.
+    """
 
     schema_version: Literal[1]
     cuts_sha256: str
@@ -926,8 +929,9 @@ class PropCutsReport(_Strict):
     regime_warmup: int
     inherited: PropCutsInherited
     dimensions: list[PropCutDimension]
-    session_fails: PropSessionFails
+    session_fails: PropSessionFails | None = None
     source_note: str
+    disabled_dimensions: list[str] = Field(default_factory=list)
 
 
 def prop_cuts_json_schema() -> dict[str, object]:
@@ -1539,7 +1543,11 @@ def _scenario_summary(
             reason="the net cash per attempt is not a number: " + "; ".join(cash_reasons_sorted),
         )
 
-    coverage = rule_coverage(scenario.ruleset)
+    coverage = (
+        attempt_coverage([item.attempt.rule_coverage for item in classifications])
+        if classifications
+        else rule_coverage(scenario.ruleset)
+    )
     status = evaluation_status(coverage)
     material = tuple(
         row.rule for row in coverage if not row.modeled and row.materiality != "immaterial"
@@ -1608,7 +1616,11 @@ def _scenario_summary(
             interval=cash_interval,
             reasons=cash_reasons_sorted,
         ),
-        funded=_funded_document(passing),
+        funded=(
+            _funded_document(passing).model_copy(update={"mean_net_cash_usd": None})
+            if cash_status == "unavailable"
+            else _funded_document(passing)
+        ),
         bootstrap=records,
         coverage_gap_starts=sum(
             1
@@ -1924,6 +1936,16 @@ def _stress_cell_document(
         what="mean net cash per attempt",
     )
     mean_cash = cell_tally.mean_net_cash_usd
+    if baseline.cash.status == "unavailable":
+        # a number never travels beside an unavailable status: the cell inherits the baseline's
+        # unavailable cash interval and reports no mean (or change) at all
+        mean_cash = None
+        cash_interval = PropInterval(
+            status="unavailable",
+            low=None,
+            high=None,
+            reason=baseline.cash.interval.reason,
+        )
     change = (
         None
         if mean_cash is None or baseline_mean_cash is None
@@ -2792,12 +2814,13 @@ def _cuts_report(
     counterfactual_starts: int,
 ) -> PropCutsReport:
     """The cuts report: the per-cut table (with intervals) and the session of fails (ADR-0113)."""
-    tally = tally_cuts(observations, dimensions=ALL_DIMENSIONS)
+    active_dimensions = cuts.active_dimensions()
+    tally = tally_cuts(observations, dimensions=active_dimensions)
     pooled = dict(primary.counts)
-    check_partition(tally.tallies, pooled=pooled, dimensions=ALL_DIMENSIONS)
+    check_partition(tally.tallies, pooled=pooled, dimensions=active_dimensions)
     cash_unavailable = primary.cash.status == "unavailable"
     dimension_docs: list[PropCutDimension] = []
-    for dimension in PROBABILITY_DIMENSIONS:
+    for dimension in active_dimensions:
         cut_docs: list[PropCut] = []
         for entry in tally.tallies:
             if entry.dimension != dimension:
@@ -2851,16 +2874,18 @@ def _cuts_report(
             )
         dimension_docs.append(PropCutDimension(dimension=dimension, cuts=cut_docs))
     session = tally.session
-    session_doc = PropSessionFails(
-        rth=session.rth,
-        eth=session.eth,
-        non_fails=session.non_fails,
-        total_fails=pooled["fail"],
-        by_rule=[
-            PropSessionRuleFail(session=entry_session, rule=rule, fails=fails)
-            for entry_session, rule, fails in session.by_rule
-        ],
-    )
+    session_doc: PropSessionFails | None = None
+    if cuts.session.enabled:
+        session_doc = PropSessionFails(
+            rth=session.rth,
+            eth=session.eth,
+            non_fails=session.non_fails,
+            total_fails=pooled["fail"],
+            by_rule=[
+                PropSessionRuleFail(session=entry_session, rule=rule, fails=fails)
+                for entry_session, rule, fails in session.by_rule
+            ],
+        )
     return PropCutsReport(
         schema_version=1,
         cuts_sha256=prop_cuts_sha256(cuts),
@@ -2879,6 +2904,7 @@ def _cuts_report(
         dimensions=dimension_docs,
         session_fails=session_doc,
         source_note=_CUTS_SOURCE_NOTE,
+        disabled_dimensions=list(cuts.disabled_dimensions()),
     )
 
 
@@ -3603,8 +3629,8 @@ def _verdict_inputs(
         ),
         cost_bound=UPPER_BOUND_COST_LABEL if assumption and assumption.is_upper_bound else None,
         cash_status=primary.cash.status,
-        window_start=config.window.start,
-        window_end=config.window.end,
+        window_start=effective_start,
+        window_end=effective_end,
         stress_assessed=stress_block is not None,
         worst_corner=(
             None if stress_scenario is None else stress_scenario.worst_corner.pass_probability
@@ -3612,10 +3638,25 @@ def _verdict_inputs(
         stress_to_pass=sum(flip[1] for flip in cell_flips),
         stress_to_fail=sum(flip[2] for flip in cell_flips),
         stress_flip_cells=cell_flips,
-        cuts_assessed=cuts_block is not None,
+        cuts_assessed=(
+            cuts_block is not None
+            and any(
+                dimension.dimension == "calendar_year" and dimension.cuts
+                for dimension in cuts_block.dimensions
+            )
+        ),
         cuts=cuts,
-        session_fails_eth=None if cuts_block is None else cuts_block.session_fails.eth,
-        session_fails_total=None if cuts_block is None else cuts_block.session_fails.total_fails,
+        cuts_disabled=() if cuts_block is None else tuple(cuts_block.disabled_dimensions),
+        session_fails_eth=(
+            None
+            if cuts_block is None or cuts_block.session_fails is None
+            else cuts_block.session_fails.eth
+        ),
+        session_fails_total=(
+            None
+            if cuts_block is None or cuts_block.session_fails is None
+            else cuts_block.session_fails.total_fails
+        ),
         match_keys=NullReferenceKeys(
             ruleset_id=ruleset.ruleset_id,
             ruleset_sha256=ruleset.ruleset_sha256,
@@ -4190,7 +4231,14 @@ def _evaluate_ruleset(shared: _SharedRun, *, ruleset_path: str | Path) -> PropEv
     if cuts_block is not None:
         # the cuts block is added to the PAYLOAD, not to the summary model: a run without
         # ``--cuts`` must keep exactly the bytes it wrote before this option existed (ADR-0113)
-        payload["cuts"] = cuts_block.model_dump(mode="json")
+        cuts_payload = cuts_block.model_dump(mode="json")
+        if cuts_block.session_fails is None:
+            # session.enabled: false removes the session block from the artifact, not nulls it
+            cuts_payload.pop("session_fails", None)
+        if not cuts_block.disabled_dimensions:
+            # all-enabled output is unchanged: the key appears only when something was disabled
+            cuts_payload.pop("disabled_dimensions", None)
+        payload["cuts"] = cuts_payload
     if superseded_block is not None:
         # added ONLY when the file is superseded (ADR-0119): a current-version artifact keeps
         # exactly the bytes it wrote before this notice existed
@@ -4287,13 +4335,16 @@ def _evaluate_ruleset(shared: _SharedRun, *, ruleset_path: str | Path) -> PropEv
     if cuts_block is not None:
         # the cuts block is in the manifest ONLY when a definition was given: a run without
         # --cuts keeps the manifest (and the artifact id) it had before C7d (ADR-0113)
-        manifest["cuts"] = {
+        cuts_manifest: dict[str, object] = {
             "cuts_sha256": cuts_block.cuts_sha256,
             "result_file": CUTS_RESULT_FILE,
             "min_attempts": cuts_block.min_attempts,
             "dimensions": [dimension.dimension for dimension in cuts_block.dimensions],
             "source_note": cuts_block.source_note,
         }
+        if cuts_block.disabled_dimensions:
+            cuts_manifest["disabled_dimensions"] = list(cuts_block.disabled_dimensions)
+        manifest["cuts"] = cuts_manifest
     if superseded_block is not None:
         # only when superseded (ADR-0119), so a current-version artifact keeps its exact bytes
         manifest["superseded"] = superseded_block

@@ -39,3 +39,12 @@ of its outcome). Every other case is byte-identical. Runs of a ruleset combining
 intraday or frequency-less pass conditions before this date were produced by buggy code.
 
 2026-12-06: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for ADR-0114 (C7e), on top of the ADR-0107 pass-condition bugfix merged in PR #45: every `summary.json` now carries the additive `verdict` block (schema version 1 -> 2), which changes its bytes, and the manifest hash moves because `summary.json` is a sealed result file. `attempts_sha256`, `stress_sha256` and `evaluation_id` are unchanged in every case relative to the fixed engine, so the verdict field adds nothing to the attempt sequence, the stress grid or the interval. Regenerated with `uv run pytest tests/golden/test_prop_evaluation_golden.py --regen-golden`.
+
+2027-01-01: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for
+the prop-statistics bugfixes (ADR-0128 and the CHANGELOG entry "Fixed: prop statistics on
+attempts"): every verdict's `compared.window_years` now uses inclusive calendar days in
+calendar-year arithmetic on the effective window, and the `dll_news_manual` scenario builds its
+coverage from the attempts (the covered news rule is modeled, so its evaluation_status becomes
+`complete` and the spurious material-rule reason leaves the summary). `attempts_sha256`,
+`stress_sha256` and `evaluation_id` are unchanged in every case. Regenerated with
+`uv run pytest tests/golden/test_prop_evaluation_golden.py --regen-golden`.

@@ -2,50 +2,50 @@
   "baseline_automated": {
     "attempts_sha256": "0aede9c4e164a123344e810478ad0a08311041ba6b34af89901ff870679acc5b",
     "evaluation_id": "PRP-a85fa78bab572b02",
-    "manifest_sha256": "7875ccf27a0b3213efe431323af7b7d892b0980031f17064cd581d86a88cbf16",
+    "manifest_sha256": "972915c4788d91b3763a0672d4e36109a00cc466b3f1f8a5e88966383dee96bf",
     "stress_sha256": null,
-    "summary_sha256": "671476296e4b8de7e8fde177eb1feec4a4e02a23119f8b152e1f9f3bf3ce82ab"
+    "summary_sha256": "d8b3bfb3b25c42ae61e0afda144e35e2cacbc32ab0d17683eac3de1862a3904e"
   },
   "dll_news_manual": {
     "attempts_sha256": "41ef2375d6772698b021e505f17d42b19ecb2b3ae5a7c0e701e4131769c1c4ce",
     "evaluation_id": "PRP-6ec601ce3008733a",
-    "manifest_sha256": "de270d7353d1ea07b7ea7f328eaf415f66f60631a6a01b93edca17db85c23432",
+    "manifest_sha256": "21e946bdbb2766f29ce59c477b5970e423c64df5c8956417e1b88ea49c5395e0",
     "stress_sha256": null,
-    "summary_sha256": "4c136be9a9c481bdb7637faf547a2fadd46c2ef2c66cc34c8753936d91220914"
+    "summary_sha256": "f3981e7d12b93d9824640d15ec521b0efafa9e260cf13875736b3ea42d473aa2"
   },
   "eod_trailing_manual": {
     "attempts_sha256": "36e7faa0d92f40441f0f4f021773beecd2c21d2f78ef45719b0a89d7bd4e15e4",
     "evaluation_id": "PRP-e1045c443182ddfb",
-    "manifest_sha256": "4c2faf0d0d1d6e2a1ed673975b60d79db37d7bf99e71a4bc6467b0e23289cbb0",
+    "manifest_sha256": "42346d70b75a0d95c7ffcd8b35873a3fa515554d475ff0db720f88aea3d5bc48",
     "stress_sha256": null,
-    "summary_sha256": "144492b5df4772223be01e06aeaf436d566c94d3d9842193acbfa084b0b9fcda"
+    "summary_sha256": "9082a0f380057716a2434d4b91ee804c4a25624871dd24192fe1ef0800b53466"
   },
   "intraday_trailing_manual": {
     "attempts_sha256": "1f6f1abe35d75bf58d038829deb17b09d7c785b13c45306372b580b5796923e7",
     "evaluation_id": "PRP-9e2c274cae29c2a1",
-    "manifest_sha256": "d948bfd76618c6943d7374ae832bfa235ed42da6dda221ff347decb84695d91f",
+    "manifest_sha256": "34e39e3e6f852f61691f085f0342fabf687765fc1860253477af660430b43a78",
     "stress_sha256": null,
-    "summary_sha256": "6993aad277e896316e97d384f1b492afe06e1b47aefce2dfcb6430cfe27ef420"
+    "summary_sha256": "34dbf9f907dd6098055b8294f255aeaa4ea0eece638127188158173e97487b8a"
   },
   "null_probe_manual": {
     "attempts_sha256": "84c395dc5fb4fc38c0f75a2124a0007d03d42e71ebc0d2f86cdbb92342c32a0d",
     "evaluation_id": "PRP-e206ed2f83dba1c3",
-    "manifest_sha256": "312031d663178441459e1eaf0ecfc98b9b2a1865dcbd4706e7d7c7c9324402d7",
+    "manifest_sha256": "e79771ff0197bbad3354259ee7e9bba778b8a20a4b606a4264ac41e0d7b6aaa4",
     "stress_sha256": null,
-    "summary_sha256": "ad535d670daf4f77e1fddb3b964490a243524680a33edc863919603350964185"
+    "summary_sha256": "df4a71a4948fc07a16bbe47f2a29f0e41b770e8637ffebeb10d148fca5d0481f"
   },
   "payout_funded_pass_manual": {
     "attempts_sha256": "b070b40f92545161b1150f6671e9764e9aa7ddcc08636ee8db03a651f26fa355",
     "evaluation_id": "PRP-04c16a82fb05e432",
-    "manifest_sha256": "98e2938e228178329836cc32b1d98765374327d45a42efb69a849418ef173b80",
+    "manifest_sha256": "2f43d38182af1b58adbcab43793691c5d2e7a1b1c6dc6a7e3ed47a31fc1abce5",
     "stress_sha256": null,
-    "summary_sha256": "7b1555444d9f8c62b526d15bfc6a4fdc9cecc725394d5afd35ac57dfe306e408"
+    "summary_sha256": "418bc81f4a3550be88a142249b995a043e0805bb743e31679c9b22dd81401ad6"
   },
   "stress_small_grid_automated": {
     "attempts_sha256": "4ee07639c8a907e678e6254232e3d170527841d45f447b0b14c0532a7d9cab12",
     "evaluation_id": "PRP-dc162cc40f672436",
-    "manifest_sha256": "2c362623c056905264f19b8c336c734ca8a8538c3f68962e3c707fc5b45ecfd7",
+    "manifest_sha256": "f541692aeb90efe6c32fb1706fdd126ddb74bd63e6e8d9be902bcfa80a7c5733",
     "stress_sha256": "c414304714c882a3fc289ea10528244d996d39e0ad26391429dff3a69bea38e5",
-    "summary_sha256": "db15c956f73f66e0860aaee8bf53c43a300cb96c20ae3974bf0df969c6a9b16e"
+    "summary_sha256": "fce9e2bb11e4fc417d20b16817cb4552c97741a40dded5117a5f518a9f04f9e9"
   }
 }

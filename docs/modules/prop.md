@@ -113,9 +113,14 @@
   experiment layer.
 - **`cuts.py`** (C7d, ADR-0113): the cuts DEFINITIONS as data and the per-cut tally. `PropCuts` (a
   frozen Pydantic model: `min_attempts`, `regime_warmup`, and the `calendar`, `regime`
-  (`vol_lookback`), `trend` (`trend_lookback`, `trend_flat_bps`), `session` (`rth_open`,
-  `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by default),
-  `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, the causal labelers `regime_labels`,
+  (`vol_lookback`: `vol_lookback` daily settlement closes and therefore `vol_lookback - 1`
+  settlement-to-settlement log returns), `trend` (`trend_lookback`, `trend_flat_bps`), `session`
+  (`rth_open`, `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by
+  default), `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, `PropCuts.active_dimensions()` (the
+  probability dimensions whose `enabled` flag is true; a disabled dimension, and the session block
+  when `session.enabled` is false, is absent from the artifact and the report) and
+  `PropCuts.disabled_dimensions()` (the removed dimension names, recorded in the summary/manifest
+  and named by the report), the causal labelers `regime_labels`,
   `trend_labels`, `session_label`, `roll_label` (plus `roll_effective_dates`), the
   `CutObservation`/`CutTally`/`tally_cuts` tally (counts, pass rate, dominant failure rule, median
   days to the terminal event, mean cash, the session-of-fails breakdown) and `check_partition(...)`,
@@ -131,7 +136,10 @@
   `NullReferenceKeys`/`check_match` (refuses another firm, horizon, mode, cost, profile or data;
   the window must equal the evaluation's effective window exactly), `null_bar_of` (the maximum,
   ties to the first cell), `bracket_ticks`/`usd_amount` (the risk-cell conversion, shared with the
-  null probe's config builder), and the deterministic JSON I/O. Schema version 2 is the reference
+  null probe's config builder), and the deterministic JSON I/O. `load_null_reference` refuses a
+  document whose `null_bar` is not the maximum over its cells, whose `null_bar_cell` is no cell or
+  does not reach the bar, whose `risks`/`seeds` do not match the cells' distinct values, or whose
+  window is malformed or reversed. Schema version 2 is the reference
   measured with the one-entry-per-session probe (ADR-0117); `load_null_reference` refuses a
   version 1 file with a message naming the path, versions and the `crucible futures prop-null`
   rebuild command.
@@ -194,9 +202,12 @@
   `_window`/`_slice`/`simulate_futures` path; it is not a config field, and the flag is passed into
   spawn pool workers through the initializer so `max_workers >= 2` honours it too. Results are
   byte-identical (golden, property test and the ADR-0116 identity set).
-- **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `evaluation_status`
+- **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `attempt_coverage(rows)` (the
+  scenario's coverage from what the attempts really modeled: a rule is modeled only when EVERY
+  attempt modeled it, and an unmodeled attempt keeps its reason and materiality), `evaluation_status`
   (`complete`, `conditional_on_modeled_rules`, `blocked`), `material_unmodeled`,
-  `coverage_warnings` and `counterfactual_application`.
+  `coverage_warnings` and `counterfactual_application`. A news rule without calendar coverage is
+  unmodeled material with the coverage reason in its description.
 - **`confirm.py`**: `confirm_ruleset(path, ...)`, the owner's interactive verification: prints
   every rule, conflict and assumption and writes the sidecar only after the owner types the first
   12 hex of the content hash. `confirm_batch(paths, firm=..., root=..., excludes=..., review_only=...)`
@@ -565,7 +576,10 @@ order -- never the full product. Every cell replays the baseline's start dates w
 bootstrap seed and block length (common random numbers), so a difference between cells is the
 stress. A cell inherits the baseline's labels: its probability is always
 `conditional_pass_probability`, and its cash label is the baseline's (an `upper_bound` cost file
-stays `cost_bound: upper`). The derived values -- the change from the baseline, the per-axis change,
+stays `cost_bound: upper`). When the baseline's cash status is `unavailable`, every cell carries
+`mean_net_cash_usd = null`, `mean_net_cash_change_usd = null` and the baseline's unavailable cash
+interval: no number travels beside an unavailable status. The derived values -- the change from the
+baseline, the per-axis change,
 the worst corner and the flip counts (`to_fail`, the ones that make a number an artefact, and
 `to_pass`) -- are descriptive: a cell carries no threshold and no verdict of its own. The verdict
 is C7e's, computed from the BASELINE against a null bar (next section), never from one cell.
@@ -612,17 +626,29 @@ conservative stand-in), so the multiple-testing widening costs no second bootstr
 | `not_conclusive` | anything else, including every blocker |
 
 Blockers (each caps the level at `not_conclusive`): `null_not_assessed`, `ruleset_unverified`,
-`material_rule_unmodeled` (material or critical), `blocked_by_compliance` / `eligibility_unknown`,
+`material_rule_unmodeled` (material or critical, whether declared in `not_modeled` or found
+through an attempt's coverage, e.g. a news rule whose period the calendar does not cover),
+`blocked_by_compliance` / `eligibility_unknown`,
 `few_independent_attempts` (< 30), `very_short_sample` (window < 1 year; 1..2 years is the
 `short_sample` flag), `not_above_null` (adjusted lower bound at or below the bar, or no interval),
 `stress_not_assessed` / `fragile_to_stress` (worst-corner point at or below the bar),
 `cuts_not_assessed` / `uneven_across_years` (a calendar-year cut with an upper bound at or below the
-bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). An evaluation on an
-unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. Which
+bar; `cuts_assessed` requires the calendar_year dimension to be really tallied, so disabling the
+calendar cut fires `cuts_not_assessed`), `estimate_not_conditional` (`estimate_status` worse than
+`conditional`). An evaluation on an
+unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. The
+verdict's window is the evaluation's EFFECTIVE window (the first attempt start through the last
+trade date the data holds, the same dates the null-reference match keys record), never the
+requested window when the data is narrower. Its length is measured once as inclusive calendar days
+in calendar-year arithmetic: exactly one calendar year is `1.0` (not below one), two are `2.0`,
+one day less is below the boundary, and 29 February clamps its anniversary to 28 February. Which
 rulesets are verified is in `rulesets/prop/INDEX.json` (ADR-0107 section 2).
 Flags (never blocking): `counterfactual_rules`, `cost_upper_bound`, `cash_unavailable`,
-`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `fails_concentrated_eth`,
-`stress_flips`, `short_sample`. The wording never says a strategy passes, works or is recommended.
+`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `regime_not_assessed`,
+`fails_concentrated_eth`, `session_not_assessed`, `stress_flips`, `short_sample`. The wording
+never says a strategy passes, works or is recommended. The `*_not_assessed` flags fire when the
+regime or session cut is disabled or absent while the cuts are assessed, so an absent caveat never
+reads as a clean result.
 Invariant I17 refuses a level that rises when a blocker is added.
 
 `summary.json` always carries the `verdict` block (schema version 2; the field is additive -- no
@@ -630,8 +656,12 @@ other key changed, but the bytes and the seal do, so the golden was re-pinned wi
 Without `--null-reference` the verdict is `not_conclusive` with `null_not_assessed`.
 `crucible futures prop-report DIR` renders `prop_report.md` from the artifact: the verdict, the
 probability against the bar (raw and adjusted), the labels, the stress table, the cuts and the
-session of fails, the cash per attempt and the provenance. It holds no new number and is
-deterministic.
+session of fails (omitted when the cuts file disables the session cut), the cash per attempt and
+the provenance. Disabled cut dimensions are named explicitly (`Not assessed (disabled in the cuts
+file): ...`) in the report and in the summary's `disabled_dimensions`, so a missing regime or
+session caveat is not read as a clean result. A cut interval prints its artifact status verbatim
+(`available`, `unavailable` or `insufficient`) with its reason, and an unavailable cash status
+never renders a number. It holds no new number and is deterministic.
 
 ## Interfaces
 
@@ -754,9 +784,9 @@ pool) per cell, because each risk is a different execution policy.
 - The null bar is a point maximum over the reference's cells, not an interval around it: a strategy
   whose adjusted upper bound sits a hair above the bar reads `not_conclusive`, never
   `no_edge_detected`, even when every other guard fails. That asymmetry is deliberate.
-- A reference covers a window; a strategy evaluated on a sub-window may use it (the bar is a
-  maximum over more starts), but a sub-window's own null maximum is not provably below the
-  full-window one. The direction is documented as conservative, not proven.
+- The window must match the effective window exactly (ADR-0114 amendment 2026-12-08): a reference
+  measured on a wider window is refused, because a sub-window's own null maximum is not provably
+  below the wider window's maximum.
 - The verdict reads C6's effective trials only when the family has sealed candidates with daily
   series; otherwise it falls back to the registry's total (never smaller), which widens the interval
   more than C6 would.

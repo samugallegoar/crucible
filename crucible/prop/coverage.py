@@ -16,7 +16,7 @@ the ruleset's ``effective_from``: every pre-2025 run under current rules.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -68,6 +68,8 @@ def rule_coverage(
             unmodeled_news = isinstance(rule, NewsRestrictionRule) and news_covered is not True
             unmodeled = unmodeled_news or reason is not None
             description = rule.description or rule.kind
+            if reason is None and unmodeled_news:
+                reason = "the economic calendar does not cover the attempt period"
             if reason is not None:
                 description = f"{description}: {reason}"
             rows.append(
@@ -91,6 +93,68 @@ def rule_coverage(
         for entry in ruleset.not_modeled
     )
     return tuple(rows)
+
+
+_MATERIALITY_RANK: Mapping[Materiality, int] = {
+    "immaterial": 0,
+    "material": 1,
+    "critical": 2,
+}
+
+
+def attempt_coverage(
+    attempts: Sequence[Sequence[RuleCoverageRow]],
+) -> tuple[RuleCoverageRow, ...]:
+    """The scenario's coverage, built from what the attempts actually modeled (ADR-0106).
+
+    A rule is modeled in the scenario only when EVERY attempt modeled it. The order is the first
+    attempt's row order (every scenario attempt runs the same ruleset, so the rows align by rule
+    id); an unmodeled rule carries the worst materiality any attempt gave it and the distinct
+    descriptions (reasons) of the unmodeled attempts, so a news rule the calendar covers in every
+    attempt stays modeled while one attempt without coverage makes it material and reports why.
+    """
+    ordered: list[str] = []
+    per_rule: dict[str, list[RuleCoverageRow]] = {}
+    for rows in attempts:
+        for row in rows:
+            if row.rule not in per_rule:
+                ordered.append(row.rule)
+                per_rule[row.rule] = []
+            per_rule[row.rule].append(row)
+    merged: list[RuleCoverageRow] = []
+    for rule in ordered:
+        rows = per_rule[rule]
+        first = rows[0]
+        if len(rows) == len(attempts) and all(row.modeled for row in rows):
+            merged.append(first)
+            continue
+        unmodeled_rows = [row for row in rows if not row.modeled]
+        if not unmodeled_rows or len(rows) < len(attempts):
+            materiality: Materiality = "material"
+            descriptions = [
+                *dict.fromkeys(row.description for row in unmodeled_rows),
+                "an attempt did not report this rule",
+            ]
+        else:
+            materiality = max(
+                (row.materiality for row in unmodeled_rows),
+                key=lambda value: _MATERIALITY_RANK[value],
+            )
+            descriptions = list(dict.fromkeys(row.description for row in unmodeled_rows))
+        becomes = next(
+            (row.becomes_immaterial_if for row in rows if row.becomes_immaterial_if), None
+        )
+        merged.append(
+            RuleCoverageRow(
+                rule=first.rule,
+                description="; ".join(descriptions),
+                materiality=materiality,
+                modeled=False,
+                source=first.source,
+                becomes_immaterial_if=becomes,
+            )
+        )
+    return tuple(merged)
 
 
 def material_unmodeled(

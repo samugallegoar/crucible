@@ -163,3 +163,25 @@ the ~60 evaluations are the cost of a bar that is actually conservative. The ref
 `schema_version` does not change because the keys and meaning are unchanged, but a file built
 before this amendment may hold a requested window; rebuild it rather than reuse it. `summary.json`
 is unchanged (the match keys are not part of it) and no golden fixture moves.
+
+## Amendment (2027-01-01): a disabled cut is never read as assessed
+
+The cuts file's `enabled: false` removes a dimension from the tally and the artifact (ADR-0113).
+An optional block that is absent must not read as a passed check, so the verdict and the report
+name what was disabled instead of silently skipping the caveat:
+
+- **`cuts_assessed` requires the calendar_year dimension to be tallied.** It is true only when the
+  cuts block carries calendar_year cuts. With `calendar.enabled: false` (or no cuts) the verdict
+  fires `cuts_not_assessed`; turning the year check off cannot remove that blocker. Disabling only
+  regime, trend, roll or session leaves `cuts_assessed` true.
+- **The summary and manifest record `disabled_dimensions`** (the cut dimension names, e.g.
+  `calendar_year`, `calendar_quarter`, `regime`, `session`, `roll_spans`, `roll_days`) whenever
+  something is disabled; the key is absent when every dimension is enabled, so an all-enabled cuts
+  artifact is byte-identical. `prop_report.md` prints
+  `Not assessed (disabled in the cuts file): ...` and derives missing dimensions from an older
+  artifact that lacks the key.
+- **The verdict flags `regime_not_assessed` and `session_not_assessed`** when the regime cut rows
+  or the session-of-fails block are disabled or absent while the cuts are assessed. Without the
+  flag, a missing `regime_uneven` or `fails_concentrated_eth` caveat would read as a clean result.
+  Like every flag they never change the level: `some_evidence` remains reachable when the year
+  check was assessed and no blocker fires.

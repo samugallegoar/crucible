@@ -1782,7 +1782,9 @@ pass_probability_change}`, all null when the grid declares no corner) and `monot
 (`{checked, pairs_checked, excluded_rules, reason}`: `checked` is false when the ruleset declares a
 share-shaped or cap-shaped rule, which is then listed in `excluded_rules`). Each cell reuses the
 `probability` and `cash` document shapes of the baseline (its probability is always
-`conditional_pass_probability` with `definitive: false`, and its cash label is the baseline's) and
+`conditional_pass_probability` with `definitive: false`, and its cash label is the baseline's;
+when that status is `unavailable` the cell carries a null `mean_net_cash_usd`, a null
+`mean_net_cash_change_usd` and the baseline's unavailable cash interval, never a number) and
 adds `bootstrap` (the seeded records, the SAME seed and block length as the baseline's),
 `pass_probability_change`, `mean_net_cash_usd`, `mean_net_cash_change_usd`, `dominant_failure_rule`,
 `flips {to_fail, to_pass}` and `slippage_clipped_fills`. `parameter_neighbourhood` is
@@ -1832,14 +1834,19 @@ passes over complete starts; with fewer than `min_attempts` complete starts it i
 `rth`/`eth`) has no pass probability and is reported in the `cuts` block as `session_fails`.
 
 The `cuts` block is `{schema_version, cuts_sha256, min_attempts, regime_warmup, inherited,
-dimensions, session_fails, source_note}`. `inherited` carries the baseline's labels
-(`evaluation_status`, `estimate_status`, `cash_status`, `cost_bound`, `unverified_ruleset`,
-`counterfactual_starts`, `practical_eligibility`, `reasons`); `dimensions` holds one entry per
-probability dimension with its `cuts` (each `{dimension, label, starts, complete_starts, counts,
-conditional_pass_probability, interval, dominant_failure_rule, median_days_to_terminal,
-mean_net_cash_usd, cash_status}`), and `session_fails` is `{rth, eth, non_fails, total_fails,
-by_rule}`. Every label is causal (it depends only on data available at or before the start), the
-cuts are descriptive, they are multiple comparisons, and there is no threshold and no verdict.
+dimensions, session_fails, disabled_dimensions, source_note}`. `inherited` carries the baseline's
+labels (`evaluation_status`, `estimate_status`, `cash_status`, `cost_bound`,
+`unverified_ruleset`, `counterfactual_starts`, `practical_eligibility`, `reasons`); `dimensions`
+holds one entry per ENABLED probability dimension with its `cuts` (each `{dimension, label, starts,
+complete_starts, counts, conditional_pass_probability, interval, dominant_failure_rule,
+median_days_to_terminal, mean_net_cash_usd, cash_status}`), and `session_fails` is `{rth, eth,
+non_fails, total_fails, by_rule}`. A cuts file that sets a dimension's `enabled: false` removes
+that dimension from `dimensions`, `prop_cuts.parquet` and the report; `session.enabled: false`
+omits the `session_fails` key altogether. `disabled_dimensions` lists the removed dimension names
+when any dimension is disabled (the key is absent when all are enabled); the report prints the
+same names as not assessed. Every label is causal (it depends only on data available at or before
+the start), the cuts are descriptive, they are multiple comparisons, and there is no threshold and
+no verdict.
 
 `summary.json` (`crucible schema --kind prop-evaluation`) has one `scenarios` entry per scenario
 simulated:
@@ -1848,9 +1855,9 @@ simulated:
 |---|---|
 | `scenario_id`, `scenario_label`, `ruleset_scenario_label`, `conflict_id`, `rationale` | `primary` with `official_primary` and `official`, or `<conflict_id>#<index>` with `alternative_sensitivity` and `sensitivity` |
 | `starts`, `complete_starts`, `counts` | the attempt count and the per-class counts |
-| `probability` | `{field, value, interval, bounds, passes, passes_complete, complete_starts, all_starts, censored, effective_independent_attempts, evaluation_status, definitive, reasons}`: `field` is `pass_probability` only when `definitive`; `value = passes_complete / complete_starts`; `bounds = {low: passes / all_starts, high: (passes + censored) / all_starts}`; `interval` is the seeded circular block bootstrap's percentile interval (`{status, low, high, reason}`) with blocks of `max(H, ceil(sqrt(n)))` trade dates; `effective_independent_attempts = n / H` |
+| `probability` | `{field, value, interval, bounds, passes, passes_complete, complete_starts, all_starts, censored, effective_independent_attempts, evaluation_status, definitive, reasons}`: `field` is `pass_probability` only when `definitive`; `value = passes_complete / complete_starts`; `bounds = {low: passes / all_starts, high: (passes + censored) / all_starts}`; `interval` is the seeded circular block bootstrap's percentile interval (`{status, low, high, reason}`) with blocks of `max(H, ceil(sqrt(n)))` trade dates; `effective_independent_attempts = n / H`; `evaluation_status` comes from the attempts' own rule coverage (a rule is modeled only when every attempt modeled it) |
 | `cash` | `{status, mean_net_cash_usd, interval, reasons}`: payouts minus the attempt's fees per complete start, labelled `exact`, `conditional`, `lower_bound`, `upper_bound` or `unavailable` (and then bounded/null, never both). `lower_bound` is the label under an `upper_bound` cost-assumption file: the cost is a ceiling, so the net cash can only rise once real costs arrive |
-| `funded` | `{passing_starts, no_funded_phase, survived, breached, unresolved, payouts_made, payout_total_usd, payout_gross_usd, fees_usd, mean_net_cash_usd}`: the funded phase, DESCRIPTIVELY, over the starts whose evaluation passed |
+| `funded` | `{passing_starts, no_funded_phase, survived, breached, unresolved, payouts_made, payout_total_usd, payout_gross_usd, fees_usd, mean_net_cash_usd}`: the funded phase, DESCRIPTIVELY, over the starts whose evaluation passed; `mean_net_cash_usd` is null when the scenario's cash status is `unavailable` |
 | `bootstrap` | `{pass_probability, mean_net_cash_usd}`: each statistic's `{rng, seed, block_length_policy, block_length, resamples, confidence, observations}` |
 | `coverage_gap_starts`, `estimate_status`, `estimate_reasons`, `warnings` | how many starts hit a coverage gap, the worst attempt estimate status and every distinct reason |
 | `practical_eligibility` | `{execution_mode, status, conditions, mechanical_passes, practically_valid_passes, conditionally_valid_passes, reason}`: under `blocked_by_compliance` both valid-pass counters are 0, and under `eligible_conditional` the conditions are listed and the mechanical passes are `conditionally_valid_passes` only |

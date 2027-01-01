@@ -149,5 +149,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0120](0120-inactivity-calendar-days-start-anchor.md) | Calendar-day inactivity counts from the phase start before the first trade | accepted | `Inactivity` receives the phase's own `start_day` when the overlay builds the evaluators (the first bar's trade date of that phase; a funded phase that begins after a pass therefore gets the first … |
 | [0121](0121-fee-timing-follows-when.md) | Fee timing follows `when`, not `fee_kind` | accepted | 1. `when` decides when and how often a fee is charged |
 | [0123](0123-many-rulesets-one-preparation.md) | One prepared run and one process pool for several prop rulesets | accepted | Extend the single evaluation, do not add a second runner. `run_prop_evaluation` keeps its public signature and return type |
+| [0128](0128-prop-verdict-window-calendar-years.md) | The prop verdict's window is the effective window, measured in calendar years | accepted | The verdict's window is the effective window. `futures_prop._verdict_inputs` passes the same start and end dates as `match_keys`: `plan.start_dates[0]` and `plan.trade_dates[-1]` |
 
 <!-- END GENERATED: adr-index -->

@@ -95,3 +95,14 @@ design note is `c7d-prop-cuts.md`.
   costs one extra bounded read; the labelers are O(n) per dimension over the window's trade dates.
 - Revisit when C7e defines its verdict methodology: it may ask for a different set of dimensions,
   and the cuts file is the place to change them, not the engine.
+
+## Amendment (2027-01-01): `vol_lookback` counts closes, not returns
+
+Decision 2's phrase "the settlement-to-settlement log returns over the `vol_lookback` trade dates"
+did not say whether `vol_lookback` names returns or closes. The labeler has always read it as
+`vol_lookback` daily settlement CLOSES ending the day before the start — the `vol_lookback - 1`
+settlement-to-settlement log returns spanning those closes: the window is
+`returns[k - vol_lookback : k - 1]` and the first volatility value exists at `k = vol_lookback`.
+This note clarifies the wording only; the code is unchanged, so no label, cut or artifact moves.
+The schema description, `docs/modules/prop.md` and `examples/futures/prop_cuts.yaml` now state the
+close count.

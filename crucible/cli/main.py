@@ -2557,17 +2557,23 @@ def _prop_cuts_lines(cuts: dict[str, object]) -> list[str]:
                 f"  {entry['dimension']:<15} {entry['label']:<12} starts={entry['starts']:>3} "
                 f"complete={entry['complete_starts']:>3} p={value} dominant={dominant}"
             )
-    session = cuts["session_fails"]
-    assert isinstance(session, dict)
-    lines.append(
-        f"  session fails: rth {session['rth']}, eth {session['eth']} "
-        f"(of {session['total_fails']} fails; {session['non_fails']} non-fails)"
-    )
-    by_rule = session["by_rule"]
-    assert isinstance(by_rule, list)
-    for entry in by_rule:
-        assert isinstance(entry, dict)
-        lines.append(f"    {entry['session']} {entry['rule']}: {entry['fails']}")
+    session = cuts.get("session_fails")
+    if isinstance(session, dict):
+        lines.append(
+            f"  session fails: rth {session['rth']}, eth {session['eth']} "
+            f"(of {session['total_fails']} fails; {session['non_fails']} non-fails)"
+        )
+        by_rule = session["by_rule"]
+        assert isinstance(by_rule, list)
+        for entry in by_rule:
+            assert isinstance(entry, dict)
+            lines.append(f"    {entry['session']} {entry['rule']}: {entry['fails']}")
+    disabled = cuts.get("disabled_dimensions")
+    if isinstance(disabled, list) and disabled:
+        lines.append(
+            "  not assessed (disabled in the cuts file): "
+            + ", ".join(str(item) for item in disabled)
+        )
     return lines
 
 
@@ -2605,9 +2611,12 @@ def _prop_stress_lines(stress: dict[str, object]) -> list[str]:
             value = "-" if probability["value"] is None else f"{probability['value']:.4f}"
             change = cell["pass_probability_change"]
             change_text = "-" if change is None else f"{change:+.4f}"
+            cell_cash = (
+                "-" if cash["status"] == "unavailable" else (cell["mean_net_cash_usd"] or "-")
+            )
             lines.append(
                 f"  {cell['cell_id']:<34} p {value} ({change_text})  "
-                f"cash {cell['mean_net_cash_usd'] or '-'} ({cash['status']})  "
+                f"cash {cell_cash} ({cash['status']})  "
                 f"fail {counts['fail']} dominant {cell['dominant_failure_rule'] or '-'}  "
                 f"flips {flips['to_fail']}->fail {flips['to_pass']}->pass"
             )
@@ -2664,8 +2673,9 @@ def _prop_scenario_lines(entry: dict[str, object]) -> list[str]:
         f"  {probability['field']}: {value}  [all-start bounds "
         f"{bounds['low']} .. {bounds['high']}]",
         f"  interval:   {span}",
-        f"  net cash:   {cash['mean_net_cash_usd'] or '-'} USD per attempt "
-        f"({cash['status']}), interval {cash_interval['status']}",
+        f"  net cash:   "
+        f"{'-' if cash['status'] == 'unavailable' else (cash['mean_net_cash_usd'] or '-')} "
+        f"USD per attempt ({cash['status']}), interval {cash_interval['status']}",
         f"  eligible:   {eligibility['status']}, practically valid passes "
         f"{eligibility['practically_valid_passes']}, conditionally valid passes "
         f"{eligibility['conditionally_valid_passes']}",
