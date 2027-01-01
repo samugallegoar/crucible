@@ -8,6 +8,35 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Changed: 90 Apex Trader Funding v2 rulesets remove the evaluation consistency rule (follows ADR-0119)
+- **90 new v2 files** (`rulesets/prop/apex/*.v2.yaml`, all `unverified`; the 90 v1 files, the 201 v1
+  hashes, all sidecars and the 86 verified files are untouched; no `crucible prop confirm` ran):
+  every v2 evaluation removes the `consistency_eval` pass condition (30% best-day share,
+  `applies_to: pass`, `window: all_time`, `<=`), its assumption
+  `consistency_30_is_best_day_share_of_total_profit` and the conflict `evaluation_consistency`
+  (whose alternative was `absent`), and replaces the old `evaluation_daily_profit_percent_field`
+  `not_modeled` entry with ONE immaterial `evaluation_consistency_store_fields` entry quoting the
+  store fields `"consistency_rule_percentage":30` and `"max_eval_daily_profit_percent":30` and the
+  official statements against them. The 48 intraday files cite the intraday FAQ ("Why is there no
+  consistency rule in the Evaluation?") and the Account Parameters table; the 42 EOD files cite
+  the EOD Account Parameters table (`Consistency Not Applied ...`) and the home page
+  (`NO Eval consistency rules`), saying the EOD page has no FAQ. The owner re-read the intraday
+  FAQ live on 2026-12-31 and approved the change; the site was not fetched and the saved November
+  2026 snapshots were used unchanged, so the quotes keep their real `retrieved_at` and
+  `as_of`/`effective_from` stay 2026-11-22 (no claim of a December re-read). The Performance
+  Account consistency rule (`consistency_payout`: strictly below 50%, `since_last_payout`) and
+  every other rule, value, quote and hash are unchanged; no engine field, no golden fixture and no
+  bench changed (old reference numbers stay on v1).
+- **Impact:** removing an evaluation pass condition can only allow an evaluation pass that v1
+  refused, never block one v1 allowed; the funded phase is identical. No numeric effect is claimed
+  without a run. `rulesets/prop/INDEX.json` gains the 90 unverified v2 entries (374 rulesets in
+  all; the verified set is still exactly 86).
+- **Tests/docs:** new `tests/unit/test_prop_apex_v2.py` (per-field v1 -> v2 diff for all 90, a
+  hand-computed one-day-target run where v1 does not pass and v2 does, and the PA consistency
+  blocking a payout at exactly 50% while allowing 49.975%); updated INDEX count assertions;
+  `rulesets/prop/apex/RESEARCH.md` section 16, `docs/COMPATIBILITY.md` and regenerated
+  `rulesets/prop/INDEX.json`.
+
 ### Fixed: prop fee timing follows `when` (ADR-0121)
 - **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:
   `at_start` once (whether or not the attempt passes), `at_pass` once only on a pass, `per_month`

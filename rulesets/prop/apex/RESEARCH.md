@@ -2519,3 +2519,114 @@ about Apex: 253 starts, 0 passes, every attempt dead within 0-4 calendar days, a
 window includes an unsourced CME session (2024-01-14..2024-01-15) and 253 counterfactual
 applications of a 2026 ruleset to 2024 data. The labels are what the round exists to get right, and
 the contract still says `unverified`.
+
+## 16. v2 rulesets (2027-01-01, follows ADR-0119): no consistency rule in the evaluation
+
+The 90 v1 files are immutable and untouched; every v2 file is a new `<ruleset_id>.v2.yaml` with
+`version: 2`, the same rules and values except the evaluation consistency removal below, and
+`verification.status: unverified`. No sidecar exists, no `crucible prop confirm` ran, no engine
+change was needed, and no golden fixture changes. `as_of` and `effective_from` stay `2026-11-22`:
+every cited snapshot is a November 2026 page, and the only December observation is the owner's
+live reading of the intraday FAQ on 2026-12-31 (section 16.1); a December date would claim the
+whole file had been re-read then, which it was not. No page states when these rules took effect,
+so `effective_from` remains the retrieval date, as in v1.
+
+### 16.1 Evidence and dates
+
+The site answers HTTP 403 to automated reading. Nothing was fetched for this pass: no request, no
+archive, and the saved snapshots below were never edited. The owner read the intraday FAQ on the
+live page on 2026-12-31 and reported its text; the owner then approved preparing this change. That
+live reading is recorded here only; it is not an attribution, has no snapshot hash, and nothing
+else was re-read. Every quote and attribution below keeps its real November 2026 `retrieved_at`
+from the saved bytes.
+
+| file | url | sha256 | retrieved_at |
+|---|---|---|---|
+| `20261122_intraday_evaluations.html` | https://apextraderfunding.com/help-center/evaluation-accounts-ea/intraday-trailing-drawdown-evaluations/ | `c07282c0eecf409c11e4ae948ecb285e9ce4d0d64a6d62b588444b6406bd1b6e` | 2026-11-22T01:39:30Z |
+| `20261122_eod_evaluations.html` | https://apextraderfunding.com/help-center/eod-trailing-drawdown-accounts/eod-evaluations/ | `b66748ac193d77d668067c2177676f65f43eb7b8b684613311bdb7cb721cd829` | 2026-11-22T01:36:04Z |
+| `20261122_home.html` | https://apextraderfunding.com/ | `3545df973d7ecc638f674d009a85b351d8da0e32bd224882810617fe16f7be7d` | 2026-11-22T01:35:38Z |
+
+### 16.2 Evidence per product type
+
+The evidence was checked separately for the 48 intraday files and the 42 EOD files.
+
+**Intraday (48 files).** The intraday evaluation page carries the FAQ:
+
+> "Why is there no consistency rule in the Evaluation? The Evaluation phase is designed to measure
+> profitability under the trailing drawdown model. Consistency requirements are introduced later in
+> the Performance Account phase."
+
+Its Account Parameters table also reads `Consistency Not Applied Not Applied Not Applied Not
+Applied` (the same row quoted in section 3.1), and the home page lists `NO Eval consistency rules`.
+
+**EOD (42 files).** The EOD evaluation page carries no FAQ; the FAQ is on the intraday page only,
+and that is stated in each EOD entry. The EOD page's Account Parameters table (snapshot
+`b66748ac193d`, Consistency row) reads:
+
+> "Consistency Not Applied Not Applied Not Applied Not Applied"
+
+and the home page (snapshot `3545df973d7e`) lists `NO Eval consistency rules`. Both are cited in
+every EOD `not_modeled` entry; its `source` attribution is the EOD table.
+
+**The contrary store fields.** The home page's `productPickerV3Config` gives every 2026
+evaluation record `"consistency_rule_percentage":30` and
+`"max_eval_daily_profit_percent":30`. The v1 files kept the 30% best-day share as a pass condition
+and recorded the contradiction as the conflict `evaluation_consistency` (alternative `absent`).
+The official rendered statements are the pages a trader reads, they deny any evaluation
+consistency rule outright, and the owner's live re-read confirmed the FAQ wording; the fields are
+therefore not a rule of the Evaluation.
+
+No product type lacked supporting saved pages, so the removal applies to all 90 files.
+
+### 16.3 What changed in every v2 file
+
+1. **Removed `consistency_eval`** from the evaluation `pass_conditions`: the `consistency` rule
+   with `max_day_share: 0.3`, `measure: best_day_profit/total_profit`, `applies_to: pass`,
+   `window: all_time`, `comparison: <=`, `action: promote_phase`.
+2. **Removed the assumption** `consistency_30_is_best_day_share_of_total_profit` that existed only
+   on that rule.
+3. **Removed the conflict** `evaluation_consistency` (with its `absent` alternative). The
+   `tradovate_eod_lock` conflict on the 12 EOD Tradovate files is untouched.
+4. **Replaced the old `not_modeled` entry `evaluation_daily_profit_percent_field`** with ONE
+   immaterial entry `evaluation_consistency_store_fields` in every file. It keeps both store
+   fields visible verbatim (`"consistency_rule_percentage":30` and
+   `"max_eval_daily_profit_percent":30`), quotes the official statements against them (the
+   intraday FAQ and table on intraday files, the EOD table and the home page on EOD files, with the
+   home page `NO Eval consistency rules` on both), and says that a run on the v1 file shows the
+   30% reading (v1 can refuse a pass whose best day exceeds 30% of total profit). `materiality` is
+   `immaterial` because the firm's own rendered pages deny the obligation the store fields would
+   add; `becomes_immaterial_if` names the audited fact that would make it bind: "an official Apex
+   page or platform rule states that evaluations enforce a consistency rule". The entry's `source`
+   is the intraday FAQ on the 48 intraday files and the EOD table consistency row on the 42 EOD
+   files.
+5. **Unchanged:** the funded Performance Account consistency rule `consistency_payout`
+   (`max_day_share: 0.5`, `applies_to: payout`, `window: since_last_payout`, `comparison: <`,
+   `action: block_payout`), every other rule, commission, fee, promotion, assumption, snapshot
+   hash, `retrieved_at`, `as_of` and `effective_from`. No inert field, conflict or sensitivity
+   scenario remains for the evaluation consistency.
+
+### 16.4 v1 -> v2 value table
+
+| field | v1 | v2 | files | direction |
+|---|---|---|---|---|
+| `version` | 1 | 2 | all 90 | none |
+| evaluation `pass_conditions[consistency_eval]` | 30% best-day share of total profit, `<=`, `applies_to: pass`, `window: all_time`, `action: promote_phase` | absent | all 90 | removal can only ALLOW an evaluation pass v1 refused; it can never block one v1 allowed |
+| assumption `consistency_30_is_best_day_share_of_total_profit` | present on `consistency_eval` | absent | all 90 | none (removed with its rule) |
+| conflict `evaluation_consistency` | selected 0.3; alternative `absent` | absent | all 90 | none (the sensitivity scenario disappears with the rule) |
+| `not_modeled` | `evaluation_daily_profit_percent_field` (immaterial) | `evaluation_consistency_store_fields` (immaterial) | all 90 | none: documents the removed fields, not a modelled rule |
+| PA `consistency_payout` | 50% strict `<`, payout gate | unchanged | all 90 | none |
+
+**Direction of the change:** v2 can only make passing an evaluation easier or equal (a pass
+condition is removed); the funded phase is identical, so payout eligibility, funded outcomes and
+fees are unchanged. No numeric effect is claimed without a run.
+
+### 16.5 Verification of v2
+
+`crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
+exits 0 on all 90 v2 files: 2632 attributions, 0 synthetic, 0 mismatches; every quote is in its
+own snapshot bytes (tags stripped on the second pass) and every hash resolves. `tests/unit/test_prop_apex_v2.py`
+asserts the per-field v1 -> v2 diff for all 90, the two hand-computed engine runs (one day makes
+the whole $25K target: v1 does not pass, v2 passes; PA consistency blocks a payout at exactly 50%
+and allows one below), and the unchanged PA consistency. `rulesets/prop/INDEX.json` gains the 90
+unverified v2 entries (374 rulesets in all, 86 verified unchanged). The 201 v1 hashes, all
+sidecars and the verified set are untouched.
