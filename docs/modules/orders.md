@@ -33,7 +33,10 @@ states, and timestamp.
   `link_oco`, deterministic creation order.
 - `interfaces.py`: `Order`, `OrderSpec` (full order request), and
   `OrderSubmitter` — `submit` (simple), `place(spec)`, `submit_bracket`,
-  `submit_oco`, `submit_oto`, `cancel`.
+  `submit_oco`, `submit_oto`, `cancel`. `submit_oco` requires both legs on the
+  same side; an opposite-side pair raises `ConfigurationError` (the adverse-leg
+  rule compares signed cash flow and would always pick the buy leg), so a
+  breakout straddle is two separate orders, not an OCO.
 
 ## Extension points
 New order types: extend `OrderType`, per-type validation in `ManagedOrder`,

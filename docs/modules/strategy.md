@@ -33,6 +33,9 @@ the Context surface mutates engine state directly.
   can build child contexts from a `Context` Protocol value alone.
   `OrderSubmitter`/`TargetSetter` gained `with_strategy_id(id)`, returning
   a tagged clone that stamps every order it places/resolves.
+  `ctx.orders.submit_oco` takes two orders on the SAME side; an opposite-side
+  pair raises `ConfigurationError` (a breakout straddle is two separate
+  orders).
 - `multi.py` (ADR-0030): `MultiStrategy` — itself satisfies
   `Strategy`; composes several independent `Strategy` objects (own
   params, own `ctx.state`) into the engine's one top-level strategy slot,

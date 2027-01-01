@@ -10,9 +10,10 @@ ADR-0008 counts, not a robustness re-examination of one evaluation.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from crucible.core.errors import ConfigurationError
+from crucible.experiments.config import derive_config
 from crucible.experiments.runner import run_experiment
 from crucible.validation.sensitivity import (
     DEFAULT_SPIKE_THRESHOLD,
@@ -52,14 +53,20 @@ def _derived_param_config(
     """The base config with ``strategy.params[param_name]`` replaced,
     re-validated from scratch (a different value ⇒ a different config
     hash ⇒ a different experiment id, mirroring
-    ``runner._derived_scenario_config``)."""
+    ``runner._derived_scenario_config``); ``derive_config`` keeps an unset
+    ``periods_per_year`` unset."""
     current = config.strategy.params.get(param_name)
     if current is None:
         msg = f"strategy.params has no {param_name!r} to sweep"
         raise ConfigurationError(msg)
-    dumped = config.model_dump(mode="python")
-    dumped["strategy"]["params"][param_name] = _cast_like(current, value)
-    return type(config).model_validate(dumped)
+    replacement = _cast_like(current, value)
+
+    def edit(raw: dict[str, object]) -> None:
+        strategy = cast("dict[str, object]", raw["strategy"])
+        params = cast("dict[str, object]", strategy.setdefault("params", {}))
+        params[param_name] = replacement
+
+    return derive_config(config, edit)
 
 
 def sweep_1d(

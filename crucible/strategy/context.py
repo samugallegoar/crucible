@@ -35,7 +35,9 @@ class OrderRouting(Protocol):
         self, entry: OrderSpec, take_profit: float, stop_loss: float
     ) -> tuple[OrderId, OrderId, OrderId]: ...
 
-    def submit_oco(self, first: OrderSpec, second: OrderSpec) -> tuple[OrderId, OrderId]: ...
+    def submit_oco(self, first: OrderSpec, second: OrderSpec) -> tuple[OrderId, OrderId]:
+        """Two live orders on the same side; an opposite-side pair is refused."""
+        ...
 
     def submit_oto(self, first: OrderSpec, then: OrderSpec) -> tuple[OrderId, OrderId]: ...
 
@@ -92,6 +94,8 @@ class EngineOrderSubmitter:
         return self._routing.submit_bracket(self._tag(entry), take_profit, stop_loss)
 
     def submit_oco(self, first: OrderSpec, second: OrderSpec) -> tuple[OrderId, OrderId]:
+        """Two live orders on the same side; an opposite-side pair raises
+        ``ConfigurationError`` (a breakout straddle is two separate orders)."""
         return self._routing.submit_oco(self._tag(first), self._tag(second))
 
     def submit_oto(self, first: OrderSpec, then: OrderSpec) -> tuple[OrderId, OrderId]:
