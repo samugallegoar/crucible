@@ -170,7 +170,7 @@ crucible/
   product/     the one-step backtest: data acquisition, buy-and-hold benchmark, null test,
                plain-language summary, readable report, home folder (ADR-0068)
   cli/         backtest, results, spec, config, run, run-vectorized, promote, report, debug,
-               optimize, validate, compare, schema, data check|build|fetch|list
+               optimize, validate, compare, schema, data check|build|fetch|list, dsl analyze
   mcp_server/  MCP tools (async, cancellable) over the --json CLI, a guide resource and prompt
                (ADR-0066, ADR-0068)
 examples/      momentum (8-symbol GBM universe with a delisting), trend_demo (AR(1) edge; also the

@@ -8,6 +8,27 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Added: `crucible dsl analyze` exposes structural metrics and similarity (ADR-0123)
+- **New command:** `crucible dsl analyze --expression TEXT [--params FILE] [--signal-input
+  ratio_adjusted|unadjusted] [--pool FILE] [--json]` calls `compile_expression`,
+  `structural_metrics` and `pool_similarity` as they are (no new formula, threshold, judgement,
+  market data or trial) and prints the `dsl_analysis` document (`schema_version: 1`):
+  `expression` as given, `canonical_text`, `structure_id`, `parameterization_id`, `compiled_id`,
+  `signal_input`, `warmup_bars`, every `StructuralMetrics` field (`result` as the readable type
+  string via the now-public `crucible.dsl.types.describe_type`) and `similarity` in the library's
+  order as `{key, structure_id, similarity, common_nodes}` (`null` without `--pool`, `[]` for an
+  empty pool). `--params` is a JSON object of bindings, `--pool` a JSON object of expression
+  texts; other shapes and unparsable pool entries are refused through the structured error path
+  (exit 1, naming the offending pool key). Without `--json` it prints a short text rendering.
+- **Schema:** `crucible schema --kind dsl-analysis` serves the document's JSON Schema. The
+  command lives in `crucible/cli/dsl_commands.py` (no MCP tool added).
+- **Docs/tests:** new `tests/unit/test_cli_dsl_analyze.py` with hand-computed metrics and
+  similarity (identical, one shared subtree, disjoint, commutative swap, null vs `[]` similarity,
+  param binding, bad params/pool, unknown signal input, schema validation);
+  `docs/adr/0123-dsl-analyze-command.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`,
+  `docs/modules/cli.md`, `docs/modules/dsl.md`, `docs/COMPATIBILITY.md`. No golden fixture,
+  artifact schema, config hash or existing id changes.
+
 ### Fixed: prop fee timing follows `when` (ADR-0121)
 - **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:
   `at_start` once (whether or not the attempt passes), `at_pass` once only on a pass, `per_month`

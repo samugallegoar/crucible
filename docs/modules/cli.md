@@ -6,9 +6,9 @@ The `crucible` command (`crucible/cli/main.py`: `build_parser`, `main`). Every c
 options, is listed in `docs/INVENTORY.md`: `backtest`, `results`, `simulate-paths`, `spec check`, `spec templates`,
 `config show`, `config set-home`, `run`, `run-vectorized`, `promote`, `report`, `debug`, `optimize`, `walk-forward`,
 `validate`, `compare`, `schema`, `artifact show`, `artifact verify`, `data build`, `data continuous`,
-`data fetch`, `data check`, `data integrity`, `data catalog`, `data list`, `futures run`,
-`futures check`, `futures batch`, `futures walkforward`, `futures compare`, `futures trials`,
-`futures prop`, `futures prop-null`, `futures prop-report`,
+`data fetch`, `data check`, `data integrity`, `data catalog`, `data list`, `dsl analyze`,
+`futures run`, `futures check`, `futures batch`, `futures walkforward`, `futures compare`,
+`futures trials`, `futures prop`, `futures prop-null`, `futures prop-report`,
 `vault declare`, `vault status`, `vault register`, `vault authorize`, `vault evaluate`,
 `vault log`, `vault set-admin`.
 Handlers are
@@ -23,7 +23,20 @@ futures-run document (`experiments.futures_document`, ADR-0097); `schema --kind`
 effective-trials report of C6b, ADR-0104), `prop-ruleset`, `prop-attempt`, `prop-evaluation`,
 `prop-stress`, `prop-cuts` and `prop-null-reference` (C7a/C7b/C7c/C7d/C7e,
 ADR-0106/0107/0110/0113/0114), `vault-declaration` and `vault-registration` (the holdout vault of C6c,
-ADR-0105).
+ADR-0105) and `dsl-analysis` (the `crucible dsl analyze --json` document, ADR-0123).
+
+`crucible dsl analyze --expression TEXT [--params FILE] [--signal-input ratio_adjusted|unadjusted]
+[--pool FILE] [--json]` is the DSL structural analysis (ADR-0123, implemented in
+`crucible/cli/dsl_commands.py`): it calls `compile_expression`, `structural_metrics` and
+`pool_similarity` as they are, with no market data, no trial and no verdict. `--params` is a JSON
+object of `{name: number}` bindings; `--pool` is a JSON object of `{key: expression text}`. The
+`--json` document (`schema_version: 1`, `kind: dsl_analysis`) carries `expression`,
+`canonical_text`, the three ids, `signal_input`, `warmup_bars`, `metrics` and `similarity` (null
+without `--pool`, `[]` for an empty pool, else `{key, structure_id, similarity, common_nodes}` in
+`pool_similarity` order); without `--json` it prints a short text rendering. A bad file shape,
+unknown parameter name/type/bounds, unknown signal input or unparsable pool entry is refused
+through the structured error path (exit 1), naming the offending pool key when one does not parse.
+`crucible schema --kind dsl-analysis` prints the document's JSON Schema. There is no MCP tool.
 
 `crucible futures prop --config RUN --ruleset FILE --horizon H --execution-mode
 automated|manual [--payout-policy max_eligible|none] [--cost-assumption FILE] [--participant-profile

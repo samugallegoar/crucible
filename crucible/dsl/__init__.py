@@ -106,6 +106,7 @@ from crucible.dsl.types import (
     Dimension,
     ExprType,
     check_root,
+    describe_type,
     type_map,
     typecheck,
 )
@@ -162,6 +163,7 @@ __all__ = [
     "cs_rank_nodes",
     "cs_universe",
     "depth_of",
+    "describe_type",
     "evaluate",
     "evaluate_with_cross_section",
     "free_parameters",

@@ -31,6 +31,7 @@
 | `crucible data integrity` | `--bar-seconds --calendar --dataset --json --session --store --top` | Minute-level integrity report of a bar dataset: gaps, short sessions, contract violations (ADR-0088) |
 | `crucible data list` | `--json --store` | List datasets and manifest hashes |
 | `crucible debug` | `<experiment_id> --artifacts --at --json --order` | Replay a recorded experiment, stepping the event loop |
+| `crucible dsl analyze` | `--expression --json --params --pool --signal-input` | Structural metrics and pool similarity of one DSL expression (no market data) |
 | `crucible futures batch` | `--artifacts --batch --home --json --overwrite --store` | Run N DSL expressions on one futures base config and write the batch document (C5a) |
 | `crucible futures check` | `--config --json` | Load and validate a futures config only (no store, no run) |
 | `crucible futures compare` | `--artifacts --home --include-vault --json --min-overlap --target` | Compare a futures run or walk-forward against the artifact pool (C5c) |

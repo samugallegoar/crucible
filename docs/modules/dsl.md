@@ -16,7 +16,8 @@ cross-section, structural similarity and the incremental (live) evaluator**.
   and `Expression(root, types, params, source_text)`. A node carries its 1-based column; it never
   mutates and holds no type of its own.
 - `types.py` — `Dimension(price, volume, time)`, `ExprType(kind, dimension)` with `kind` in
-  `{series, bool, literal}`, `typecheck(node) -> ExprType` and `type_map`. `price`/`volume` are
+  `{series, bool, literal}`, `typecheck(node) -> ExprType`, `type_map` and `describe_type`
+  (the readable `bool` / `literal` / `series(...)` form). `price`/`volume` are
   exponents (`close` is price^1, `volume` volume^1, `close/close` price^0) and `time` marks a
   time-kind feature. Features: `open`, `high`, `low`, `close`, `volume`, `time_of_day`,
   `minutes_since_open`, `minutes_to_close` (the last three are `SESSION_FEATURES`).
@@ -326,10 +327,13 @@ expression and evaluating its canonical form is bitwise the same (nulls included
 
 ### Structural metrics
 
-`structural_metrics` runs on the canonical AST: `nodes`, `depth` (a leaf is 1), `operators`
-(applications by name, `neg` for unary minus), `features` (sorted), `fixed_literals`,
-`free_parameters` (distinct), `parameter_references`, `optimizable_parameters` and `result`. They
-feed the degrees-of-freedom accounting of a candidate (C4b) and the report's description.
+ `structural_metrics` runs on the canonical AST: `nodes`, `depth` (a leaf is 1), `operators`
+ (applications by name, `neg` for unary minus), `features` (sorted), `fixed_literals`,
+ `free_parameters` (distinct), `parameter_references`, `optimizable_parameters` and `result`. They
+ feed the degrees-of-freedom accounting of a candidate (C4b) and the report's description.
+ `crucible dsl analyze` exposes these metrics (with `result` as `describe_type(result)`) and the
+ pool similarity as one `dsl_analysis` CLI document (ADR-0123), calling the library functions
+ unchanged; it reads no market data and records no trial.
 
 ## Responsibility
 
@@ -342,7 +346,8 @@ nothing here reads the clock or a random generator.
 
 ## Interfaces
 
-`parse(text) -> Expression`; `typecheck(node) -> ExprType`; `canonicalize(expr)`,
+ `parse(text) -> Expression`; `typecheck(node) -> ExprType`; `describe_type(expr_type)`;
+ `canonicalize(expr)`,
 `canonical_text(expr)`, `canonical_form(expr)`; `free_parameters`, `optimizable_parameters`,
 `bind`; `structure_id`, `parameterization_id`, `compiled_id_basis`, `compiled_id`;
 `structural_metrics`; `evaluate(expr, frame, *, calendar, bar_seconds)`,

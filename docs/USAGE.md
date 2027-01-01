@@ -990,6 +990,31 @@ reference — and in particular a cell above 0.5 — can be noise from that tiny
 property of the firm: a firm-to-size comparison needs many more seeds than a matrix usually runs.
 Read the per-seed values and their intervals, not only the three-seed mean.
 
+## 15. Structural metrics and similarity of a DSL expression (ADR-0123)
+
+`crucible dsl analyze` prints what Crucible's DSL knows about an expression's structure, with no
+market data, no artifact and no trial:
+
+```bash
+cat > pool.json <<'EOF'
+{"same": "close > ts_mean(close, 5)", "other": "volume > 1000"}
+EOF
+uv run crucible dsl analyze --expression "close > ts_mean(close, 5)" --pool pool.json --json
+uv run crucible schema --kind dsl-analysis
+```
+
+The `--json` document (`schema_version: 1`, `kind: "dsl_analysis"`, keys in `docs/SCHEMAS.md`) has
+`expression` (as given), `canonical_text`, `structure_id`, `parameterization_id`, `compiled_id`,
+`signal_input`, `warmup_bars`, `metrics` (every field of `StructuralMetrics`, with `result` as a
+readable type such as `bool` or `series(price^1)`) and `similarity`. `--params FILE` is a JSON
+object of `{name: number}` bindings passed to compilation; `--signal-input` is `ratio_adjusted`
+(default) or `unadjusted`. `--pool FILE` is a JSON object of `{key: expression text}` and
+`similarity` lists `{key, structure_id, similarity, common_nodes}` in the library's order (most
+similar first, ties by key); with no `--pool` it is `null`, and for an empty pool `[]`. Other
+shapes and an unparsable pool entry are refused (exit 1, structured `{"error": ...}` under
+`--json`), naming the offending pool key. The command reports numbers only: it chooses no
+threshold and makes no duplicate or keep decision.
+
 ## Known gaps
 
 - No Python API to *list* experiments in an artifact root; use `crucible compare <family>` or
