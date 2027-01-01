@@ -203,7 +203,11 @@ class _AttemptInputs:
         return eligible[0], eligible[-1], tuple(touched_list)
 
     def rule_days(self, reset_time: dt.time, reset_tz: str) -> NDArray[np.int64]:
-        """The rule-day integer of every bar's OPEN instant for one reset clock."""
+        """The rule-day key of every bar: its session's CME trade date (ADR-0125).
+
+        A bar outside every scheduled session falls back to the local calendar date of its open
+        in ``reset_tz``, matching the overlay's own fallback.
+        """
         key = (
             reset_time.hour,
             reset_time.minute,
@@ -215,8 +219,12 @@ class _AttemptInputs:
         if cached is None:
             cached = np.fromiter(
                 (
-                    rl.local_day(int(stamp) - self.bar_ns, reset_time, reset_tz)
-                    for stamp in self.times
+                    (
+                        day.year * 10_000 + day.month * 100 + day.day
+                        if day is not None
+                        else rl.local_day(int(stamp) - self.bar_ns, reset_time, reset_tz)
+                    )
+                    for stamp, day in zip(self.times, self.dates, strict=True)
                 ),
                 dtype=np.int64,
                 count=len(self.times),
@@ -1239,6 +1247,9 @@ def simulate_attempt(
         for phase in ruleset.phases
         for rule in (*phase.rules, *phase.pass_conditions)
     )
+    segments_by_ordinal = {
+        session.trade_date.toordinal(): session.segments for session in touched_sessions
+    }
     phase_outcomes: list[PhaseOutcome] = []
     events: list[OverlayEvent] = []
     outcome: Outcome = "censored"
@@ -1259,6 +1270,10 @@ def simulate_attempt(
             break
         window_targets: pl.DataFrame | None = None
         sliced_close = close_ns[first : last + 1]
+        trade_date_ordinals = np.asarray(
+            [-1 if day is None else day.toordinal() for day in dates[first : last + 1]],
+            dtype=np.int64,
+        )
         overlay = PropAccountOverlay(
             ruleset=ruleset,
             phase=phase,
@@ -1269,6 +1284,8 @@ def simulate_attempt(
             payout_policy=payout_policy,
             news_events=news_events,
             news_covered=news_covered is not False,
+            trade_date_ordinals=trade_date_ordinals.tolist(),
+            session_segments=segments_by_ordinal,
         )
         phase_fill_kinds: Sequence[str]
         if fast:

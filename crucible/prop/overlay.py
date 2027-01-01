@@ -103,6 +103,8 @@ class PropAccountOverlay:
         payout_policy: str = "none",
         news_events: Sequence[NewsEvent] = (),
         news_covered: bool = True,
+        trade_date_ordinals: Sequence[int] | None = None,
+        session_segments: Mapping[int, tuple[tuple[int, int], ...]] | None = None,
     ) -> None:
         if tick_micro <= 0:
             msg = f"tick_micro must be positive, got {tick_micro}"
@@ -154,7 +156,15 @@ class PropAccountOverlay:
         self.lifecycle = Lifecycle.for_phase(phase.kind)
         self._start_day = start_day
         self._bar = -1
+        self._trade_date_ordinals: np.ndarray | None = (
+            None if trade_date_ordinals is None else np.asarray(trade_date_ordinals, dtype=np.int64)
+        )
+        self._session_segments: dict[int, tuple[tuple[int, int], ...]] = dict(
+            session_segments or {}
+        )
         self._last_marks: AccountMarks | None = None
+        self._last_fill_time_ns: int | None = None
+        self._first_trade_date: dt.date | None = None
         clock = self._clock()
         self.reset_time: dt.time = clock[0]
         self.reset_tz: str = clock[1]
@@ -302,7 +312,9 @@ class PropAccountOverlay:
         if close != 0 and close_time_ns >= close:
             return False
         for evaluator in self.flat_rules:
-            window = evaluator.flat_and_reopen(open_time_ns, close_time_ns, close)
+            window = evaluator.flat_and_reopen(
+                open_time_ns, close_time_ns, close, self._segments_at(i)
+            )
             if window is None:
                 continue
             flat, _reopen = window
@@ -314,17 +326,25 @@ class PropAccountOverlay:
 
     def begin_bar(self, i: int, marks: AccountMarks) -> OverlayAction | None:
         """Steps 1-2: the rule-day's resets, then the gap test at the open. An EOD-evaluated
-        breach is not deferred here: it was decided at the previous close (``end_bar``)."""
+        breach is not deferred here: it was decided at the previous close (``end_bar``).
+
+        The rule-day is keyed by the CME trade date of the bar's session (ADR-0125): every
+        segment of one holiday or early-close session belongs to the same rule-day.
+        """
         self._bar = i
         marks = self._adjusted(marks)
         self._last_marks = marks
         if self.closed:
             return None
-        day = rl.local_day(marks.open_time_ns, self.reset_time, self.reset_tz)
+        day = self._rule_day_key(marks)
         if not self._started or day != self.day:
             self._started = True
             self.day = day
             self._new_day(day, marks)
+        if self.outcome != "running":
+            return None
+        if self._check_time_limit(marks, at_open=True):
+            return None
         gapped = self._gap_breach(marks)
         if gapped is not None:
             return self._breach(gapped, marks, at_open=True)
@@ -337,7 +357,10 @@ class PropAccountOverlay:
             return None
         for evaluator in self.flat_rules:
             window = evaluator.flat_and_reopen(
-                marks.open_time_ns, marks.close_time_ns, self._session_close(self._bar)
+                marks.open_time_ns,
+                marks.close_time_ns,
+                self._session_close(self._bar),
+                self._segments_at(marks.bar),
             )
             if window is None:
                 continue
@@ -426,7 +449,10 @@ class PropAccountOverlay:
             )
         for evaluator in self.flat_rules:
             window = evaluator.flat_and_reopen(
-                marks.open_time_ns, marks.close_time_ns, self._session_close(self._bar)
+                marks.open_time_ns,
+                marks.close_time_ns,
+                self._session_close(self._bar),
+                self._segments_at(marks.bar),
             )
             if window is None:
                 continue
@@ -778,12 +804,36 @@ class PropAccountOverlay:
             return marks
         return replace(marks, balance_micro=marks.balance_micro - removed)
 
+    def _trade_date_ordinal(self, marks: AccountMarks) -> int | None:
+        if self._trade_date_ordinals is None:
+            return None
+        index = int(marks.bar)
+        if 0 <= index < len(self._trade_date_ordinals):
+            ordinal = int(self._trade_date_ordinals[index])
+            if ordinal > 0:
+                return ordinal
+        return None
+
     def _trade_date(self, marks: AccountMarks) -> dt.date:
+        """The CME trade date of the bar's session (ADR-0125), falling back to the local
+        calendar date of the bar's open when no session trade dates were supplied (direct
+        overlay tests)."""
+        ordinal = self._trade_date_ordinal(marks)
+        if ordinal is not None:
+            return dt.date.fromordinal(ordinal)
         return (
             dt.datetime.fromtimestamp(int(marks.open_time_ns) // 1_000_000_000, dt.UTC)
             .astimezone(_zone(self.reset_tz))
             .date()
         )
+
+    def _rule_day_key(self, marks: AccountMarks) -> int:
+        """The rule-day key: the CME trade date when one is known, otherwise the reset clock's
+        local-day label (direct overlay fixtures without a session calendar)."""
+        ordinal = self._trade_date_ordinal(marks)
+        if ordinal is not None:
+            return _day_key(dt.date.fromordinal(ordinal))
+        return rl.local_day(marks.open_time_ns, self.reset_time, self.reset_tz)
 
     def _new_day(self, day: int, marks: AccountMarks) -> None:
         self.trading_days += 1
@@ -909,12 +959,13 @@ class PropAccountOverlay:
             )
         return True
 
-    def _check_time_limit(self, marks: AccountMarks) -> bool:
-        today = dt.datetime.fromtimestamp(
-            int(marks.open_time_ns) // 1_000_000_000, dt.UTC
-        ).astimezone(_zone(self.reset_tz))
+    def _check_time_limit(self, marks: AccountMarks, *, at_open: bool = False) -> bool:
+        today = self._trade_date(marks)
         for evaluator in self.time_limits:
-            if evaluator.timed_out(today.date()):
+            expired = (
+                evaluator.expired_before_session(today) if at_open else evaluator.timed_out(today)
+            )
+            if expired:
                 self.outcome = "timeout"
                 self._record("timeout", evaluator.rule_id, marks)
                 return True
@@ -971,10 +1022,24 @@ class PropAccountOverlay:
             return requested
         return marks.position
 
+    def _segments_at(self, bar: int) -> tuple[tuple[int, int], ...]:
+        """The scheduled segments of the session the bar belongs to, when known."""
+        if self._trade_date_ordinals is None:
+            return ()
+        if not 0 <= bar < len(self._trade_date_ordinals):
+            return ()
+        ordinal = int(self._trade_date_ordinals[bar])
+        if ordinal <= 0:
+            return ()
+        return self._session_segments.get(ordinal, ())
+
     def _flat_window(self, marks: AccountMarks) -> bool:
         for evaluator in self.flat_rules:
             window = evaluator.flat_and_reopen(
-                marks.open_time_ns, marks.close_time_ns, self._session_close(self._bar)
+                marks.open_time_ns,
+                marks.close_time_ns,
+                self._session_close(self._bar),
+                self._segments_at(marks.bar),
             )
             if window is None:
                 continue
@@ -1269,6 +1334,11 @@ class PropAccountOverlay:
                 setattr(evaluator, name, int(value))
             else:
                 setattr(evaluator, name, Decimal(str(value)))
+
+
+def _day_key(day: dt.date) -> int:
+    """The sortable ``YYYYMMDD`` key of a trade date."""
+    return day.year * 10_000 + day.month * 100 + day.day
 
 
 def _zone(name: str) -> dt.tzinfo:

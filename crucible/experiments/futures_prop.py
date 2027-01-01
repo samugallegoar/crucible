@@ -2910,10 +2910,13 @@ def _refuse_horizon(
         for days in (limit for limit in calendar_limits if limit is not None):
             for start in plan.start_dates:
                 end = plan.horizon_end[start]
-                limit_day = start + dt.timedelta(days=days)
-                if end is not None and limit_day <= end:
-                    continue
+                # day 1 is the start trade date: the last tradeable trade date is start + C - 1
+                # and the phase times out at its close, or before the next session if that date
+                # has no session (ADR-0125)
+                limit_day = start + dt.timedelta(days=days - 1)
                 reached = _first_trade_date_at_or_after(calendar, limit_day)
+                if end is not None and reached <= end:
+                    continue
                 msg = (
                     f"horizon_trading_days = {horizon_trading_days} is shorter than phase "
                     f"{phase.phase_id!r}'s calendar-day limit {days}: from {start} that limit is "
