@@ -115,6 +115,57 @@ def test_the_evaluation_carries_the_verdict_and_the_reference_marks_it_matched(
     assert written["verdict"] == verdict
 
 
+def test_the_verdict_window_is_the_effective_window_not_the_requested_one(
+    tmp_path: Path, store: Path, ruleset_path: Path
+) -> None:
+    """The request crosses one year; the data is 2024-06-03..2024-06-25 (23 inclusive days).
+
+    Hand calculation: the verdict measures the EFFECTIVE window 2024-06-03..2024-06-25, 23
+    inclusive calendar days of the 365-day anniversary year 2024-06-03..2025-06-03, so
+    window_years = 23 / 365 = 0.0630... < 1 and ``very_short_sample`` must fire. The requested
+    window 2023-06-01..2024-06-28 is over a year (1 + 28/365 = 1.0767) and would hide it.
+    """
+    requested: dict[str, object] = {"window.start": "2023-06-01", "window.end": "2024-06-28"}
+    result = run_prop_evaluation(
+        config(**requested),
+        ruleset_path=ruleset_path,
+        horizon_trading_days=_HORIZON,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "artifacts",
+    )
+    assert result.summary["window"]["start"] == "2023-06-01"  # the request is still recorded
+    assert result.summary["start_dates"]["first"] == "2024-06-03"
+    assert result.summary["window"]["last_trade_date"] == "2024-06-25"
+    verdict = result.summary["verdict"]
+    assert verdict["compared"]["window_years"] == pytest.approx(23.0 / 365.0)
+    assert "very_short_sample" in verdict["blockers"]
+
+
+def test_the_report_never_prints_cash_beside_an_unavailable_status(
+    tmp_path: Path, store: Path, ruleset_path: Path
+) -> None:
+    """A number beside ``status: unavailable`` is not rendered, even in a bad document."""
+    import copy
+
+    result = run_prop_evaluation(
+        config(),
+        ruleset_path=ruleset_path,
+        horizon_trading_days=_HORIZON,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "artifacts",
+    )
+    summary = copy.deepcopy(result.summary)
+    cash = summary["scenarios"][0]["cash"]  # type: ignore[index]
+    assert isinstance(cash, dict)
+    cash["status"] = "unavailable"
+    cash["mean_net_cash_usd"] = "12.000000"
+    report = prop_report(summary, None)
+    assert "$12.00" not in report
+    assert "Mean net cash per attempt: **not reported" in report
+
+
 def test_the_reference_and_the_evaluation_record_the_same_effective_window(
     tmp_path: Path, store: Path, ruleset_path: Path
 ) -> None:

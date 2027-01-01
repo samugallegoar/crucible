@@ -64,6 +64,101 @@ kind of change is recorded).
   `test_futures_trial_counts.py`; `docs/adr/0124-general-futures-verdict.md`, `docs/SCHEMAS.md`,
   `docs/COMPATIBILITY.md`, `docs/USAGE.md`, module pages, `AGENT_GUIDE.md` and generated docs.
 
+### Fixed: vault evaluation validates window bounds before consuming the evaluation (ADR-0124 follow-up)
+- **Vault windows:** `register` and `evaluate` now resolve the first and last Globex trade date
+  inside the registered window. A holiday start or weekend end evaluates; a window holding no
+  trade date is refused at register with no state written and again before the counter in
+  evaluate. Session bounds, `_window_end_ns`, cutoff, overlaps and evaluation context are computed
+  before `_record_open`, so a refusal there leaves the open counter at 0 and the registration
+  authorized; the plain futures run uses the last trade date on or before its window end as its
+  horizon. Added synthetic vault tests for the holiday start, weekend end, no-trade-date refusal
+  and overlap failure.
+
+### Fixed: disabled cuts never read as assessed (PR #64 review, 2027-01-01)
+- **The verdict counts cuts as assessed only when the calendar_year dimension was really tallied.**
+  `_verdict_inputs` now sets `cuts_assessed` from the cuts block's `calendar_year` cuts, not from
+  `cuts_block is not None`: `calendar.enabled: false` fires `cuts_not_assessed` instead of turning
+  a check off to remove a blocker. Only regime, trend, roll or session disabled keeps it assessed.
+- **The summary, manifest and report name disabled cut dimensions.** `PropCuts.disabled_dimensions`
+  records the removed names in `summary.json["cuts"]["disabled_dimensions"]` (and the manifest
+  cuts block) only when non-empty, so an all-enabled cuts artifact is byte-identical;
+  `prop_report.md` prints `Not assessed (disabled in the cuts file): ...` and derives missing
+  dimensions from an older artifact without the key.
+- **An absent cut caveat never reads as clean.** The verdict flags `regime_not_assessed` when the
+  regime cut rows are disabled or absent and `session_not_assessed` when the session-of-fails
+  block is disabled or absent while the cuts are assessed; flags never change the level.
+- **Tests/docs:** new parametrized evaluation-level cases in `tests/integration/test_prop_cuts.py`
+  (calendar disabled -> `cuts_not_assessed`, only regime/trend/roll/session disabled -> not, summary
+  disabled names, report line, not-assessed flags) and unit cases in
+  `tests/unit/test_prop_verdict.py` (disabled and absent regime/session); ADR-0114 amendment
+  2027-01-01, `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`.
+
+### Fixed: prop statistics on attempts (2027-01-01)
+- **Scenario rule coverage comes from the attempts.** `futures_prop._scenario_summary` now builds
+  the scenario's coverage with `coverage.attempt_coverage` over the attempts' own coverage rows: a
+  rule is modeled only when EVERY attempt modeled it, and an attempt without coverage keeps its
+  reason and materiality. A news rule the economic calendar covers in every attempt is now
+  modeled (`evaluation_status: complete`), so its probability reasons, warnings and the verdict no
+  longer accuse it; a rule uncovered in any attempt (or an event type the calendar lacks) stays
+  material with the coverage reason (`the economic calendar does not cover the attempt period` is
+  now in the unmodeled row's description).
+- **The verdict blocks on coverage-unmodeled material/critical rules too.**
+  `prop_verdict` adds `material_rule_unmodeled` whenever `evaluation_status` is
+  `conditional_on_modeled_rules` or `blocked` (as well as when the materiality input names
+  material/critical), matching ADR-0114 section 7; a covered news rule no longer blocks.
+- **The verdict measures the effective window.** `_verdict_inputs` passes the same effective start
+  and end dates as the null-reference match keys (`plan.start_dates[0]`, `plan.trade_dates[-1]`),
+  not the requested window (`summary.json["window"]` still records the request). ADR-0128.
+- **Window length is inclusive calendar days in calendar-year arithmetic.** `verdict._years` now
+  uses one definition: both endpoints included, a calendar year is the anniversary of the start
+  (29 February clamps to 28 February), exactly one year is `1.0` and two are `2.0`, one day less is
+  below the boundary; no 365.25 divisor or tolerance. `very_short_sample`/`short_sample` follow.
+  ADR-0128.
+- **No cash number or interval beside `cash.status: unavailable`.** A stress cell now reports
+  `mean_net_cash_usd = null`, `mean_net_cash_change_usd = null` and the baseline's unavailable cash
+  interval when the baseline's cash is unavailable; the scenario's `funded.mean_net_cash_usd` is
+  null in the same case; `prop_report` and the CLI text never render a stored number beside an
+  unavailable status.
+- **Null-reference documents are checked at load.** `load_null_reference` refuses a stored
+  `null_bar` that is not the maximum over its cells, a `null_bar_cell` that names no cell or does
+  not reach the bar, `risks`/`seeds` that do not match the cells' distinct values in first-seen
+  order, and a malformed or reversed window, with the values and the `crucible futures prop-null`
+  rebuild command. References built by `run_prop_null_reference` still load.
+- **Cuts `enabled: false` removes the dimension.** `PropCuts.active_dimensions()` drives the
+  tally, `check_partition`, `summary.json["cuts"]["dimensions"]`, `prop_cuts.parquet` and the
+  report; `session.enabled: false` omits the `session_fails` block (and the report's session
+  section, and the CLI's session lines). All-enabled output is unchanged.
+- **Trend warm-up counts only prior dates with a trend value.** `trend_labels` uses
+  `k - trend_lookback - 1` admissible prior values (a trend value exists at `j >=
+  trend_lookback + 1`), so one boundary date is `warmup` instead of a regime cut. The unit test's
+  hand calculation is corrected next to it.
+- **The report prints `insufficient` as such.** `_interval_text` renders the artifact's interval
+  status verbatim (`available`/`unavailable`/`insufficient`) with its reason instead of calling
+  every non-available interval `unavailable`.
+- **The `cost_upper_bound` flag states the direction correctly.** A ceiling on costs means real
+  costs can only be LOWER (net cash can only rise), never "worse"; the flag text now says so. The
+  same inverted docstring remains in `crucible/prop/costs.py` (`UPPER_BOUND_CASH_LABEL`), outside
+  this change's files, for its owner to correct.
+- **`vol_lookback` wording.** The schema description, `docs/modules/prop.md`, `docs/USAGE.md` and
+  `examples/futures/prop_cuts.yaml` now state that the labeler uses `vol_lookback` daily settlement
+  closes and `vol_lookback - 1` returns; the code is unchanged. ADR-0113 amendment 2027-01-01.
+- **Impact:** no config field or evaluation id moves. `summary.json` changes for every prop
+  evaluation (`verdict.compared.window_years` and the verdict blocker/flag at window boundaries;
+  scenarios re-pin in the golden fixture with `attempts_sha256`, `stress_sha256` and `evaluation_id`
+  unchanged). Published verdicts on a requested window crossing a year boundary with a shorter
+  effective sample can gain `very_short_sample` (worse for the trader); exact calendar-year windows
+  lose a spurious `very_short_sample`/`short_sample`; a covered news rule loses a spurious
+  `material_rule_unmodeled`/conditional status, an uncovered one gains the required blocker;
+  unavailable-cash stress cells and funded means become null (never a misleading number); cuts
+  with a disabled dimension shrink to the requested set.
+- **Tests/docs:** new `tests/unit/test_prop_coverage.py`; new cases in
+  `tests/unit/test_prop_verdict.py`, `tests/unit/test_prop_cuts_grid.py`,
+  `tests/integration/test_futures_prop.py`, `tests/integration/test_prop_cuts.py`,
+  `tests/integration/test_prop_stress.py`, `tests/integration/test_prop_verdict_wiring.py`; golden
+  `prop_evaluation_golden.json` re-pinned with the reason above (fixtures README line);
+  `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`,
+  `docs/adr/0113-prop-pass-cuts.md` amendment, ADR-0128, `examples/futures/prop_cuts.yaml`.
+
 ### Changed: 19 version 3 prop rulesets confirmed by a delegated agent (ADR-0107 section 2)
 - On 2027-01-01 the owner delegated the review and `crucible prop confirm`, a third one-off time,
   to a Claude Sonnet 5.6 agent, which found all 19 version 3 files matching the firms' public pages
@@ -159,6 +254,39 @@ kind of change is recorded).
   blocking a payout at exactly 50% while allowing 49.975%); updated INDEX count assertions;
   `rulesets/prop/apex/RESEARCH.md` section 16, `docs/COMPATIBILITY.md` and regenerated
   `rulesets/prop/INDEX.json`.
+
+### Added: one prepared run and one process pool for many prop rulesets (ADR-0123)
+- **Batch form of the prop evaluation:** `run_prop_evaluations(config, *, ruleset_paths, ...)`
+  evaluates several rulesets on one futures run in one call, sharing `_SharedRun` (prepared bars,
+  targets, rolls, raw bars, calendar and plan, auxiliary coverage, hashes, run id, cost
+  schedule/policy, slim frames and the `_AttemptInputs` context) and one `_AttemptPoolSession`
+  process pool across rulesets and non-parameter stress cells. Every ruleset still passes every
+  single-call check and writes its own sealed `PRP-<16 hex>/` artifact byte-identical to the single
+  call (only the seal's `created_at` is a clock); a refused ruleset is reported per ruleset
+  (`PropEvaluationOutcome(status="refused")`, batch document top-level
+  `error.code = "rulesets_refused"`, CLI exit 1) without losing the others. `max_workers=1` runs
+  in-process on the parent's one shared context; each worker keeps one shared context and swaps
+  only its ruleset bundle, clearing its `rule_day_arrays` cache between rulesets.
+- **Surfaces:** CLI `crucible futures prop --ruleset FILE [FILE ...]` (repeat the flag or list
+  files; a single ruleset keeps its existing text and `summary.json` output; several print the new
+  `prop_evaluation_batch` JSON document); MCP `crucible_futures_prop` accepts `ruleset` as one path
+  or a list; library `PropEvaluationBatchResult`/`PropEvaluationOutcome`/`PropEvaluationRefusal`.
+  The superseded-file identity scan and the cuts daily closes are shared; the effective-trial
+  count is cached only when no stress parameter cell can record a trial; `run_prop_null_reference`
+  prepares each seed once for its risk cells (caller order preserved), still one evaluation and
+  pool per cell.
+- **Measured (ES 2024, `es_sma_cross`, Topstep 50K v2 first and then the other Topstep v2 files,
+  H = 20, one at a time, peak process-tree RSS):** the before/after table for 1, 6 and 24 rulesets
+  at 1 and 4 workers is in ADR-0123. No golden fixture, ruleset file/hash/sidecar, artifact schema
+  or `schema_version` changed; no `*.verification.yaml` was written and no `prop confirm` was run.
+- **Tests/docs:** new `tests/integration/test_prop_batch.py` (byte identity single vs batch at 1
+  and 2 workers, with stress, cuts, a null reference and a refused ruleset; preparation counted
+  once; CLI batch report and exit 1; null-reference preparation count and order),
+  `tests/unit/test_prop_fast_path_switch.py` tracks the pool opener, an MCP list-argument test,
+  `docs/adr/0123-many-rulesets-one-preparation.md`, `docs/modules/prop.md`,
+  `docs/modules/experiments.md`, `docs/modules/cli.md`, `docs/modules/mcp_server.md`,
+  `docs/USAGE.md`, `docs/SCHEMAS.md`, `docs/COMPATIBILITY.md`, `docs/CONVENTIONS.md`,
+  `docs/EXTENSION_POINTS.md`, `docs/WHERE_THINGS_GO.md`, `docs/GLOSSARY.md`, `tests/README.md`.
 
 ### Fixed: prop fee timing follows `when` (ADR-0121)
 - **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:

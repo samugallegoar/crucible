@@ -389,6 +389,23 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   roll/raw columns the attempt reads, written once to a private temp file and read by each
   worker's initializer (instead of 73 MB per worker through initargs); the file is removed in a
   `finally`. No config field, default or artifact schema changed.
+  **Many rulesets on one run (ADR-0123):** `run_prop_evaluations(config, *, ruleset_paths, ...)` ->
+  `PropEvaluationBatchResult(outcomes)` evaluates N rulesets on ONE run through the same
+  `_evaluate_ruleset` (no second runner): `_SharedRun` prepares the run, the plan, the auxiliary
+  coverage, the hashes, the run id, the cost schedule/policy, the slim frames and the
+  `_AttemptInputs` context once, and one `_AttemptPoolSession` reuses one spawn pool across every
+  ruleset and non-parameter stress cell. A worker loads one small `_RulesetPoolInputs` bundle per
+  ruleset (scenarios, news rows/coverage, `needs_fees`) and keeps the shared context, clearing its
+  `rule_day_arrays` cache on a bundle change. Each ruleset still makes every single-call check and
+  writes its own sealed artifact with the same id and bytes (only `created_at` is a clock); a
+  refused ruleset becomes `PropEvaluationOutcome(status="refused")` with a
+  `PropEvaluationRefusal(code, type, message, location)` and does not lose the others.
+  `PropEvaluationBatchResult.document()` is the batch JSON document (`kind:
+  "prop_evaluation_batch"`, `evaluated`, `refused`, one entry per ruleset in input order and, when
+  any was refused, a top-level `error.code = "rulesets_refused"` with the CLI exiting non-zero).
+  The effective-trial count is cached only when no stress parameter cell can record a trial; the
+  sibling identity scan and the cuts daily closes are shared; `max_workers=1` runs in-process on
+  the parent's one shared context.
   **C7e verdict and null reference (ADR-0114):** `run_prop_evaluation(..., null_reference=PATH)`
   attaches `summary["verdict"]` (the pure `crucible.prop.verdict.prop_verdict`), always present:
   without a reference it is `not_conclusive` with `null_not_assessed`, and the schema version is 2.
@@ -400,7 +417,10 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   `NullReference` whose `null_bar` is the maximum cell pass probability; it refuses cells with
   different requested windows or roots and records the EFFECTIVE window (the first attempt start and
   the last trade date the data holds), which `check_match` requires an evaluation to equal exactly
-  (ADR-0114, amended 2026-12-08). The reference document is schema version 2 (ADR-0117): a
+  (ADR-0114, amended 2026-12-08). Since ADR-0123 it prepares one seed's risk cells from one
+  `import_prepared_run` (the preparation key ignores `execution` and `run`), one prepared copy at a
+  time, and writes the cells back in the caller's order; it still runs one evaluation per cell.
+  The reference document is schema version 2 (ADR-0117): a
   version 1 file measured by the evening-re-entry probe is refused by `load_null_reference` with
   the `crucible futures prop-null` rebuild message. The summary's verdict changes `summary.json`
   and its seal (hence the golden re-pin) but not the evaluation id, `attempts.parquet` or

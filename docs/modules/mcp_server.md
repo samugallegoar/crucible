@@ -69,8 +69,10 @@ is supplementary: the primary `dsr` is unchanged.
 `crucible_futures_prop(config, ruleset, horizon, execution_mode, payout_policy="max_eligible",
 cost_assumption=None, participant_profile=None, scenarios="primary", news_dataset="econ_events_v2",
 exchange_fees_dataset="exchange_fees_v1", store=None, home=None, artifacts=None,
-overwrite=False)` (C7b, ADR-0107) evaluates one firm's ruleset over a futures run's attempt
-sequence and returns `summary.json`: the per-scenario attempt classes (`pass`, `fail`, `timeout`,
+overwrite=False)` (C7b, ADR-0107; ADR-0123 for a list) evaluates one firm's ruleset — or, when
+`ruleset` is a LIST of paths, several rulesets with one run preparation and one process pool — over
+a futures run's attempt sequence and returns `summary.json` for one path (the per-scenario attempt
+classes (`pass`, `fail`, `timeout`,
 `horizon`, `censored`), the pass probability under the name its estimate earned
 (`pass_probability` only when nothing qualifies it, otherwise `conditional_pass_probability` with
 `definitive: false` and every reason), its seeded circular block-bootstrap interval, its all-start
@@ -81,6 +83,9 @@ never a practically valid pass). `horizon` is in TRADING days and `execution_mod
 it names, keeps the estimate `conditional` and is recorded by SHA-256), and `participant_profile`
 is the rate class the components a commission EXCLUDES are priced for — required as soon as one is
 `excluded`, because the ruleset never states one. It records no trial and states no verdict.
+With a list, each ruleset still gets its own sealed artifact and the tool returns the batch
+document (`kind: prop_evaluation_batch`); a refused ruleset is reported beside the others and makes
+the tool call an error whose text holds the whole batch document, so no result is hidden.
 All seven are thin `build_argv` + `run_cli` wrappers over
 `crucible futures run|check|batch|walkforward|compare|trials|prop` (ADR-0066), with absolute paths
 and the home's experiments folder as the default `artifacts`.

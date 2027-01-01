@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import pickle
 from typing import TYPE_CHECKING
 
@@ -45,18 +44,17 @@ def test_reference_path_flag_is_passed_to_the_pool_initializer(
             return []
 
     monkeypatch.setattr(futures_prop, "ProcessPoolExecutor", FakePool)
-    tasks = [(0, dt.date(2024, 6, 3), None)]
-    payload = object()
     try:
-        with _reference_path():
-            result = futures_prop._simulate_attempts([], tasks, payload, 2)  # type: ignore[arg-type]
-        assert result == []
+        with _reference_path(), futures_prop._open_attempt_pool("payload.pkl", 2):
+            pass
         initargs = captured["initargs"]
         assert isinstance(initargs, tuple)
         assert captured["initializer"] is futures_prop._init_attempt_worker_from_file
+        assert captured["max_workers"] == 2
         assert initargs[1] is False
         assert _fast_path_enabled() is True  # the context restored the parent's flag
-        futures_prop._simulate_attempts([], tasks, payload, 2)  # type: ignore[arg-type]
+        with futures_prop._open_attempt_pool("payload.pkl", 2):
+            pass
         initargs = captured["initargs"]
         assert isinstance(initargs, tuple)
         assert initargs[1] is True
