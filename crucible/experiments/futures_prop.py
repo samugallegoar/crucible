@@ -155,6 +155,7 @@ from crucible.prop.cuts import (
     tally_cuts,
     trend_labels,
 )
+from crucible.prop.engine import EngineChoice, engine_choice, set_engine_choice
 from crucible.prop.list import superseded_by_path
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.null_reference import (

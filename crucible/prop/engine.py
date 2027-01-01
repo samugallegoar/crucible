@@ -212,17 +212,43 @@ def native_capabilities() -> NativeCapabilities | None:
     )
 
 
-def rule_kinds_of(ruleset: PropRuleset) -> tuple[str, ...]:
-    """Every rule kind declared by a ruleset, fees and pass conditions included."""
-    kinds = {
-        rule.kind
-        for phase in ruleset.phases
-        for rule in (*phase.rules, *phase.pass_conditions, *phase.fees)
-    }
-    return tuple(sorted(kinds))
+class _HasRuleKind(Protocol):
+    kind: str
 
 
-def resolve_engine(choice: EngineChoice, rule_kinds: Collection[str] = ()) -> EngineResolution:
+def rule_variant_fields(rule: object) -> tuple[RuleVariant, ...]:
+    """The behavioral ``(kind, field, canonical value)`` triples of one rule instance."""
+    kind = str(cast(_HasRuleKind, rule).kind)
+    model_fields = getattr(type(rule), "model_fields", {})
+    return tuple(
+        sorted(
+            (kind, name, _canonical(getattr(rule, name)))
+            for name in model_fields
+            if name not in _METADATA_FIELDS
+        )
+    )
+
+
+def rule_variants_of(ruleset: PropRuleset) -> tuple[RuleVariant, ...]:
+    """Every behavioral ``(kind, field, canonical value)`` of a ruleset, fees included."""
+    variants: set[RuleVariant] = set()
+    for phase in ruleset.phases:
+        for rule in (*phase.rules, *phase.pass_conditions, *phase.fees):
+            variants.update(rule_variant_fields(rule))
+    return tuple(sorted(variants))
+
+
+def _format_variants(variants: tuple[RuleVariant, ...], limit: int = 6) -> str:
+    shown = [f"{kind}.{field}={value}" for kind, field, value in variants[:limit]]
+    if len(variants) > limit:
+        shown.append(f"... (+{len(variants) - limit} more)")
+    return ", ".join(shown)
+
+
+def resolve_engine(
+    choice: EngineChoice,
+    ruleset: PropRuleset | None = None,
+) -> EngineResolution:
     """Select the engine for one attempt, refusing an explicit ``native`` that cannot run it.
 
     ``auto`` falls back to Python for any missing or incompatible native module, naming the reason.

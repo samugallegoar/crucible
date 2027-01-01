@@ -19,6 +19,9 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import prop_engine_coverage as engine_coverage
+import prop_engine_mutants as engine_mutants
+import prop_engine_scenarios as engine_scenarios
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -688,6 +691,270 @@ def test_harness_catches_a_planted_payout_difference() -> None:
     assert any(line.startswith("payouts_usd") for line in differences)
 
 
+def _funded_only_ruleset(rules: list[dict[str, object]], *, per_side: str = "2.00") -> PropRuleset:
+    phases = [
+        {
+            "phase_id": "funded",
+            "kind": "funded",
+            "starting_balance_usd": "50000",
+            "rules": rules,
+            "pass_conditions": [],
+            "fees": [],
+        }
+    ]
+    return PropRuleset.model_validate(_base_document([], [], phases=phases, per_side=per_side))
+
+
+def _price_path_scenario(
+    name: str,
+    ruleset: PropRuleset,
+    prices: list[int],
+    *,
+    tags: tuple[str, ...] = (),
+    payout_policy: str = "max_eligible",
+) -> engine_scenarios.Scenario:
+    sessions = engine_scenarios._sessions(engine_scenarios.DEFAULT_START, len(prices) - 1)
+    rows: list[tuple[int, int, int, int, int, int]] = []
+    for index in range(len(prices) - 1):
+        session = engine_scenarios._session(sessions[index])
+        rows.extend(engine_scenarios._day_rows(session, prices[index], prices[index + 1], 1))
+    horizon = (sessions[-1] - engine_scenarios.DEFAULT_START).days + 3
+    return engine_scenarios._scenario(
+        name,
+        ruleset,
+        rows,
+        start=engine_scenarios.DEFAULT_START,
+        horizon_days=horizon,
+        tags=tags,
+        payout_policy=payout_policy,
+        root="ES",
+    )
+
+
+def _run_scenario_pair(scenario: engine_scenarios.Scenario) -> tuple[AttemptResult, AttemptResult]:
+    fast = engine_scenarios._run_fast(scenario)
+    with _reference_path():
+        reference = engine_scenarios._run_fast(scenario)
+    assert_attempts_identical(reference, fast, label=scenario.name)
+    return fast, reference
+
+
+def _micro_boundary_scenarios() -> list[tuple[str, engine_scenarios.Scenario, str]]:
+    base = engine_scenarios.BASE_TICKS
+
+    def target_rule(amount: str) -> dict[str, object]:
+        return _rule(
+            {
+                "kind": "profit_target",
+                "rule_id": "target",
+                "amount_usd": amount,
+                "basis": "balance",
+                "evaluated": "eod",
+                "comparison": ">=",
+                "action": "promote_phase",
+                "require_flat": False,
+            }
+        )
+
+    def static_rule(amount: str) -> dict[str, object]:
+        return _rule(
+            {
+                "kind": "static_drawdown",
+                "rule_id": "max_loss",
+                "amount_usd": amount,
+                "basis": "equity",
+                "evaluated": "intraday",
+                "comparison": "<=",
+                "action": "fail",
+            }
+        )
+
+    def daily_rule(amount: str, action: str = "fail") -> dict[str, object]:
+        return _rule(
+            {
+                "kind": "daily_loss",
+                "rule_id": "dll",
+                "amount_usd": amount,
+                "reference": "day_start_balance",
+                "basis": "equity",
+                "evaluated": "intraday",
+                "comparison": "<=",
+                "action": action,
+                "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+            }
+        )
+
+    cases: list[tuple[str, engine_scenarios.Scenario, str]] = []
+
+    def add_eval(
+        name: str, pass_conditions: list[dict[str, object]], ticks: int, verdict: str
+    ) -> None:
+        ruleset = _one_phase_ruleset([], pass_conditions=pass_conditions)
+        sc = _price_path_scenario(name, ruleset, [base, base + ticks])
+        cases.append((name, sc, verdict))
+
+    add_eval("target_exact", [target_rule("46.00")], 4, "target_pass")
+    add_eval("target_miss_one_tick", [target_rule("46.00")], 3, "target_fail")
+    add_eval("target_over_one_tick", [target_rule("46.00")], 5, "target_pass")
+    add_eval("target_miss_one_micro", [target_rule("46.000001")], 4, "target_fail")
+    add_eval("target_beats_one_micro", [target_rule("45.999999")], 4, "target_pass")
+
+    # A round trip pays $4 of commission and a four-tick adverse move is $50: the loss is $54.
+    for name, amount, drop, verdict, kind in (
+        ("static_exact", "54.00", 4, "fail", "static"),
+        ("static_safe_one_tick", "54.00", 3, "safe", "static"),
+        ("static_breach_one_tick", "54.00", 5, "fail", "static"),
+        ("static_miss_one_micro", "54.000001", 4, "safe", "static"),
+        ("static_beats_one_micro", "53.999999", 4, "fail", "static"),
+        ("daily_exact", "54.00", 4, "fail", "daily"),
+        ("daily_safe_one_tick", "54.00", 3, "safe", "daily"),
+        ("daily_breach_one_tick", "54.00", 5, "fail", "daily"),
+        ("daily_miss_one_micro", "54.000001", 4, "safe", "daily"),
+        ("daily_beats_one_micro", "53.999999", 4, "fail", "daily"),
+    ):
+        if kind == "static":
+            ruleset = _one_phase_ruleset([static_rule(amount)])
+        else:
+            ruleset = _one_phase_ruleset([daily_rule(amount)])
+        sc = _price_path_scenario(name, ruleset, [base, base - drop])
+        cases.append((name, sc, verdict))
+
+    for name, min_usd, verdict in (
+        ("payout_min_exact", "46.00", "payout"),
+        ("payout_min_miss_one_micro", "46.000001", "no_payout"),
+        ("payout_min_beats_one_micro", "45.999999", "payout"),
+    ):
+        payout = _rule(
+            {
+                "kind": "payout",
+                "rule_id": "payout",
+                "window": "all_time",
+                "buffer_usd": "0",
+                "split": "0.9",
+                "min_usd": min_usd,
+                "max_usd": "1000",
+                "comparison": ">=",
+                "action": "withdraw",
+                "threshold_after_payout": "unchanged",
+            }
+        )
+        ruleset = _funded_only_ruleset([payout])
+        sc = _price_path_scenario(name, ruleset, [base, base + 4])
+        cases.append((name, sc, verdict))
+
+    payout_split = _rule(
+        {
+            "kind": "payout",
+            "rule_id": "payout",
+            "window": "all_time",
+            "buffer_usd": "0",
+            "split": "0.9",
+            "min_usd": "1",
+            "max_usd": "1000",
+            "comparison": ">=",
+            "action": "withdraw",
+            "threshold_after_payout": "unchanged",
+        }
+    )
+    ruleset = _funded_only_ruleset([payout_split], per_side="2.000004")
+    cases.append(
+        (
+            "payout_split_rounding",
+            _price_path_scenario("payout_split_rounding", ruleset, [base, base + 4]),
+            "split_rounding",
+        )
+    )
+
+    for name, comparison, verdict in (
+        ("consistency_strict_exact", "<", "no_pass"),
+        ("consistency_lenient_exact", "<=", "pass"),
+    ):
+        pass_conditions = [
+            target_rule("92.00"),
+            _rule(
+                {
+                    "kind": "consistency",
+                    "rule_id": "consistency",
+                    "max_day_share": "0.5",
+                    "measure": "best_day_profit/total_profit",
+                    "applies_to": "pass",
+                    "window": "all_time",
+                    "comparison": comparison,
+                    "action": "promote_phase",
+                }
+            ),
+        ]
+        ruleset = _one_phase_ruleset([], pass_conditions=pass_conditions)
+        sc = _price_path_scenario(name, ruleset, [base, base + 4, base + 8])
+        cases.append((name, sc, verdict))
+
+    order_ruleset = _one_phase_ruleset(
+        [
+            static_rule("1.00"),
+            daily_rule("1.00", action="soft_lock_until_reset"),
+        ]
+    )
+    cases.append(
+        (
+            "breach_order_tie",
+            _price_path_scenario("breach_order_tie", order_ruleset, [base, base]),
+            "order_static",
+        )
+    )
+    return cases
+
+
+def test_micro_dollar_and_one_tick_boundaries() -> None:
+    for name, scenario, verdict in _micro_boundary_scenarios():
+        fast, reference = _run_scenario_pair(scenario)
+        assert not attempt_differences(reference, fast)
+        phase = fast.phase_outcomes[0]
+        if verdict == "target_pass":
+            assert phase.outcome == "pass", name
+        elif verdict == "target_fail":
+            assert phase.outcome != "pass", name
+        elif verdict == "fail":
+            assert fast.outcome == "fail", name
+        elif verdict == "safe":
+            assert fast.outcome != "fail", name
+        elif verdict == "payout":
+            assert len(fast.payouts) == 1, name
+        elif verdict == "no_payout":
+            assert len(fast.payouts) == 0, name
+        elif verdict == "split_rounding":
+            assert len(fast.payouts) == 1, name
+            assert fast.payouts[0].net_usd == Decimal("41.399993"), name
+        elif verdict == "pass":
+            assert phase.outcome == "pass", name
+        elif verdict == "no_pass":
+            assert phase.outcome != "pass", name
+        elif verdict == "order_static":
+            assert fast.outcome == "fail", name
+            assert fast.breached_rule == "max_loss", name
+        else:
+            raise AssertionError(f"unknown verdict {verdict}")
+
+
+def test_simulate_attempt_records_and_announces_the_engine_resolution(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    from crucible.prop import engine as engine_module
+
+    previous = engine_module._ANNOUNCED_LINE
+    engine_module._ANNOUNCED_LINE = None
+    try:
+        name, scenario, _verdict = _micro_boundary_scenarios()[0]
+        engine_scenarios._run_fast(scenario)
+        captured = capfd.readouterr()
+        resolution = engine_module.last_resolution()
+        assert resolution is not None, name
+        assert resolution.engine == "python"
+        lines = [line for line in captured.err.splitlines() if line.startswith("prop engine:")]
+        assert lines == [engine_module.engine_line(resolution)]
+    finally:
+        engine_module._ANNOUNCED_LINE = previous
+
+
 def test_harness_catches_a_planted_fee_difference() -> None:
     def fee_rule(amount: str) -> dict[str, object]:
         return _rule(
@@ -723,3 +990,141 @@ def test_harness_catches_a_planted_fee_difference() -> None:
     assert any("fees.evaluation_usd" in line for line in differences)
     assert any(line.startswith("fees_usd") for line in differences)
     assert any(line.startswith("net_cash_usd") for line in differences)
+
+
+FAST_SELECTION = (
+    ("topstep-trading-combine-50k", 2),
+    ("ftmo-futures-growth-100k", 2),
+    ("fundednext-futures-rapidpro-25k", 1),
+    ("lucid-luciddirect-25k", 1),
+    ("lucid-luciddaily-100k-dlloff-evaleod-fundedeod-cons30", 1),
+    ("topstep-labs-daily-payouts-plus-50k", 2),
+    ("apex-eod-100k", 1),
+)
+MUTATION_SELECTION = (
+    *FAST_SELECTION,
+    ("mffu-studio003-5k", 3),
+    ("apex-intraday-100k-5pack", 1),
+)
+
+
+def _ruleset_by_key(rulesets: list[PropRuleset], key: tuple[str, int]) -> PropRuleset:
+    for ruleset in rulesets:
+        if (ruleset.ruleset_id, ruleset.version) == key:
+            return ruleset
+    raise AssertionError(f"shipped ruleset {key} not found")
+
+
+def test_fast_and_reference_agree_on_selected_ruleset_scenarios(
+    shipped_rulesets: list[PropRuleset],
+) -> None:
+    for key in FAST_SELECTION:
+        ruleset = _ruleset_by_key(shipped_rulesets, key)
+        for scenario in engine_scenarios.scenarios_for(ruleset):
+            fast = engine_scenarios._run_fast(scenario)
+            with _reference_path():
+                reference = engine_scenarios._run_fast(scenario)
+            assert_attempts_identical(
+                reference,
+                fast,
+                label=f"{key[0]} v{key[1]} scenario {scenario.name}",
+            )
+
+
+@pytest.mark.slow
+def test_every_shipped_ruleset_scenario_agrees_with_reference(
+    shipped_rulesets: list[PropRuleset],
+) -> None:
+    for ruleset in shipped_rulesets:
+        for scenario in engine_scenarios.scenarios_for(ruleset):
+            fast = engine_scenarios._run_fast(scenario)
+            with _reference_path():
+                reference = engine_scenarios._run_fast(scenario)
+            assert_attempts_identical(
+                reference,
+                fast,
+                label=f"{ruleset.ruleset_id} v{ruleset.version} scenario {scenario.name}",
+            )
+
+
+@pytest.mark.slow
+def test_shipped_rule_variant_coverage(
+    shipped_rulesets: list[PropRuleset],
+) -> None:
+    observations: dict[tuple[str, int], engine_coverage.Observation] = {}
+    expected_payouts = 0
+    expected_pass = 0
+    for ruleset in shipped_rulesets:
+        key = (ruleset.ruleset_id, ruleset.version)
+        observation = engine_coverage.Observation()
+        observations[key] = observation
+        funded = engine_scenarios._phase(ruleset, "funded")
+        evaluation = engine_scenarios._phase(ruleset, "evaluation")
+        has_payout = funded is not None and bool(engine_scenarios._rules(funded, "payout"))
+        has_eval_target = evaluation is not None and bool(
+            engine_scenarios._rules(evaluation, "profit_target")
+        )
+        if has_payout:
+            expected_payouts += 1
+        if has_eval_target:
+            expected_pass += 1
+        for scenario in engine_scenarios.scenarios_for(ruleset):
+            result = engine_scenarios._run_fast(scenario)
+            engine_coverage.observe(observation, scenario, result)
+            if scenario.name == "pass_and_payouts":
+                if has_payout:
+                    assert len(result.payouts) == 2, key
+                if has_eval_target:
+                    assert any(
+                        phase.kind == "evaluation" and phase.outcome == "pass"
+                        for phase in result.phase_outcomes
+                    ), key
+    rows = engine_coverage.build_coverage_rows(shipped_rulesets, observations)
+    uncovered = [row for row in rows if row.effect is None and row.allow_reason is None]
+    assert not uncovered, "uncovered shipped rule variants:\n" + "\n".join(
+        f"  {row.kind} ({row.rulesets} rulesets): {row.variant_text()}" for row in uncovered
+    )
+    allowlisted = [row for row in rows if row.effect is None and row.allow_reason]
+    assert {row.allow_reason for row in allowlisted} <= {
+        reason for _pattern, reason in engine_coverage.COVERAGE_EXCEPTIONS
+    }
+    assert any(row.effect is not None for row in rows)
+    assert sum(1 for row in rows if row.kind == "payout" and row.effect) >= 60
+
+
+@pytest.mark.slow
+def test_engine_mutations_are_all_caught_by_the_harness(
+    shipped_rulesets: list[PropRuleset],
+) -> None:
+    selected: list[tuple[str, engine_scenarios.Scenario, AttemptResult]] = []
+    for key in MUTATION_SELECTION:
+        ruleset = _ruleset_by_key(shipped_rulesets, key)
+        for scenario in engine_scenarios.scenarios_for(ruleset):
+            selected.append(
+                (
+                    f"{key[0]} v{key[1]} {scenario.name}",
+                    scenario,
+                    engine_scenarios._run_fast(scenario),
+                )
+            )
+    for name, scenario, _verdict in _micro_boundary_scenarios():
+        selected.append((name, scenario, engine_scenarios._run_fast(scenario)))
+    survivors: list[str] = []
+    for mutant in engine_mutants.MUTANTS:
+        caught = False
+        with mutant.apply():
+            for _label, scenario, baseline in selected:
+                try:
+                    mutated = engine_scenarios._run_fast(scenario)
+                except Exception:
+                    caught = True
+                    break
+                if attempt_differences(baseline, mutated):
+                    caught = True
+                    break
+        if not caught:
+            survivors.append(mutant.name)
+    assert not survivors, "engine mutants survived the harness (missing scenario): " + ", ".join(
+        survivors
+    )
+    assert len(engine_mutants.MUTANTS) >= 25

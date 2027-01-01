@@ -134,8 +134,8 @@ def test_auto_selects_native_only_when_every_variant_is_whitelisted(
     monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(variants=variants))
     resolution = resolve_engine("auto", ruleset)
     assert resolution.engine == "native"
-    assert resolution.reason.startswith("crucible_native interface 1 supports every rule kind")
-    assert resolve_engine("native", ["profit_target"]).engine == "native"
+    assert resolution.reason.startswith("crucible_native interface 1 supports every rule variant")
+    assert resolve_engine("native", ruleset).engine == "native"
 
 
 def test_python_choice_does_not_touch_the_native_module(
