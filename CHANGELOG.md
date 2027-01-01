@@ -104,6 +104,39 @@ kind of change is recorded).
   `rulesets/prop/apex/RESEARCH.md` section 16, `docs/COMPATIBILITY.md` and regenerated
   `rulesets/prop/INDEX.json`.
 
+### Added: one prepared run and one process pool for many prop rulesets (ADR-0123)
+- **Batch form of the prop evaluation:** `run_prop_evaluations(config, *, ruleset_paths, ...)`
+  evaluates several rulesets on one futures run in one call, sharing `_SharedRun` (prepared bars,
+  targets, rolls, raw bars, calendar and plan, auxiliary coverage, hashes, run id, cost
+  schedule/policy, slim frames and the `_AttemptInputs` context) and one `_AttemptPoolSession`
+  process pool across rulesets and non-parameter stress cells. Every ruleset still passes every
+  single-call check and writes its own sealed `PRP-<16 hex>/` artifact byte-identical to the single
+  call (only the seal's `created_at` is a clock); a refused ruleset is reported per ruleset
+  (`PropEvaluationOutcome(status="refused")`, batch document top-level
+  `error.code = "rulesets_refused"`, CLI exit 1) without losing the others. `max_workers=1` runs
+  in-process on the parent's one shared context; each worker keeps one shared context and swaps
+  only its ruleset bundle, clearing its `rule_day_arrays` cache between rulesets.
+- **Surfaces:** CLI `crucible futures prop --ruleset FILE [FILE ...]` (repeat the flag or list
+  files; a single ruleset keeps its existing text and `summary.json` output; several print the new
+  `prop_evaluation_batch` JSON document); MCP `crucible_futures_prop` accepts `ruleset` as one path
+  or a list; library `PropEvaluationBatchResult`/`PropEvaluationOutcome`/`PropEvaluationRefusal`.
+  The superseded-file identity scan and the cuts daily closes are shared; the effective-trial
+  count is cached only when no stress parameter cell can record a trial; `run_prop_null_reference`
+  prepares each seed once for its risk cells (caller order preserved), still one evaluation and
+  pool per cell.
+- **Measured (ES 2024, `es_sma_cross`, Topstep 50K v2 first and then the other Topstep v2 files,
+  H = 20, one at a time, peak process-tree RSS):** the before/after table for 1, 6 and 24 rulesets
+  at 1 and 4 workers is in ADR-0123. No golden fixture, ruleset file/hash/sidecar, artifact schema
+  or `schema_version` changed; no `*.verification.yaml` was written and no `prop confirm` was run.
+- **Tests/docs:** new `tests/integration/test_prop_batch.py` (byte identity single vs batch at 1
+  and 2 workers, with stress, cuts, a null reference and a refused ruleset; preparation counted
+  once; CLI batch report and exit 1; null-reference preparation count and order),
+  `tests/unit/test_prop_fast_path_switch.py` tracks the pool opener, an MCP list-argument test,
+  `docs/adr/0123-many-rulesets-one-preparation.md`, `docs/modules/prop.md`,
+  `docs/modules/experiments.md`, `docs/modules/cli.md`, `docs/modules/mcp_server.md`,
+  `docs/USAGE.md`, `docs/SCHEMAS.md`, `docs/COMPATIBILITY.md`, `docs/CONVENTIONS.md`,
+  `docs/EXTENSION_POINTS.md`, `docs/WHERE_THINGS_GO.md`, `docs/GLOSSARY.md`, `tests/README.md`.
+
 ### Fixed: prop fee timing follows `when` (ADR-0121)
 - **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:
   `at_start` once (whether or not the attempt passes), `at_pass` once only on a pass, `per_month`

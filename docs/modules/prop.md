@@ -706,6 +706,43 @@ rule day on every bar). Two output-neutral changes make it fast:
 The golden test (`tests/golden/test_prop_evaluation_golden.py`) pins the byte-identical artifacts,
 and a worker-count test pins `max_workers=1` against `max_workers=2`.
 
+## Many rulesets on one run (ADR-0123)
+
+`run_prop_evaluations(config, *, ruleset_paths, ...)` evaluates N rulesets with the same run
+configuration in one call without a second runner: `_SharedRun` does the run preparation once
+(`import_prepared_run`, the session calendar and evaluation plan, the auxiliary calendar coverage,
+the cost assumption, content hashes, run basis/id, cost schedule and execution policy, the slim
+attempt frames and the shared `_AttemptInputs` context), and one `_AttemptPoolSession` reuses ONE
+spawn process pool across every ruleset and non-parameter stress cell. Each ruleset writes a small
+`_RulesetPoolInputs` bundle (its scenarios, its news rows/coverage and its `needs_fees` flag) that a
+worker loads on its first task; the worker keeps the shared context and swaps only the runners (and
+clears the context's `rule_day_arrays` cache when the ruleset changes, so it does not grow with the
+number of reset clocks). `max_workers=1` runs in-process on the parent's one shared context.
+
+Every ruleset still passes every check `run_prop_evaluation` makes (root, scenarios, H against the
+phase limits, required participant profile, fee table when needed, null-reference match, the
+artifact-directory overwrite guard) and still writes its own sealed `PRP-<16 hex>/` artifact with
+the same id and bytes as the single call (only the seal's `created_at` is a clock; a stress grid,
+cuts definition and null reference apply to every ruleset). A refused ruleset is caught per
+ruleset into `PropEvaluationOutcome(status="refused")` with the stable error code, type, message
+and location; the other rulesets still run and seal. `PropEvaluationBatchResult.document()` is the
+batch JSON document (`kind: "prop_evaluation_batch"`, one entry per ruleset in input order, `ok`
+false and a top-level `error.code = "rulesets_refused"` when any was refused). The CLI
+`crucible futures prop --ruleset FILE [FILE ...]` prints one summary for a single ruleset (unchanged)
+and the batch document/text for several, exiting non-zero when any ruleset was refused; MCP
+`crucible_futures_prop` accepts `ruleset` as one path or a list. No `schema_version`, artifact
+shape, ruleset hash or golden fixture changed.
+
+Only ruleset-independent work is shared, and only when it is provably safe: the sibling identity
+scan for superseded files is read once per directory, the cuts daily closes once, and the
+effective-trial count once inside a batch ONLY when no stress parameter cell can record a C6 trial
+(that trial changes later verdicts in the same family, so a parameter neighbourhood recomputes the
+count per ruleset exactly as separate calls would). `crucible futures prop-null` reuses the
+preparation across the risk cells of one seed: cells are grouped by a preparation key (the config
+outside `execution` and `run`), prepared one group at a time after the same vault guard, and placed
+back in the caller's order in the reference document. It still runs one full evaluation (and one
+pool) per cell, because each risk is a different execution policy.
+
 ## Known gaps
 
 - The stress axes are one-at-a-time plus the joint corner, not the full product: a grid cannot ask
@@ -729,6 +766,11 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   the spec (no params), so it has no parameter cell and the artifact says so; a DSL expression whose
   parameters live in its own declaration (`$n:int[10,240]=60`) is not moved until the run binds it
   in `strategy.params`.
+- A batch's stress parameter-neighbourhood cells still re-prepare each variant signal once per
+  ruleset (the variant is the same candidate across rulesets, but the prepared copy is local to one
+  evaluation so the process holds one baseline preparation plus the variants of one grid); sharing
+  those variants across rulesets would keep several prepared copies alive, against the one-copy
+  memory rule.
 - The contract limit is enforced at admission and on every candidate target; it is not re-checked
   as an invariant after a fill that must reduce exposure (a stop or a liquidation only reduces).
 - The per-side fee schedule is resolved once, at the attempt's `start_trade_date`, against one

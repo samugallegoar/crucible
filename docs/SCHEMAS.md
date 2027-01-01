@@ -1868,6 +1868,35 @@ the covered intervals and the declared gaps), `exchange_fees` (dataset and conte
 no commission excludes the fees), `not_a_submission` and a `source_note` that says in words that no
 number there is a verdict.
 
+## The prop evaluation batch document (ADR-0123)
+
+`crucible futures prop --ruleset A B ... --json` (and MCP `crucible_futures_prop` with a list
+`ruleset`) returns the batch document instead of one `summary.json`. Nothing about the sealed
+`PRP-` artifacts changes: each evaluated ruleset writes its own artifact exactly as the single call
+does. The batch document is not a sealed artifact and has its own shape:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer (1) | batch document version; additive changes keep it |
+| `kind` | string | `prop_evaluation_batch` |
+| `evaluated`, `refused` | integer | how many rulesets were sealed and how many were refused |
+| `evaluations` | array | one entry per ruleset, in the caller's input order (never sorted) |
+| `evaluations[i].ruleset` | string | the ruleset path as given |
+| `evaluations[i].status` | string | `evaluated` or `refused` |
+| `evaluations[i].ruleset_id`, `version`, `ruleset_sha256` | string/integer/string | present on an evaluated entry (read from its `summary.json`'s `ruleset` block) |
+| `evaluations[i].evaluation_id`, `artifact_id`, `evaluation_dir` | string | present on an evaluated entry: the sealed `PRP-` artifact |
+| `evaluations[i].summary` | object | present on an evaluated entry: that artifact's `summary.json` document |
+| `evaluations[i].error` | object | present on a refused entry: `{schema_version, code, type, message, location}` in the machine-readable error shape (`code` is the refusal's stable snake_case code) |
+| `error` | object | present ONLY when at least one ruleset was refused: `{schema_version, code: "rulesets_refused", type: "RulesetBatchRefusal", message, location: {command: "futures prop", refused: [paths]}}`; the CLI exits 1 and MCP reports a tool error carrying this document |
+
+A single `--ruleset` keeps the existing output: `--json` prints `summary.json` itself and the text
+rendering is unchanged. The library returns `PropEvaluationBatchResult` (`outcomes` in input order,
+each `PropEvaluationOutcome` with `status`, `result` or `refusal`; `ok` is false when any was
+refused; `document()` returns the table above). The refusal codes are the originating
+`CrucibleError` classes (`configuration_error`, `data_quality_error`, `vault_locked_error`, ...;
+an unreadable ruleset file is `data_quality_error`); `rulesets_refused` is the batch-level summary
+code.
+
 ## Known gaps
 
 - The Polars schemas describe the dtypes but not value domains (`side` in `{buy, sell}`,
