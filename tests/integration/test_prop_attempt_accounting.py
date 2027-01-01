@@ -1,7 +1,8 @@
-"""What an attempt pays (ADR-0107, amendment of 2026-11-27).
+"""What an attempt pays (ADR-0107, amendments, ADR-0121).
 
-Three FTMO review findings (F14, F15, F16) were accounting bugs, not rule values, and each is
-pinned here by hand on synthetic bars:
+Three FTMO review findings (F14, F15, F16) were accounting bugs, not rule values, and the
+ADR-0121 fee-timing fix and its stress axis are pinned here by hand on synthetic bars and the
+shipped rulesets:
 
 - **F14.** A monthly subscription is charged for every calendar month STARTED while the attempt is
   alive, from the purchase month up to and including the month of its terminal event. An attempt
@@ -15,6 +16,14 @@ pinned here by hand on synthetic bars:
   that phase up to its terminal event: an attempt failing in its first session reports 1, not the
   horizon's 20.
 
+- **ADR-0121.** ``when`` decides when and how often a fee is charged: ``at_start`` once,
+  ``at_pass`` once only on a pass, ``per_month`` for every started calendar month (the F14
+  window), ``on_reset`` per reset bought. Every ``per_month`` fee is reported in
+  ``fees_monthly_usd`` whatever its ``fee_kind``; the other buckets follow ``fee_kind``, promoted
+  fee values apply in the simulated attempt, and an unknown ``when`` raises. Only the 48 released
+  Topstep Combine files (24 v1 + 24 v2) change fee totals, and only for attempts spanning more
+  than one started month.
+
 The bars are the scheduled 60-minute ES sessions of real trade dates, every bar flat except the
 breach bar; one ES contract at $50 a point on a $50,000 account, no commission, no spread and no
 slippage, so every number below is arithmetic on the price series.
@@ -24,16 +33,20 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from pathlib import Path
 
 import polars as pl
+import pytest
 
+from crucible.core.errors import ConfigurationError
 from crucible.data.cme_session_table import cme_session_table
 from crucible.data.cme_sessions import SessionCalendar
 from crucible.data.contracts import ROLL_SCHEMA
+from crucible.data.exchange_fees import ParticipantProfile
 from crucible.data.futures_specs import futures_spec
 from crucible.execution.futures_sim import CostSchedule
-from crucible.prop.attempt import simulate_attempt
-from crucible.prop.ruleset import Attribution, PropRuleset
+from crucible.prop.attempt import _fees, simulate_attempt
+from crucible.prop.ruleset import Attribution, PropRuleset, load_ruleset
 
 _COMPONENTS_ALL_IN = {
     name: {"status": "included", "evidence": "official_quote", "text": "SYNTHETIC TEST VALUE"}
@@ -175,6 +188,8 @@ def _attempt(
     *,
     start: dt.date,
     horizon: int,
+    profile: ParticipantProfile | None = None,
+    fixed_fee_multiplier: Decimal = Decimal(1),
 ):
     bars, targets = _bars(rows)
     return simulate_attempt(
@@ -187,6 +202,8 @@ def _attempt(
         start_trade_date=start,
         max_horizon_days=horizon,
         calendar=CALENDAR,
+        profile=profile,
+        fixed_fee_multiplier=fixed_fee_multiplier,
         execution_mode="manual",
     )
 

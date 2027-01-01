@@ -151,7 +151,8 @@
   profile's `purchase_date` falls in `[starts_on, ends_on]` (`ends_on: unknown` never continues
   past the ruleset's `as_of`); anything missing or `unknown` leaves the base value and is reported
   (`promotion <id> not applied: <reason>`). A promoted value never changes the file's hash:
-  `simulate_attempt` builds its phases from the promoted copy and cites the original.
+  `simulate_attempt` builds its phases from the promoted copy, computes the fee breakdown from the
+  promoted ruleset too (ADR-0121), and cites the original.
 - **`costs.py`**: the per-COMPONENT execution cost. `FeeRow {component, per_side_usd,
   record_sha256}`, `ComponentFeeRow {root, fee_type, classification_dimension,
   classification_value, covers, per_side_usd, effective_from, effective_to, charge_name}` (one row
@@ -180,6 +181,11 @@
   `payout_policy`, overlay events, rule coverage, evaluation status, `mechanical_outcome`,
   `estimate_status` + reasons, `practical_eligibility`, `scenario_id`, the applied commissions,
   `cash_estimate_status` + reasons, warnings, ruleset identity and the counterfactual label.
+  **Fees (ADR-0121):** `_fees` dispatches on `when` — `at_start` once, `at_pass` once only on a
+  pass, `per_month` for every started calendar month on the F14 window, `on_reset` per reset
+  bought. Every `per_month` fee is reported in `fees_monthly_usd` whatever its `fee_kind`; the
+  other periods follow `fee_kind`, and an unknown `when` or `fee_kind` raises. Fee promotions are
+  resolved before this breakdown, so a promoted per_month fee applies every month.
   **Fast path (ADR-0116):** `_AttemptInputs` precomputes the tick-converted bars, schedule
   placement/close, validated targets, contract switches and whole-series spread/slippage tables
   once (per worker through `_CellRunner`, or once per direct call); phases slice those arrays
@@ -359,7 +365,7 @@ threshold: the fill pays the bar's open (or close) spread and slippage plus
 | `consistency` | `max_day_share`, `measure`, `applies_to`, `window`, `numerator_window`, `denominator_window`, `comparison` | the best day's share of total profit, with the two windows declared separately; `<=` admits a share equal to the limit, `<` refuses it |
 | `payout` | `min_days_since_last`, `min_profitable_days`, `min_traded_days`, `min_day_profit_usd`, `window`, `buffer_usd`, `split`, `min_usd`, `max_usd: number\|unlimited\|unknown`, `max_usd_by_payout`, `max_pct_of_balance`, `max_share_of_withdrawable`, `min_new_profit_share_of_request`, `min_profit_since_last_usd`, `cycle_goal_usd`, `first_payout_after_calendar_days`, `payout_group`, `max_payouts`, `threshold_after_payout`, `set_threshold_to` | a withdrawal from a funded phase at the close |
 | `time_limit` | `max_calendar_days` or `max_trading_days` | a phase without a pass times out |
-| `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when` | attempt cost accounting only |
+| `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when: at_start\|at_pass\|per_month\|on_reset` | attempt cost accounting only; `when` decides timing/frequency, `per_month` fees are reported in `fees_monthly_usd` whatever their `fee_kind` (ADR-0121), and `monthly` must use `per_month` while `reset` must use `on_reset` |
 | `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` | the per-day profit ceiling |
 | `inactivity` | `max_gap`, `unit`, `rolling_window`, `action: fail` | a maximum gap between trading days; a `calendar_days` gap counts from the day before the phase's own start before the first trade (ADR-0120), then from the last trade date, while `trading_days` counts rule-days |
 | `activity_requirement` | `days`, `window`, `unit: calendar_days\|trading_days`, `qualifies_if`, `observed`, `action: fail\|close_account` | at least N qualifying days in every rolling window of M days |

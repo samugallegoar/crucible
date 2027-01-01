@@ -1293,20 +1293,21 @@ table stays "50K $49/month $95/month 100K $99/month $149/month 150K $199/month $
   Responsible Trading Advantage paragraph through "Discount recurs monthly." The description
   states why the primary is the higher price: eligibility is never assumed (ADR-0107 promotion
   amendment), so a run without a qualifying participant profile keeps the list price.
-- **Monthly fee kind.** v2 declared `combine_subscription` with `when: per_month` but
-  `fee_kind: evaluation`; `_fees` multiplies only `fee_kind: monthly` by the number of started
-  calendar months, so v2 charged the subscription once. v3 sets `fee_kind: monthly` so the engine
-  bills the subscription, and the promoted discount, for EVERY started calendar month (the page
-  calls it a monthly subscription). The engine needs no change: `resolve_promotions` replaces the
-  fee's `amount_usd` and `_fees` multiplies that promoted amount by the months. Three months
-  2026-01-08..2026-03-09 charge 3 x 95 = 285 (50K), 3 x 149 = 447 (100K) and 3 x 229 = 687 (150K)
-  without the discount, and 3 x 85 = 255 / 3 x 129 = 387 / 3 x 199 = 597 with it.
+- **Monthly fee kind and ADR-0121.** v2 declared `combine_subscription` with `when: per_month` but
+  `fee_kind: evaluation`. The old `_fees` read only `fee_kind`, so it charged the subscription
+  once; ADR-0121 fixes the engine to dispatch on `when`, so all 48 released Topstep Combine files
+  (24 v1 + 24 v2) now bill the subscription for every started calendar month without editing them.
+  The six v3 files keep `fee_kind: monthly` and add the promotion; `simulate_attempt` now also
+  computes its fee breakdown from the promoted ruleset, so the discount applies to every month of
+  an eligible run. Three months 2026-01-08..2026-03-09 charge 3 x 95 = 285 (50K), 3 x 149 = 447
+  (100K) and 3 x 229 = 687 (150K) without the discount, and 3 x 85 = 255 / 3 x 129 = 387 /
+  3 x 199 = 597 with it.
 
 ### 17.3 v2 -> v3 value table (only these fields differ)
 
 | file(s) | field | v2 | v3 | direction |
 |---|---|---|---|---|
-| 6 No Activation Fee + DLL files | `evaluation.combine_subscription.fee_kind` | `evaluation` (charged once) | `monthly` (charged every started calendar month) | higher cost for a multi-month attempt; net cash lower than v2 for any attempt spanning two or more started months |
+| 6 No Activation Fee + DLL files | `evaluation.combine_subscription.fee_kind` | `evaluation` | `monthly` | none in the fee total after ADR-0121: both bills recur every started month through `when: per_month`; v2 is unchanged and still charged monthly by the engine |
 | 6 files | `evaluation.combine_subscription.promotions` | absent | `dll_monthly_discount_responsible_trading_advantage`: $85 / $129 / $199 per month for 50K/100K/150K, requires new purchase + DLL at purchase | lowers the per-month fee by $10/$20/$30 only for a qualifying profile; the primary keeps the list price |
 | 6 files | `evaluation.combine_subscription.description` | no discount text | explains the monthly discount promotion and the higher primary list price | none |
 | 6 files | `as_of`, `effective_from` | 2026-12-30 | 2026-12-31 | none in a counterfactual run except the promotion's unknown-end window uses the ruleset date |
@@ -1319,16 +1320,19 @@ table stays "50K $49/month $95/month 100K $99/month $149/month 150K $199/month $
   trailing rule publishes no lock threshold and the static funded phase has no drawdown rule by
   design (critical `static_xfa_drawdown_post_payout_reset`). No missing trigger or undeclared
   price found. The Labs page still says "Past drops are no longer on sale" in its vote section.
-- **Doubt on the 18 confirmed Topstep v2 files** (not edited): all 18 carry the same
-  `combine_subscription` with `when: per_month` and `fee_kind: evaluation`, so they are charged
-  one month instead of every started calendar month. Reported for the owner; confirmed files are
-  immutable in this pass.
+- **The 18 confirmed Topstep v2 files** (not edited): all 18 carry the same
+  `combine_subscription` with `when: per_month` and `fee_kind: evaluation`. The old engine
+  charged them one month instead of every started calendar month; ADR-0121 fixes `_fees` to read
+  `when`, so all 48 released Topstep Combine files (v1 and v2) now charge every started month
+  without changing any released file, hash or sidecar.
 
 ### 17.5 Verification of v3
 
 `crucible prop validate <file> --snapshots-root D:/proyectos/crucible-notes/internal/prop_snapshots`
 exits 0 on all 6 Topstep v3 files; `tests/unit/test_prop_v3_corrections.py` asserts the per-field
 diff and the hand-computed three-month fee runs with and without the discount (including the
-ineligible profile leaving the base price). The promotion is quoted against the
-`20261231_v3_hc_pricing-and-payment-questions.html` snapshot. No engine change and no golden
-fixture change.
+ineligible profile leaving the base price), and `tests/integration/test_prop_attempt_accounting.py`
+pins ADR-0121: the released `topstep-trading-combine-50k.v2` charges $49 for one started month and
+$147 for three, the promotion applies every month in a simulated attempt, and only the 48 released
+Topstep Combine files change. The promotion is quoted against the
+`20261231_v3_hc_pricing-and-payment-questions.html` snapshot. No golden fixture changes.

@@ -6,8 +6,8 @@ Every correction is a new ``<id>.v3.yaml`` beside the immutable v1 and v2 files.
   ``first_payout`` (``at_offset_usd`` = the file's MLL + 100, ``locked_offset_usd`` = 100),
   quoting the Builder guide's lock sentence and the payout policy's first-payout reset sentence.
 - B: the six Topstep No Activation Fee files with a daily loss limit declare the recurring
-  monthly DLL discount on ``combine_subscription`` and bill the subscription as a monthly fee
-  (``fee_kind: evaluation`` in v2 charged one month, not every started month).
+  monthly DLL discount on ``combine_subscription`` and keep ``fee_kind: monthly`` (ADR-0121
+  charges every ``per_month`` fee for every started calendar month whatever its ``fee_kind``).
 - C: the three FundedNext Rapid Daily files drop the Rapid Pro three-day reward-cadence
   assumption and quote Rapid Daily's sentence allowing a reward every day.
 - D: the three MFFU Signature files quote only the stable no-daily-profit-cap sentence.

@@ -617,7 +617,7 @@ phases:
       participant profile shows a new No Activation Fee Trading Combine purchase with the DLL
       selected at purchase; the primary keeps the higher list price because eligibility is never
       assumed (ADR-0107 promotion amendment). fee_kind is monthly so the subscription and its
-      discount recur for every started calendar month (v2 used evaluation, which charged it once).'
+      discount recur for every started calendar month.'
     fee_kind: monthly
     amount_usd: '95'
     when: per_month

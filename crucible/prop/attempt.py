@@ -765,27 +765,60 @@ def _fees(
     passed: bool,
     resets_purchased: int,
 ) -> FeeBreakdown:
-    """Attempt costs by kind.
+    """Attempt costs by ``when`` and kind (ADR-0107, ADR-0121).
 
-    A monthly subscription is charged for every calendar month STARTED while the attempt is
-    alive: from the purchase month up to and including the month of the attempt's terminal event
-    (``end``, the trade date the attempt failed, passed, timed out or reached its horizon), and
-    never for a month after it. An attempt that dies on its first session therefore pays one
-    month, not one per month of the analyst's horizon (ADR-0107, amendment of 2026-11-27, F14).
+    ``when`` decides when and how often a fee is charged, never ``fee_kind``:
+
+    - ``at_start``: once, whether or not the attempt passes;
+    - ``at_pass``: once, only when the attempt passed;
+    - ``per_month``: for every calendar month STARTED while the attempt is alive, from the
+      purchase month up to and including the month of its terminal event (``end``, the trade date
+      the attempt failed, passed, timed out or reached its horizon), and never for a month after
+      it (ADR-0107, amendment of 2026-11-27, F14). An attempt that dies on its first session pays
+      one month, not one per month of the analyst's horizon;
+    - ``on_reset``: once per reset bought by the attempt policy.
+
+    A ``per_month`` fee is reported in ``monthly_usd`` whatever its ``fee_kind``. The other
+    buckets follow ``fee_kind`` (evaluation, activation, monthly, reset). A ``when`` or
+    ``fee_kind`` outside those values raises: it never falls into a default bucket.
     """
     months = max(1, (end.year - start.year) * 12 + (end.month - start.month) + 1)
     evaluation = activation = monthly = reset = Decimal(0)
     for phase in ruleset.phases:
         for fee in phase.fees:
-            if fee.fee_kind == "monthly":
+            when: str = fee.when
+            fee_kind: str = fee.fee_kind
+            if when == "per_month":
                 monthly += fee.amount_usd * months
-            elif fee.fee_kind == "reset":
-                reset += fee.amount_usd * resets_purchased
-            elif fee.fee_kind == "activation":
-                if passed:
-                    activation += fee.amount_usd
+                continue
+            if when == "at_start":
+                charge = fee.amount_usd
+            elif when == "at_pass":
+                if not passed:
+                    continue
+                charge = fee.amount_usd
+            elif when == "on_reset":
+                charge = fee.amount_usd * resets_purchased
             else:
-                evaluation += fee.amount_usd
+                msg = (
+                    f"fee {fee.rule_id} declares when={when!r}; expected at_start, at_pass, "
+                    "per_month or on_reset"
+                )
+                raise ConfigurationError(msg)
+            if fee_kind == "evaluation":
+                evaluation += charge
+            elif fee_kind == "activation":
+                activation += charge
+            elif fee_kind == "monthly":
+                monthly += charge
+            elif fee_kind == "reset":
+                reset += charge
+            else:
+                msg = (
+                    f"fee {fee.rule_id} declares fee_kind={fee_kind!r}; expected evaluation, "
+                    "activation, monthly or reset"
+                )
+                raise ConfigurationError(msg)
     return FeeBreakdown(
         evaluation_usd=evaluation,
         activation_usd=activation,
@@ -1417,7 +1450,7 @@ def simulate_attempt(
     passed = outcome == "pass"
     practical = practical_eligibility(ruleset, execution_mode)
     fee_breakdown = _fees(
-        ruleset,
+        promoted_ruleset,
         start_trade_date,
         fee_end,
         passed=passed,
