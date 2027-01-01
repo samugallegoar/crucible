@@ -112,7 +112,12 @@ class OrderSubmitter(Protocol):
         ...
 
     def submit_oco(self, first: OrderSpec, second: OrderSpec) -> tuple[OrderId, OrderId]:
-        """Two live orders where a full fill of one cancels the other."""
+        """Two live orders on the SAME side where a fill of one cancels the other.
+
+        An opposite-side pair is refused (``ConfigurationError``): the adverse-leg rule
+        compares signed cash flow and would always execute the buy leg. A breakout straddle is
+        two separate orders, not an OCO.
+        """
         ...
 
     def submit_oto(self, first: OrderSpec, then: OrderSpec) -> tuple[OrderId, OrderId]:

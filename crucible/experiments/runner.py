@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
 import polars as pl
@@ -64,6 +64,7 @@ from crucible.experiments.config import (
     RiskConfig,
     canonical_yaml,
     config_hash,
+    derive_config,
 )
 from crucible.experiments.provenance import (
     dataset_roles,
@@ -250,7 +251,10 @@ def _compute_code_fingerprint() -> str:
     between two runs of the same config is visible to the overwrite guard (ADR-0079). It is
     best effort: a checkout that git cannot read, or no checkout at all, gives ``"unknown"``
     (the guard then falls back to commit + dirty). ``git`` does not diff untracked files, so a
-    brand-new untracked strategy file is represented by its path, not its contents.
+    brand-new untracked strategy file is represented by its path, not its contents. The three
+    git outputs are hashed as raw bytes, never decoded: a diff can carry bytes the console code
+    page or UTF-8 cannot decode, which used to raise UnicodeDecodeError (or truncate the diff on
+    Windows) instead of returning a fingerprint.
 
     Three git subprocesses per call (~0.15 s here): a run calls this once, a test session with
     ~150 backtests calls it 150 times, which is why the harness pins it (``CODE_FINGERPRINT_ENV``).
@@ -261,25 +265,26 @@ def _compute_code_fingerprint() -> str:
             continue
         try:
             commit = subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
+                ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, check=True
             ).stdout.strip()
             status = subprocess.run(
                 ["git", "status", "--porcelain"],
                 cwd=root,
                 capture_output=True,
-                text=True,
                 check=True,
             ).stdout
             diff = subprocess.run(
                 ["git", "diff", "HEAD", "--binary"],
                 cwd=root,
                 capture_output=True,
-                text=True,
                 check=True,
             ).stdout
         except (OSError, subprocess.CalledProcessError):
             continue
-        return sha256(f"{commit}\n{status}\n{diff}".encode()).hexdigest()
+        # bytes, never decoded text: a tracked file can carry bytes the console code page (or
+        # UTF-8) cannot decode, and decoding raised UnicodeDecodeError or truncated the diff
+        # into a wrong-but-looking-valid fingerprint
+        return sha256(b"\n".join((commit, status, diff))).hexdigest()
     return "unknown"
 
 
@@ -1162,19 +1167,20 @@ def _derived_scenario_config(config: ExperimentConfig, scenario: str) -> Experim
     the scenario table cleared. Re-validated from scratch so every config
     rule still holds; a different config ⇒ a different experiment id."""
     override = config.execution.scenarios[scenario]
-    execution = config.execution.model_dump(mode="python")
-    execution["scenarios"] = {}
-    for slot in ("spread", "latency", "slippage", "commission", "participation"):
-        value = getattr(override, slot)
-        if value is not None:
-            execution[slot] = value.model_dump(mode="python")
-            if slot == "slippage":
-                execution["slippage_bps"] = 0.0
-            if slot == "commission":
-                execution["commission_bps"] = 0.0
-    dumped = config.model_dump(mode="python")
-    dumped["execution"] = execution
-    return ExperimentConfig.model_validate(dumped)
+
+    def edit(raw: dict[str, object]) -> None:
+        execution = cast("dict[str, object]", raw.setdefault("execution", {}))
+        execution["scenarios"] = {}
+        for slot in ("spread", "latency", "slippage", "commission", "participation"):
+            value = getattr(override, slot)
+            if value is not None:
+                execution[slot] = value.model_dump(mode="python")
+                if slot == "slippage":
+                    execution["slippage_bps"] = 0.0
+                if slot == "commission":
+                    execution["commission_bps"] = 0.0
+
+    return derive_config(config, edit)
 
 
 def run_with_scenarios(config: ExperimentConfig, artifacts_root: Path) -> list[ScenarioOutcome]:
