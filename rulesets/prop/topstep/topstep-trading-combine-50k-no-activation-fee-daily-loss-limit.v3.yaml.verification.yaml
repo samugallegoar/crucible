@@ -1,0 +1,36 @@
+confirmation_note: batch confirmation of 6 ruleset(s) in one interactive TTY session;
+  batch digest 03ac2147a6508fbd35df6895edca4a794c1afe44e987dd2adfc373f2cd8c7f78
+confirmed_at: '2027-01-01T21:22:37.809455Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2027-01-01
+rules_checked:
+- evaluation.maximum_loss_limit
+- evaluation.maximum_position_size
+- evaluation.flat_by_1510_ct
+- evaluation.daily_loss_limit
+- evaluation.tier1_news_equity_index_minis
+- evaluation.tier1_news_micro_contract_caps
+- evaluation.unfair_technology
+- evaluation.sim_fill_exploitation
+- evaluation.trade_outside_best_bid_offer
+- evaluation.coordinated_and_copy_trading
+- evaluation.account_stacking
+- evaluation.automated_trading_through_the_api
+- evaluation.no_api_trading_in_the_live_funded_account
+- evaluation.high_frequency_trading_prohibited
+- evaluation.orders_originate_on_the_personal_device
+- evaluation.no_order_entry_from_a_vps_vpn_or_remote_server
+- evaluation.the_algorithm_remains_subject_to_every_rule
+- evaluation.profit_target
+- evaluation.consistency_target
+- evaluation.minimum_trading_days
+- evaluation.combine_subscription
+- funded.maximum_loss_limit
+- funded.daily_loss_limit
+- funded.payout_standard
+- funded.flat_by_1510_ct
+- funded.tier1_news_equity_index_minis
+- funded.tier1_news_micro_contract_caps
+- funded.xfa_inactivity
+- funded.xfa_max_contracts
+ruleset_sha256: ad7cc8e596e9fcaeb973d40ca7391f8371efa04587020f5969bb92b7cd045d01
+status: verified

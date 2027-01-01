@@ -51,3 +51,12 @@ moved: every `summary_sha256` and every `evaluation_id` is unchanged, so no pinn
 statistic moved; `payout_funded_pass_manual` is byte-identical. Earlier attempts of those cases
 recorded a bar-close breach time (or missed a realised intraday high-water mark) and were produced
 by buggy code.
+
+2027-01-01: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for
+the prop-statistics bugfixes (ADR-0128 and the CHANGELOG entry "Fixed: prop statistics on
+attempts"): every verdict's `compared.window_years` now uses inclusive calendar days in
+calendar-year arithmetic on the effective window, and the `dll_news_manual` scenario builds its
+coverage from the attempts (the covered news rule is modeled, so its evaluation_status becomes
+`complete` and the spurious material-rule reason leaves the summary). `attempts_sha256`,
+`stress_sha256` and `evaluation_id` are unchanged in every case. Regenerated with
+`uv run pytest tests/golden/test_prop_evaluation_golden.py --regen-golden`.

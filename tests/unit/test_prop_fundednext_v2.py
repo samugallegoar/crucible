@@ -582,28 +582,27 @@ def test_the_inactivity_pause_is_recorded_and_direct_carries_the_weekly_wording(
             assert _rule(ruleset, rule_id, phase_id).max_gap == 30
 
 
-def test_confirm_review_selects_the_3_unconfirmed_latest_files_and_skips_the_12_verified() -> None:
+def test_confirm_review_selects_nothing_and_skips_the_15_verified_latest_files() -> None:
     root = ROOT / "rulesets" / "prop"
     plan = prepare_batch(firm="fundednext", root=root)
-    unconfirmed = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
-    assert {entry.path.name for entry in plan.pending} == {
-        f"{ruleset_id}.v3.yaml" for ruleset_id in unconfirmed
-    }
-    assert len(plan.pending) == 3
-    assert {entry.path.name for entry in plan.skipped} == {
-        f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED if ruleset_id not in unconfirmed
-    } | {f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")}
-    assert len(plan.skipped) == 12
+    daily = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
+    assert plan.pending == ()
+    assert {entry.path.name for entry in plan.skipped} == (
+        {f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED if ruleset_id not in daily}
+        | {f"{ruleset_id}.v3.yaml" for ruleset_id in daily}
+        | {f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")}
+    )
+    assert len(plan.skipped) == 15
     assert {item.path.name for item in plan.left_out} == {
         f"{ruleset_id}.v1.yaml" for ruleset_id in EXPECTED
-    } | {f"{ruleset_id}.v2.yaml" for ruleset_id in unconfirmed}
+    } | {f"{ruleset_id}.v2.yaml" for ruleset_id in daily}
     assert len(plan.left_out) == 15
     out = StringIO()
     result = confirm_batch(firm="fundednext", root=root, stdout=out, review_only=True)
     text = out.getvalue()
     assert result.written == ()
-    assert "batch review: firm FundedNext, 3 ruleset(s)" in text
-    assert "Skipped (already verified): 12" in text
+    assert "batch review: firm FundedNext, 0 ruleset(s)" in text
+    assert "Skipped (already verified): 15" in text
     assert "Left out (superseded): 15 file(s)" in text
     assert "fundednext-futures-flex-50k v1" in text
 

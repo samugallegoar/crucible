@@ -18,11 +18,14 @@
 # C7e.
 #
 #   calendar      the start date's year and quarter (2024, 2024Q1, ...).
-#   regime        the causal volatility regime: the realized volatility of daily
-#                 settlement-to-settlement log returns over `vol_lookback` trade dates (ending the
-#                 day BEFORE the start) as an EXPANDING tercile (low/mid/high). Never a full-sample
+#   regime        the causal volatility regime: the realized volatility of the daily
+#                 settlement-to-settlement log returns over the last `vol_lookback` daily closes
+#                 ending the day BEFORE the start (that is, `vol_lookback - 1` returns spanning
+#                 `vol_lookback` closes) as an EXPANDING tercile (low/mid/high). Never a full-sample
 #                 percentile: that would look ahead. `warmup` when the expanding history has fewer
-#                 than `regime_warmup` values.
+#                 than `regime_warmup` values. Each dimension's `enabled: false` removes that
+#                 dimension from the artifact and the report (and `session.enabled: false` removes
+#                 the session-of-fails block).
 #   trend         the causal trend regime: the sign of the log return over `trend_lookback` trade
 #                 dates ending the day before the start (up/down), or `flat` when the absolute
 #                 return is below `trend_flat_bps`. `warmup` applies as in the regime.
