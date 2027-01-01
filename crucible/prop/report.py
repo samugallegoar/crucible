@@ -70,8 +70,10 @@ def _pct(value: object) -> str:
 
 
 def _interval_text(interval: Mapping[str, object]) -> str:
-    if interval.get("status") != "available":
-        return f"unavailable ({interval.get('reason') or 'no reason recorded'})"
+    status = interval.get("status")
+    if status != "available":
+        shown = status if isinstance(status, str) and status else "unavailable"
+        return f"{shown} ({interval.get('reason') or 'no reason recorded'})"
     return f"{_pct(interval.get('low'))} .. {_pct(interval.get('high'))}"
 
 
@@ -250,14 +252,20 @@ def _cuts_section(summary: Mapping[str, object]) -> list[str]:
                 f"{cut.get('dominant_failure_rule') or '-'} |"
             )
         lines.append("")
-    session = _mapping(cuts["session_fails"], "cuts.session_fails")
+    session_entry = cuts.get("session_fails")
+    if isinstance(session_entry, dict):
+        session = _mapping(session_entry, "cuts.session_fails")
+        lines.extend(
+            [
+                "### Session of fails",
+                "",
+                f"RTH {session['rth']} · ETH {session['eth']} · non-fails "
+                f"{session['non_fails']} · total fails {session['total_fails']}.",
+                "",
+            ]
+        )
     lines.extend(
         [
-            "### Session of fails",
-            "",
-            f"RTH {session['rth']} · ETH {session['eth']} · non-fails {session['non_fails']} · "
-            f"total fails {session['total_fails']}.",
-            "",
             "These cuts are multiple comparisons and overlapping attempts make neighbouring cuts "
             "dependent; every cut inherits the baseline's labels and none of them is a separate "
             "result.",
@@ -269,7 +277,7 @@ def _cuts_section(summary: Mapping[str, object]) -> list[str]:
 def _cash_section(primary: Mapping[str, object]) -> list[str]:
     cash = _mapping(primary["cash"], "scenarios[0].cash")
     value = cash.get("mean_net_cash_usd")
-    if value is None:
+    if cash.get("status") == "unavailable" or value is None:
         shown = "not reported (no complete start or an unpriced cost)"
     else:
         shown = f"${float(str(value)):,.2f}"

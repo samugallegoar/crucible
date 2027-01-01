@@ -8,6 +8,72 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: prop statistics on attempts (2027-01-01)
+- **Scenario rule coverage comes from the attempts.** `futures_prop._scenario_summary` now builds
+  the scenario's coverage with `coverage.attempt_coverage` over the attempts' own coverage rows: a
+  rule is modeled only when EVERY attempt modeled it, and an attempt without coverage keeps its
+  reason and materiality. A news rule the economic calendar covers in every attempt is now
+  modeled (`evaluation_status: complete`), so its probability reasons, warnings and the verdict no
+  longer accuse it; a rule uncovered in any attempt (or an event type the calendar lacks) stays
+  material with the coverage reason (`the economic calendar does not cover the attempt period` is
+  now in the unmodeled row's description).
+- **The verdict blocks on coverage-unmodeled material/critical rules too.**
+  `prop_verdict` adds `material_rule_unmodeled` whenever `evaluation_status` is
+  `conditional_on_modeled_rules` or `blocked` (as well as when the materiality input names
+  material/critical), matching ADR-0114 section 7; a covered news rule no longer blocks.
+- **The verdict measures the effective window.** `_verdict_inputs` passes the same effective start
+  and end dates as the null-reference match keys (`plan.start_dates[0]`, `plan.trade_dates[-1]`),
+  not the requested window (`summary.json["window"]` still records the request). ADR-0128.
+- **Window length is inclusive calendar days in calendar-year arithmetic.** `verdict._years` now
+  uses one definition: both endpoints included, a calendar year is the anniversary of the start
+  (29 February clamps to 28 February), exactly one year is `1.0` and two are `2.0`, one day less is
+  below the boundary; no 365.25 divisor or tolerance. `very_short_sample`/`short_sample` follow.
+  ADR-0128.
+- **No cash number or interval beside `cash.status: unavailable`.** A stress cell now reports
+  `mean_net_cash_usd = null`, `mean_net_cash_change_usd = null` and the baseline's unavailable cash
+  interval when the baseline's cash is unavailable; the scenario's `funded.mean_net_cash_usd` is
+  null in the same case; `prop_report` and the CLI text never render a stored number beside an
+  unavailable status.
+- **Null-reference documents are checked at load.** `load_null_reference` refuses a stored
+  `null_bar` that is not the maximum over its cells, a `null_bar_cell` that names no cell or does
+  not reach the bar, `risks`/`seeds` that do not match the cells' distinct values in first-seen
+  order, and a malformed or reversed window, with the values and the `crucible futures prop-null`
+  rebuild command. References built by `run_prop_null_reference` still load.
+- **Cuts `enabled: false` removes the dimension.** `PropCuts.active_dimensions()` drives the
+  tally, `check_partition`, `summary.json["cuts"]["dimensions"]`, `prop_cuts.parquet` and the
+  report; `session.enabled: false` omits the `session_fails` block (and the report's session
+  section, and the CLI's session lines). All-enabled output is unchanged.
+- **Trend warm-up counts only prior dates with a trend value.** `trend_labels` uses
+  `k - trend_lookback - 1` admissible prior values (a trend value exists at `j >=
+  trend_lookback + 1`), so one boundary date is `warmup` instead of a regime cut. The unit test's
+  hand calculation is corrected next to it.
+- **The report prints `insufficient` as such.** `_interval_text` renders the artifact's interval
+  status verbatim (`available`/`unavailable`/`insufficient`) with its reason instead of calling
+  every non-available interval `unavailable`.
+- **The `cost_upper_bound` flag states the direction correctly.** A ceiling on costs means real
+  costs can only be LOWER (net cash can only rise), never "worse"; the flag text now says so. The
+  same inverted docstring remains in `crucible/prop/costs.py` (`UPPER_BOUND_CASH_LABEL`), outside
+  this change's files, for its owner to correct.
+- **`vol_lookback` wording.** The schema description, `docs/modules/prop.md`, `docs/USAGE.md` and
+  `examples/futures/prop_cuts.yaml` now state that the labeler uses `vol_lookback` daily settlement
+  closes and `vol_lookback - 1` returns; the code is unchanged. ADR-0113 amendment 2027-01-01.
+- **Impact:** no config field or evaluation id moves. `summary.json` changes for every prop
+  evaluation (`verdict.compared.window_years` and the verdict blocker/flag at window boundaries;
+  scenarios re-pin in the golden fixture with `attempts_sha256`, `stress_sha256` and `evaluation_id`
+  unchanged). Published verdicts on a requested window crossing a year boundary with a shorter
+  effective sample can gain `very_short_sample` (worse for the trader); exact calendar-year windows
+  lose a spurious `very_short_sample`/`short_sample`; a covered news rule loses a spurious
+  `material_rule_unmodeled`/conditional status, an uncovered one gains the required blocker;
+  unavailable-cash stress cells and funded means become null (never a misleading number); cuts
+  with a disabled dimension shrink to the requested set.
+- **Tests/docs:** new `tests/unit/test_prop_coverage.py`; new cases in
+  `tests/unit/test_prop_verdict.py`, `tests/unit/test_prop_cuts_grid.py`,
+  `tests/integration/test_futures_prop.py`, `tests/integration/test_prop_cuts.py`,
+  `tests/integration/test_prop_stress.py`, `tests/integration/test_prop_verdict_wiring.py`; golden
+  `prop_evaluation_golden.json` re-pinned with the reason above (fixtures README line);
+  `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`,
+  `docs/adr/0113-prop-pass-cuts.md` amendment, ADR-0128, `examples/futures/prop_cuts.yaml`.
+
 ### Fixed: derived configs keep an unset `periods_per_year` unset (2026-10 audit, M5 follow-up)
 - **Engine bugfix:** every place that derives one `ExperimentConfig` from another — sensitivity
   sweeps, `optimize_1d` (event and vectorized), `walk_forward`, `perturb_execution` /

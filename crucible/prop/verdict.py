@@ -22,7 +22,8 @@ Thresholds (named here so the docs and the tests cite one place):
   ``1 - ALPHA / max(1, effective_trials)``.
 - ``MIN_INDEPENDENT_ATTEMPTS`` 30: fewer overlapping-independent attempts is too few starts.
 - ``MIN_START_YEARS`` 2.0: a shorter window is a flag; below ``VERY_SHORT_START_YEARS`` 1.0 it is a
-  blocker.
+  blocker. The window is the evaluation's effective window, measured in inclusive calendar days
+  and calendar years (one calendar year is 1.0, two are 2.0; no tolerance).
 - ``ETH_FAIL_SHARE`` 2/3 with at least ``MIN_FAILS_FOR_ETH_SESSION`` 20 fails: a fail concentration
   flag, never a blocker.
 - The null bar is the maximum over the null reference's cells (``crucible.prop.null_reference``).
@@ -210,9 +211,34 @@ class PropVerdict:
         }
 
 
+def _add_calendar_years(day: dt.date, years: int) -> dt.date:
+    """The date ``years`` calendar years after ``day``; 29 February clamps to 28 February."""
+    year = day.year + years
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return dt.date(year, 2, 28)
+
+
 def _years(start: dt.date, end: dt.date) -> float:
-    """Calendar years spanned by a window (365.25 days, the same unit the product summary uses)."""
-    return (end - start).days / 365.25
+    """Calendar years spanned by the inclusive window ``[start, end]``.
+
+    One definition in one place: the window includes both endpoints, and a year is a calendar year,
+    so exactly one calendar year (``start`` through the day before its anniversary) is ``1.0`` and
+    two are ``2.0``, in a leap year or not. The fractional part counts the inclusive days since the
+    last anniversary over the days to the next one. No day-count tolerance is added.
+    """
+    if end < start:
+        return 0.0
+    end_exclusive = end + dt.timedelta(days=1)
+    whole = 0
+    while _add_calendar_years(start, whole + 1) <= end_exclusive:
+        whole += 1
+    base = _add_calendar_years(start, whole)
+    nxt = _add_calendar_years(start, whole + 1)
+    if end_exclusive == base:
+        return float(whole)
+    return whole + (end_exclusive - base).days / (nxt - base).days
 
 
 def _adjusted_interval(
@@ -257,7 +283,7 @@ def _flags(i: PropVerdictInputs, uneven_regimes: list[str]) -> list[Flag]:
             _flag(
                 "cost_upper_bound",
                 "The cost assumption states ceilings, so the cash statistic is a lower bound: "
-                "real costs can only be worse, never better.",
+                "real costs can only be lower, never higher (the net cash can only rise).",
             )
         )
     if i.cash_status == "unavailable":
@@ -334,7 +360,9 @@ def _blockers(
         blockers.add("null_not_assessed")
     if i.ruleset_unverified:
         blockers.add("ruleset_unverified")
-    if any(materiality in _MATERIAL for materiality in i.unmodeled_materialities):
+    if any(materiality in _MATERIAL for materiality in i.unmodeled_materialities) or (
+        i.evaluation_status in ("conditional_on_modeled_rules", "blocked")
+    ):
         blockers.add("material_rule_unmodeled")
     if i.eligibility_status == "blocked_by_compliance":
         blockers.add("blocked_by_compliance")

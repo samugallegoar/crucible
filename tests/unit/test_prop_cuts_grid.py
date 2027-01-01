@@ -20,6 +20,7 @@ from crucible.data.continuous import calendar_for
 from crucible.prop.cuts import (
     ALL_DIMENSIONS,
     CutObservation,
+    RegimeCut,
     check_partition,
     load_prop_cuts,
     regime_labels,
@@ -126,23 +127,55 @@ def test_the_volatility_regime_warmup_and_terciles_are_hand_computed():
 
 
 def test_the_trend_regime_is_hand_computed():
-    """up/down/flat on the sign of the lookback log return, with the same warmup floor."""
+    """up/down/flat on the sign of the lookback log return, with the same warmup floor.
+
+    Hand calculation with ``trend_lookback = 2`` and ``regime_warmup = 2``: a trend value exists
+    at index j only when ``j >= trend_lookback + 1 = 3`` (ret(j) = ln(close[j-1]/close[j-3])), so
+    the prior valid trend values before index k are ``j in [3, k)``:
+    - k=0,1,2,3: fewer than 2 prior values (0,0,0,0) -> warmup;
+    - k=4: only j=3 -> 1 value < 2 -> warmup;
+    - k=5: j=3,4 -> 2 values -> ret(5) = ln(104/102) = 1.94% > 10 bps -> up;
+    - k=6: ret(6) = ln(105/103) = 1.92% -> up;
+    - k=8: ret(8) = ln(105.02/105) = 0.019% < 10 bps -> flat;
+    - k=9: ret(9) = ln(105.03/105.01) = 0.019% < 10 bps -> flat;
+    - k=10: ret(10) = ln(104.9/105.02) = -0.114% -> down.
+    """
     prices = [100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 105.01, 105.02, 105.03, 104.9, 104.8]
     closes = _closes(prices)
     labels = trend_labels(closes, trend_lookback=2, trend_flat_bps=10.0, regime_warmup=2)
     dates = closes["trade_date"].to_list()
     assert labels[dates[0]] == "warmup"
     assert labels[dates[1]] == "warmup"
-    assert labels[dates[2]] == "warmup"  # history_count 0 < 2
-    assert labels[dates[3]] == "warmup"  # history_count 1 < 2
-    # k=4: history_count 2; ret = ln(104/102) > 0 -> up
-    assert labels[dates[4]] == "up"
-    # k=6: ret = ln(105.01/104) small but >= 10bps? ln(105.01/104) ~ 0.0096 -> up
-    assert labels[dates[6]] == "up"
-    # k=9: ret = ln(105.03/105.01) ~ 1.9bps < 10bps -> flat
-    assert labels[dates[9]] == "flat"
-    # k=10: ret = ln(104.9/105.02) ~ -11bps -> down
-    assert labels[dates[10]] == "down"
+    assert labels[dates[2]] == "warmup"  # no prior trend value
+    assert labels[dates[3]] == "warmup"  # no prior trend value (this date is the first one)
+    assert labels[dates[4]] == "warmup"  # only j=3 before it: 1 < regime_warmup=2
+    assert labels[dates[5]] == "up"  # j=3,4 before it: 2 values; ln(104/102) > 0
+    assert labels[dates[6]] == "up"  # ln(105/103) > 0
+    assert labels[dates[7]] == "up"  # ln(105.01/104) ~ 96 bps > 10 bps
+    assert labels[dates[8]] == "flat"  # ln(105.02/105) ~ 1.9 bps < 10 bps
+    assert labels[dates[9]] == "flat"  # ln(105.03/105.01) ~ 1.9 bps < 10 bps
+    assert labels[dates[10]] == "down"  # ln(104.9/105.02) ~ -11.4 bps
+
+
+def test_the_trend_warmup_counts_only_prior_dates_that_have_a_trend_value() -> None:
+    """The warmup gate is the count of prior admissible trend values, never k - lookback."""
+    prices = [100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 105.01, 105.02, 105.03, 104.9, 104.8]
+    closes = _closes(prices)
+    labels = trend_labels(closes, trend_lookback=2, trend_flat_bps=10.0, regime_warmup=2)
+    dates = closes["trade_date"].to_list()
+    for k in range(len(prices)):
+        prior_values = [j for j in range(k) if j >= 3]
+        if len(prior_values) < 2:
+            assert labels[dates[k]] == "warmup", k
+        else:
+            assert labels[dates[k]] != "warmup", k
+
+
+def test_the_vol_lookback_description_names_closes_and_returns() -> None:
+    """The code keeps vol_lookback closes / vol_lookback - 1 returns; the schema says so."""
+    description = RegimeCut.model_fields["vol_lookback"].description or ""
+    assert "vol_lookback - 1" in description
+    assert "closes" in description
 
 
 def test_the_session_label_is_handled_across_a_dst_change():

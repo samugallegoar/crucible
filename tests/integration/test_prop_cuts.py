@@ -10,6 +10,7 @@ never a thin-sample number.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import polars as pl
@@ -24,11 +25,15 @@ from crucible.experiments.futures_prop import (
 )
 from crucible.prop.cuts import (
     PROBABILITY_DIMENSIONS,
+    CalendarCut,
     PropCuts,
     RegimeCut,
+    RollCut,
+    SessionCut,
     TrendCut,
     prop_cuts_sha256,
 )
+from crucible.prop.report import prop_report
 from tests.integration.test_futures_prop import (
     build_store as _shared_store,
 )
@@ -133,6 +138,110 @@ def test_the_session_cut_reports_the_fails_by_session(store: Path, tmp_path: Pat
     assert session["rth"] + session["eth"] == total_fails
     assert session["non_fails"] + total_fails == result.summary["scenarios"][0]["starts"]
     assert session["total_fails"] == total_fails
+
+
+def test_disabled_dimensions_are_removed_from_the_artifact_and_the_report(
+    store: Path, tmp_path: Path
+) -> None:
+    """Every ``enabled: false`` removes its dimension from the artifact and the report."""
+    cuts = PropCuts(
+        min_attempts=2,
+        regime_warmup=2,
+        calendar=CalendarCut(enabled=False),
+        regime=RegimeCut(enabled=False, vol_lookback=2),
+        trend=TrendCut(enabled=False, trend_lookback=2, trend_flat_bps=10.0),
+        session=SessionCut(enabled=False),
+        roll=RollCut(enabled=False),
+    )
+    result = _evaluate(tmp_path / "off", store, cuts)
+    block = result.summary["cuts"]
+    assert isinstance(block, dict)
+    assert block["dimensions"] == []
+    assert "session_fails" not in block
+    frame = pl.read_parquet(result.evaluation_dir / CUTS_RESULT_FILE)
+    assert frame.height == 0
+    assert set(frame.columns) == set(PROP_CUTS_SCHEMA)
+    report = prop_report(result.summary, None)
+    for heading in (
+        "### calendar_year",
+        "### calendar_quarter",
+        "### regime",
+        "### trend",
+        "### roll_spans",
+        "### roll_days",
+        "### Session of fails",
+    ):
+        assert heading not in report
+    manifest = json.loads((result.evaluation_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["cuts"]["dimensions"] == []
+
+
+def test_disabling_one_dimension_leaves_the_other_enabled_dimensions(
+    store: Path, tmp_path: Path
+) -> None:
+    """Disabling the session cut removes only the session block; calendar off removes both
+    calendar dimensions and keeps the other four probability dimensions."""
+    session_off = PropCuts(
+        min_attempts=2,
+        regime_warmup=2,
+        regime=RegimeCut(vol_lookback=2),
+        trend=TrendCut(trend_lookback=2, trend_flat_bps=10.0),
+        session=SessionCut(enabled=False),
+    )
+    result = _evaluate(tmp_path / "session-off", store, session_off)
+    block = result.summary["cuts"]
+    assert [entry["dimension"] for entry in block["dimensions"]] == list(PROBABILITY_DIMENSIONS)
+    assert "session_fails" not in block
+    report = prop_report(result.summary, None)
+    assert "### Session of fails" not in report
+    assert "### regime" in report
+
+    calendar_off = PropCuts(
+        min_attempts=2,
+        regime_warmup=2,
+        calendar=CalendarCut(enabled=False),
+        regime=RegimeCut(vol_lookback=2),
+        trend=TrendCut(trend_lookback=2, trend_flat_bps=10.0),
+    )
+    other = _evaluate(tmp_path / "calendar-off", store, calendar_off)
+    block = other.summary["cuts"]
+    assert [entry["dimension"] for entry in block["dimensions"]] == [
+        "regime",
+        "trend",
+        "roll_spans",
+        "roll_days",
+    ]
+    assert block["session_fails"]["total_fails"] == other.summary["scenarios"][0]["counts"]["fail"]
+    report = prop_report(other.summary, None)
+    assert "### calendar_year" not in report
+    assert "### regime" in report
+
+
+def test_all_dimensions_enabled_reports_every_dimension_and_session(
+    store: Path, tmp_path: Path
+) -> None:
+    """The default file (all enabled) keeps all six probability dimensions and session block."""
+    result = _evaluate(tmp_path / "on", store, _cuts())
+    block = result.summary["cuts"]
+    assert [entry["dimension"] for entry in block["dimensions"]] == list(PROBABILITY_DIMENSIONS)
+    assert block["session_fails"]["total_fails"] == result.summary["scenarios"][0]["counts"]["fail"]
+    report = prop_report(result.summary, None)
+    assert "### Session of fails" in report
+    for dimension in PROBABILITY_DIMENSIONS:
+        assert f"### {dimension}" in report
+
+
+def test_the_report_prints_insufficient_with_its_reason_and_status(
+    store: Path, tmp_path: Path
+) -> None:
+    """A cut below ``min_attempts`` keeps the artifact's own status word, never ``unavailable``."""
+    result = _evaluate(tmp_path / "thin", store, _cuts(min_attempts=10_000))
+    report = prop_report(result.summary, None)
+    lines = [line for line in report.splitlines() if line.startswith("| 2024 |")]
+    assert len(lines) == 1
+    assert "| n/a | insufficient (" in lines[0]
+    assert "min_attempts = 10000" in lines[0]
+    assert "unavailable (" not in lines[0]
 
 
 def test_without_cuts_the_artifact_is_unchanged(store: Path, tmp_path: Path) -> None:

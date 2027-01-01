@@ -66,6 +66,7 @@ from crucible.prop.stress import (
 from crucible.validation.trial_registry import DuckDBTrialRegistry
 from tests.integration.test_futures_prop import (
     _COMPONENTS_ALL_IN,
+    _COMPONENTS_UNKNOWN,
     config,
     ct_ns,
     ruleset,
@@ -295,6 +296,72 @@ def test_every_cell_replays_the_same_starts_and_the_same_bootstrap(
         assert record["seed"] == baseline["seed"], cell["cell_id"]
         assert record["block_length"] == baseline["block_length"], cell["cell_id"]
         assert record["observations"] == baseline["observations"], cell["cell_id"]
+
+
+def test_no_cell_reports_a_cash_number_or_interval_when_cash_is_unavailable(
+    store: Path, tmp_path: Path
+) -> None:
+    """Unknown cost components leave the cash status unavailable (None); every cell follows.
+
+    Hand calculation: the synthetic ruleset declares all four components ``unknown`` and the run
+    passes no cost assumption, so every attempt's cost is unknown and ``cash.status`` is
+    ``unavailable`` with no number. A cell that multiplied the unknown cost must not report the
+    pays/fees difference as a mean net cash (it would read as $0.000000) or an available
+    interval: the baseline and every cell keep the unavailable status, a null mean, a null
+    change and the baseline's unavailable interval.
+    """
+    unknown_source = {
+        "url": "https://example.invalid/synthetic-rules",
+        "quote": "Synthetic rule value invented for a test, not a real firm's rule",
+        "snapshot_sha256": "0" * 64,
+        "retrieved_at": "2024-01-01T00:00:00+00:00",
+        "synthetic": True,
+    }
+    unknown_ruleset = ruleset(
+        (DRAWDOWN,),
+        (TARGET,),
+        commissions={
+            "status": "unknown",
+            "components": _COMPONENTS_UNKNOWN,
+            "platform": None,
+            "source": unknown_source,
+        },
+    )
+    path = write_ruleset(tmp_path / "ruleset.yaml", unknown_ruleset)
+    grid = StressGrid(
+        name="unknown-cost",
+        cost_multipliers=["1", "1.5"],
+        slippage_ticks=[0],
+        execution_delay_bars=[0],
+        joint_worst_corner=False,
+    )
+    result = run_prop_evaluation(
+        _config(),  # type: ignore[arg-type]
+        ruleset_path=path,
+        horizon_trading_days=2,
+        execution_mode="manual",
+        store_root=store,
+        artifacts_root=tmp_path / "artifacts",
+        overwrite=True,
+        stress=grid,
+    )
+    baseline = result.summary["scenarios"][0]
+    assert baseline["cash"]["status"] == "unavailable"
+    assert baseline["cash"]["mean_net_cash_usd"] is None
+    baseline_reason = baseline["cash"]["interval"]["reason"]
+    assert baseline["cash"]["interval"]["status"] == "unavailable"
+    assert baseline["funded"]["mean_net_cash_usd"] is None
+    cells = result.summary["stress"]["scenarios"][0]["cells"]  # type: ignore[index]
+    assert {cell["cell_id"] for cell in cells} == {"baseline", "cost=1.5"}
+    for cell in cells:
+        assert cell["cash"]["status"] == "unavailable", cell["cell_id"]
+        assert cell["mean_net_cash_usd"] is None, cell["cell_id"]
+        assert cell["mean_net_cash_change_usd"] is None, cell["cell_id"]
+        assert cell["cash"]["mean_net_cash_usd"] is None, cell["cell_id"]
+        assert cell["cash"]["interval"]["status"] == "unavailable", cell["cell_id"]
+        assert cell["cash"]["interval"]["low"] is None, cell["cell_id"]
+        assert cell["cash"]["interval"]["high"] is None, cell["cell_id"]
+        assert cell["cash"]["interval"]["reason"] == baseline_reason, cell["cell_id"]
 
 
 def test_the_delay_cell_replays_the_starts_and_is_reported(store: Path, tmp_path: Path) -> None:

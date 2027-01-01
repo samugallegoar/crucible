@@ -232,6 +232,80 @@ def check_match(reference: NullReference, keys: NullReferenceKeys) -> None:
         raise ConfigurationError(msg)
 
 
+def _check_consistency(reference: NullReference) -> None:
+    """Refuse a reference whose stored bar, bar cell, grid or window contradicts its cells.
+
+    The document is its own evidence: ``null_bar`` must be the maximum over its cells, the recorded
+    ``null_bar_cell`` must be a cell that reaches that bar, ``risks``/``seeds`` must name exactly
+    the distinct values of the cells (in first-seen order, as the builder writes them), and the
+    window must be two ISO dates with start <= end. Every refusal names the values and the rebuild
+    command.
+    """
+    bar, best = null_bar_of(reference.cells)
+    if reference.null_bar != bar:
+        msg = (
+            f"null_bar {reference.null_bar!r} is not the maximum pass probability over its cells "
+            f"({bar!r} at risk_fraction {best.risk_fraction!r}, seed {best.seed}); a lower stored "
+            "bar would make the verdict easier to beat. Rebuild the reference with "
+            "`crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    cell_ref = reference.null_bar_cell
+    risk = cell_ref.get("risk_fraction")
+    seed = cell_ref.get("seed")
+    if not isinstance(risk, str) or isinstance(seed, bool) or not isinstance(seed, int):
+        msg = (
+            f"null_bar_cell {cell_ref!r} must name a cell as "
+            "{'risk_fraction': <string>, 'seed': <integer>}. Rebuild the reference with "
+            "`crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    cell = next(
+        (item for item in reference.cells if item.risk_fraction == risk and item.seed == seed),
+        None,
+    )
+    if cell is None:
+        msg = (
+            f"null_bar_cell risk_fraction={risk!r}, seed={seed} names no cell of this reference; "
+            "the cell that reached the bar must be one of its cells. Rebuild the reference with "
+            "`crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    if cell.pass_probability is None or cell.pass_probability != reference.null_bar:
+        msg = (
+            f"null_bar_cell risk_fraction={risk!r}, seed={seed} has pass_probability "
+            f"{cell.pass_probability!r}, which does not reach null_bar {reference.null_bar!r}: "
+            "the recorded cell must be a cell that attained the bar. Rebuild the reference with "
+            "`crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    cell_risks = list(dict.fromkeys(item.risk_fraction for item in reference.cells))
+    if reference.risks != cell_risks:
+        msg = (
+            f"risks {reference.risks!r} do not match the cells' risk fractions {cell_risks!r}: "
+            "the declared risk grid must name exactly the cells' distinct values in first-seen "
+            "order. Rebuild the reference with `crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    cell_seeds = list(dict.fromkeys(item.seed for item in reference.cells))
+    if reference.seeds != cell_seeds:
+        msg = (
+            f"seeds {reference.seeds!r} do not match the cells' seeds {cell_seeds!r}: the "
+            "declared seed grid must name exactly the cells' distinct values in first-seen order. "
+            "Rebuild the reference with `crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+    start = _date(reference.window.start, "window start")
+    end = _date(reference.window.end, "window end")
+    if end < start:
+        msg = (
+            f"the null reference's window end {end} is before its window start {start}: the "
+            "window must be a non-empty inclusive range. Rebuild the reference with "
+            "`crucible futures prop-null`"
+        )
+        raise ConfigurationError(msg)
+
+
 def write_null_reference(path: Path, reference: NullReference) -> None:
     """Write the reference as canonical JSON (sorted keys, two-space indent, LF)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -259,13 +333,19 @@ def load_null_reference(path: Path) -> NullReference:
         )
         raise ConfigurationError(msg)
     try:
-        return NullReference.model_validate(raw)
+        reference = NullReference.model_validate(raw)
     except ValidationError as exc:
         msg = (
             f"{path} is not a null reference (`crucible futures prop-null` writes one; rebuild "
             f"it with that command): {exc}"
         )
         raise ConfigurationError(msg) from exc
+    try:
+        _check_consistency(reference)
+    except ConfigurationError as exc:
+        msg = f"{path} is an inconsistent null reference: {exc}"
+        raise ConfigurationError(msg) from exc
+    return reference
 
 
 def null_reference_schema() -> dict[str, object]:
