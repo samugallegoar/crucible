@@ -332,7 +332,7 @@ expression and evaluating its canonical form is bitwise the same (nulls included
  `free_parameters` (distinct), `parameter_references`, `optimizable_parameters` and `result`. They
  feed the degrees-of-freedom accounting of a candidate (C4b) and the report's description.
  `crucible dsl analyze` exposes these metrics (with `result` as `describe_type(result)`) and the
- pool similarity as one `dsl_analysis` CLI document (ADR-0123), calling the library functions
+ pool similarity as one `dsl_analysis` CLI document (ADR-0129), calling the library functions
  unchanged; it reads no market data and records no trial.
 
 ## Responsibility

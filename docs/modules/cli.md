@@ -23,10 +23,10 @@ futures-run document (`experiments.futures_document`, ADR-0097); `schema --kind`
 effective-trials report of C6b, ADR-0104), `prop-ruleset`, `prop-attempt`, `prop-evaluation`,
 `prop-stress`, `prop-cuts` and `prop-null-reference` (C7a/C7b/C7c/C7d/C7e,
 ADR-0106/0107/0110/0113/0114), `vault-declaration` and `vault-registration` (the holdout vault of C6c,
-ADR-0105) and `dsl-analysis` (the `crucible dsl analyze --json` document, ADR-0123).
+ADR-0105) and `dsl-analysis` (the `crucible dsl analyze --json` document, ADR-0129).
 
 `crucible dsl analyze --expression TEXT [--params FILE] [--signal-input ratio_adjusted|unadjusted]
-[--pool FILE] [--json]` is the DSL structural analysis (ADR-0123, implemented in
+[--pool FILE] [--json]` is the DSL structural analysis (ADR-0129, implemented in
 `crucible/cli/dsl_commands.py`): it calls `compile_expression`, `structural_metrics` and
 `pool_similarity` as they are, with no market data, no trial and no verdict. `--params` is a JSON
 object of `{name: number}` bindings; `--pool` is a JSON object of `{key: expression text}`. The

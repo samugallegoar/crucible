@@ -81,6 +81,40 @@ def test_the_code_fingerprint_changes_with_an_uncommitted_edit(
     assert _code_fingerprint() != before
 
 
+def test_the_code_fingerprint_reads_a_diff_that_is_not_locale_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tracked file can hold bytes the console code page cannot decode (0x81 is undefined in
+    cp1252 and is never valid UTF-8). The fingerprint hashes the raw git output; reading it as
+    text raised UnicodeDecodeError (or silently truncated the diff on Windows)."""
+    from hashlib import sha256
+
+    def raw_git(*args: str) -> bytes:
+        return subprocess.run(
+            ["git", "-C", str(checkout), *args], capture_output=True, check=True
+        ).stdout
+
+    checkout = tmp_path / "checkout"
+    _checkout(checkout)
+    monkeypatch.setattr(runner, "_resolution_root", lambda: checkout)
+    monkeypatch.delenv(runner.CODE_FINGERPRINT_ENV, raising=False)
+    before = _code_fingerprint()
+    (checkout / "module.py").write_bytes(b"VALUE = '\x81'\n")
+    expected = sha256(
+        b"\n".join(
+            (
+                raw_git("rev-parse", "HEAD").strip(),
+                raw_git("status", "--porcelain"),
+                raw_git("diff", "HEAD", "--binary"),
+            )
+        )
+    ).hexdigest()
+    after = _code_fingerprint()
+    assert len(after) == 64
+    assert after != before
+    assert after == expected
+
+
 def test_the_harness_pin_replaces_the_git_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pin is read only from the environment the test harness sets (ADR-0109): three git
     subprocesses per backtest, ~150 backtests a session, and production sees none of it."""

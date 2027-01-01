@@ -1,4 +1,4 @@
-# ADR-0123: `crucible dsl analyze` exposes structural metrics and similarity
+# ADR-0129: `crucible dsl analyze` exposes structural metrics and similarity
 
 - **Status**: accepted
 - **Date**: 2027-01-01

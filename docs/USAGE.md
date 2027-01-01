@@ -999,7 +999,7 @@ reference — and in particular a cell above 0.5 — can be noise from that tiny
 property of the firm: a firm-to-size comparison needs many more seeds than a matrix usually runs.
 Read the per-seed values and their intervals, not only the three-seed mean.
 
-## 15. Structural metrics and similarity of a DSL expression (ADR-0123)
+## 15. Structural metrics and similarity of a DSL expression (ADR-0129)
 
 `crucible dsl analyze` prints what Crucible's DSL knows about an expression's structure, with no
 market data, no artifact and no trial:

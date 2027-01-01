@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from pathlib import Path
+
 import pydantic
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from crucible.core.types import RealismLevel, RunMode
-from crucible.experiments.config import ExperimentHeader, config_hash
+from crucible.experiments.config import (
+    DataConfig,
+    ExecutionConfig,
+    ExperimentConfig,
+    ExperimentHeader,
+    NoSpreadConfig,
+    StrategyConfig,
+    config_hash,
+    derive_config,
+)
 
 
 def _header(seed: int = 42, name: str = "momentum_daily") -> ExperimentHeader:
@@ -53,3 +65,41 @@ def test_hash_is_deterministic(seed: int, name: str) -> None:
 
 def test_hash_changes_with_content() -> None:
     assert config_hash(_header(seed=1)) != config_hash(_header(seed=2))
+
+
+def _config() -> ExperimentConfig:
+    return ExperimentConfig(
+        experiment=_header(),
+        data=DataConfig(store=Path("data"), bars="bars", calendar="XNYS"),
+        strategy=StrategyConfig(
+            entrypoint="examples.trend_demo.strategy:TrendFollower", params={"lookback": 2}
+        ),
+        execution=ExecutionConfig(spread=NoSpreadConfig()),
+        initial_cash=Decimal("100000"),
+        start="2024-01-01",
+        end="2024-01-02",
+    )
+
+
+def test_derive_config_keeps_unset_fields_unset_and_union_tags_valid() -> None:
+    config = _config()
+    assert "periods_per_year" not in config.model_fields_set
+    assert config.execution.spread is not None
+    assert "type" not in config.execution.spread.model_fields_set  # defaulted union tag
+    derived = derive_config(config, lambda raw: None)
+    assert "periods_per_year" not in derived.model_fields_set
+    assert "stats_window" not in derived.execution.model_fields_set
+    assert isinstance(derived.execution.spread, NoSpreadConfig)
+    assert derived.execution.spread == config.execution.spread
+    assert config_hash(derived) == config_hash(config)
+
+
+def test_derive_config_validates_the_edit_after_pruning() -> None:
+    config = _config()
+
+    def edit(raw: dict[str, object]) -> None:
+        raw["start"] = "2023-01-01"
+
+    derived = derive_config(config, edit)
+    assert derived.start == "2023-01-01"
+    assert "periods_per_year" not in derived.model_fields_set

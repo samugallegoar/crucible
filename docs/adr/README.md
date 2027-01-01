@@ -148,6 +148,6 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0119](0119-topstep-rulesets-v2-and-balance-dependent-news-cap.md) | Topstep rulesets v2, and a balance-dependent news cap | accepted | 1. `news_restriction.cap_ladder` (engine) |
 | [0120](0120-inactivity-calendar-days-start-anchor.md) | Calendar-day inactivity counts from the phase start before the first trade | accepted | `Inactivity` receives the phase's own `start_day` when the overlay builds the evaluators (the first bar's trade date of that phase; a funded phase that begins after a pass therefore gets the first … |
 | [0121](0121-fee-timing-follows-when.md) | Fee timing follows `when`, not `fee_kind` | accepted | 1. `when` decides when and how often a fee is charged |
-| [0123](0123-dsl-analyze-command.md) | `crucible dsl analyze` exposes structural metrics and similarity | accepted | 1. Add `crucible dsl analyze` as a thin CLI command |
+| [0129](0129-dsl-analyze-command.md) | `crucible dsl analyze` exposes structural metrics and similarity | accepted | 1. Add `crucible dsl analyze` as a thin CLI command |
 
 <!-- END GENERATED: adr-index -->

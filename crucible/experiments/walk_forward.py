@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 from crucible.analytics.interfaces import MetricValue
 from crucible.core.errors import ConfigurationError
-from crucible.experiments.config import ExperimentConfig, parse_interval
+from crucible.experiments.config import ExperimentConfig, derive_config, parse_interval
 from crucible.experiments.runner import RunArtifacts, run_experiment
 from crucible.experiments.sensitivity import _derived_param_config
 
@@ -82,11 +82,14 @@ def _iso_date(ns: int) -> str:
 
 def _window(config: ExperimentConfig, start_ns: int, end_ns: int) -> ExperimentConfig:
     """The same config over another window, re-validated from scratch (a different window is a
-    different experiment id, and every config rule still applies)."""
-    dumped = config.model_dump(mode="python")
-    dumped["start"] = _iso_date(start_ns)
-    dumped["end"] = _iso_date(end_ns)
-    return ExperimentConfig.model_validate(dumped)
+    different experiment id, and every config rule still applies; ``derive_config`` keeps an
+    unset ``periods_per_year`` unset)."""
+
+    def edit(raw: dict[str, object]) -> None:
+        raw["start"] = _iso_date(start_ns)
+        raw["end"] = _iso_date(end_ns)
+
+    return derive_config(config, edit)
 
 
 def fold_windows(

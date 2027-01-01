@@ -20,7 +20,7 @@ kind of change is recorded).
   `docs/modules/cli.md`, and `tests/integration/test_futures_cli.py` (same candidate across
   window/family and different hash; parameter change moves the candidate).
 
-### Added: `crucible dsl analyze` exposes structural metrics and similarity (ADR-0123)
+### Added: `crucible dsl analyze` exposes structural metrics and similarity (ADR-0129)
 - **New command:** `crucible dsl analyze --expression TEXT [--params FILE] [--signal-input
   ratio_adjusted|unadjusted] [--pool FILE] [--json]` calls `compile_expression`,
   `structural_metrics` and `pool_similarity` as they are (no new formula, threshold, judgement,
@@ -37,9 +37,76 @@ kind of change is recorded).
 - **Docs/tests:** new `tests/unit/test_cli_dsl_analyze.py` with hand-computed metrics and
   similarity (identical, one shared subtree, disjoint, commutative swap, null vs `[]` similarity,
   param binding, bad params/pool, unknown signal input, schema validation);
-  `docs/adr/0123-dsl-analyze-command.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`,
+  `docs/adr/0129-dsl-analyze-command.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`,
   `docs/modules/cli.md`, `docs/modules/dsl.md`, `docs/COMPATIBILITY.md`. No golden fixture,
   artifact schema, config hash or existing id changes.
+
+### Changed: 19 version 3 prop rulesets confirmed by a delegated agent (ADR-0107 section 2)
+- On 2027-01-01 the owner delegated the review and `crucible prop confirm`, a third one-off time,
+  to a Claude Sonnet 5.6 agent, which found all 19 version 3 files matching the firms' public pages
+  of that day and confirmed them: `mffu` 10, `topstep` 6, `fundednext` 3. Each new sidecar names the
+  agent in `confirmed_by`. No ruleset YAML, hash or earlier sidecar changed; the verified set is now
+  105 of 374. Results of the 19 files now carry `verified`.
+- The owner-only rule is unchanged for every other ruleset, version and future confirmation.
+- **Tests/docs:** `tests/prop_verified.py` gains `THIRD_DELEGATION` and the tests that count the
+  verified set are updated; ADR-0107 section 2 records the exception.
+
+### Fixed: derived configs keep an unset `periods_per_year` unset (2026-10 audit, M5 follow-up)
+- **Engine bugfix:** every place that derives one `ExperimentConfig` from another — sensitivity
+  sweeps, `optimize_1d` (event and vectorized), `walk_forward`, `perturb_execution` /
+  `perturb_strategy_param`, the null tests and scenario fan-out — now rebuilds through ONE helper,
+  `config.derive_config(config, edit)`. It carries over only the fields the author SET, at every
+  depth, plus discriminated-union `Literal` tags (a defaulted `NoSpreadConfig().type` is union
+  identity, not a setting: plain `model_dump(exclude_unset=True)` drops it and the union refuses to
+  re-validate). `model_fields_set` therefore survives, and an unset `periods_per_year` still
+  derives from the bars exactly as the base run does. Previously each derived config dumped every
+  default and re-validated, marking the field explicitly set to the daily 252.
+- **Impact:** only intraday derived runs moved (daily configs and any config naming
+  `periods_per_year` are byte-identical, and no golden fixture changed). For a config that left
+  `periods_per_year` unset, a derived run annualized with 252 instead of
+  `252 x bars per session` (hourly XNYS: 1764): `sharpe`, `volatility` and their bootstrap
+  intervals were understated in magnitude by `sqrt(bars per session)` (hourly XNYS: factor
+  `sqrt(7)` = 2.646; a true 20.91 Sharpe was reported as 7.90), and `cagr` (and its interval)
+  was pulled toward zero because `len(returns) / periods_per_year` counted `bars per session`
+  too many years. Affected outputs: every swept/optimized trial's `metrics.json` and the sweep's
+  metric table (optimize ranking is unchanged — the same positive factor scales every point;
+  `optimize --vectorized` too); `walk_forward` fold test metrics and the summary mean/std
+  (selection unchanged); perturbed runs and the Monte Carlo stats (`perturb_execution`'s base run
+  was and is the untouched config, so its base-vs-perturbed comparison mixed factors);
+  `sensitivity_surface` values (a Sharpe-based plateau/spike drop ratio is scale-free);
+  `scenario_decay.json`/`.html` (the base run annualized correctly while every scenario did not,
+  making decay look worse); and the null tests, where the real run was annualized correctly and
+  the null runs were not (default `sharpe`: a positive real edge looked more significant than it
+  was, because the null distribution was shrunk by `sqrt(bars per session)`). Per-period Sharpe,
+  DSR/PSR and the trial registry, PBO, the reality check, max drawdown, net PnL, trades and
+  equity are unchanged. `config_hash`, the experiment id, the canonical `config.yaml` and every
+  trial-registry row do not move. Earlier derived intraday runs of those features were produced
+  by buggy code.
+- **Tests/docs:** new cases in `tests/integration/test_derived_configs.py` (an hourly XNYS sweep
+  point equals a single run, every derivation site keeps the field unset and derives 1764, an
+  explicit value stays set, and hash/id do not move) and `tests/unit/test_experiment_config.py`
+  (`derive_config` keeps nested unset fields unset and a defaulted union tag valid);
+  `docs/modules/experiments.md` and `docs/COMPATIBILITY.md` §3.
+
+### Fixed: `code_fingerprint` hashes raw git output bytes (ADR-0079)
+- `_compute_code_fingerprint` ran `git rev-parse`, `git status --porcelain` and
+  `git diff HEAD --binary` with `text=True`. A tracked file holding a byte the console code page
+  or UTF-8 cannot decode raised `UnicodeDecodeError` (and on Windows the reader thread failed
+  silently, truncating the diff into a different hash). The three outputs are now captured as
+  bytes and joined/hashed directly: the value is unchanged on ASCII trees and matches Linux on
+  non-ASCII ones. A run recorded on Windows from a non-ASCII diff under the old decoding may
+  differ once and need `--overwrite`. Test:
+  `tests/integration/test_artifact_overwrite.py::test_the_code_fingerprint_reads_a_diff_that_is_not_locale_text`;
+  `docs/modules/experiments.md`, `docs/COMPATIBILITY.md` §3 and the generated `docs/SCHEMAS.md`.
+
+### Docs: the opposite-side `submit_oco` refusal is documented where users look
+- The rule (both legs of an OCO must be on the same side; an opposite-side pair raises
+  `ConfigurationError`, so a breakout straddle is two separate orders) was only in the engine's
+  error message. It is now in `docs/modules/execution.md`, `docs/modules/orders.md`,
+  `docs/modules/strategy.md`, and the docstrings of `OrderSubmitter.submit_oco`
+  (`crucible/orders/interfaces.py`), `OrderRouting.submit_oco` /
+  `EngineOrderSubmitter.submit_oco` (`crucible/strategy/context.py`) and
+  `BacktestEngine.submit_oco` (`crucible/core/engine.py`). No behaviour change.
 
 ### Changed: 90 Apex Trader Funding v2 rulesets remove the evaluation consistency rule (follows ADR-0119)
 - **90 new v2 files** (`rulesets/prop/apex/*.v2.yaml`, all `unverified`; the 90 v1 files, the 201 v1
