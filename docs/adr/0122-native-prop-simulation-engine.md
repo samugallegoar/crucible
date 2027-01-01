@@ -226,6 +226,18 @@ and marked `@pytest.mark.slow`; the 378-variant coverage table is ~1 min 36 s an
 full matrix and mutations run in the full suite (and are the gates milestone 2 will point at the
 native engine).
 
+Honest limits of this matrix: 180 of the targeted hard-failure one-tick breach rows cross a smaller
+active threshold first (for example the Apex EOD trailing threshold is shadowed by the soft daily
+loss at a lower amount, and some phases carry two hard rules); those target variants are still
+covered by another scenario/effect in the table, but their own exact-boundary touch needs a
+multi-day path that resets the smaller daily limit between legs. The scenarios also surfaced an
+existing reference behaviour: after a payout, the `begin_bar` gap test subtracts the withdrawn
+amount twice (the overlay already adjusted the marks and `breach_prices` adjusts them again); the
+pass/first-payout scenarios keep a cushion around it and the cycle-goal scenario shows a failure
+after the first payout. This milestone does not change it (no artifact byte may move); fixing the
+Python reference or requiring native to reproduce the double subtraction is an open decision for
+milestone 2.
+
 ## Inventory (milestone 1 design note, deliverable A)
 
 This inventory is the contract milestone 2 ports. Values are exact integers after Python's
