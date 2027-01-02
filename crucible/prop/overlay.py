@@ -508,7 +508,11 @@ class PropAccountOverlay:
 
     def breach_prices(self, i: int, marks: AccountMarks) -> list[BreachPrice]:
         """Step 4: every active failure threshold's breach price, recomputed on demand."""
-        marks = self._adjusted(marks)
+        return self._breach_prices(self._adjusted(marks))
+
+    def _breach_prices(self, marks: AccountMarks) -> list[BreachPrice]:
+        """The breach prices for marks ALREADY net of withdrawals and forfeits: the adjustment is
+        applied once, by whichever public step received the ledger's marks."""
         if self.closed or marks.position == 0:
             return []
         found: list[BreachPrice] = []
@@ -994,7 +998,7 @@ class PropAccountOverlay:
         A hard breach wins over a soft one whatever the declaration order (as the fill path
         ranks them), then the most adverse reached price, then the rule id.
         """
-        breaches = self.breach_prices(marks.bar, marks)
+        breaches = self._breach_prices(marks)
         if marks.position > 0:
             reached = [b for b in breaches if marks.open_ticks <= b.price_ticks]
             reached.sort(key=lambda b: (0 if b.hard else 1, b.price_ticks, b.rule_id))

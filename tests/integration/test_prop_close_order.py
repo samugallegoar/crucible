@@ -762,3 +762,35 @@ def test_a_hard_close_breach_wins_over_a_soft_one_declared_first() -> None:
     assert overlay.breach_time_ns == close_ns
     assert not [event for event in overlay.events if event.kind == "lock"]
     assert [event.rule_id for event in overlay.events if event.kind == "breach"] == ["static"]
+
+
+def test_a_withdrawal_is_subtracted_once_in_the_gap_test_of_a_later_open() -> None:
+    """Floor 25,000 - 2,000 = 23,000. Ledger 27,500 - 3,000 withdrawn = 24,500 visible, long 1 at
+    20,000 ticks: the room is 1,500.00 = 120 ticks of 12.50, so the breach price is 19,880.
+
+    An open at 20,000 must not fail (subtracting the 3,000 twice would read 21,500 < 23,000); an
+    open at 19,881 does not fail either, and an open at 19,880 does.
+    """
+    rules: list[dict[str, object]] = [
+        {
+            "kind": "static_drawdown",
+            "rule_id": "static",
+            "amount_usd": "2000",
+            "basis": "equity",
+            "evaluated": "intraday",
+            "comparison": "<=",
+            "action": "fail",
+        }
+    ]
+    for withdrawn, forfeited in ((3_000_000_000, 0), (0, 3_000_000_000)):
+        for open_ticks, outcome in ((20_000, "running"), (19_881, "running"), (19_880, "fail")):
+            overlay = _overlay(_ruleset(rules))
+            overlay.withdrawn = withdrawn
+            overlay.forfeited = forfeited
+            marks = _marks(
+                0, 27_500_000_000, position=1, cost_basis_ticks=20_000, open_ticks=open_ticks
+            )
+            assert [b.price_ticks for b in overlay.breach_prices(0, marks)] == [19_880]
+            action = overlay.begin_bar(0, marks)
+            assert overlay.outcome == outcome, (withdrawn, forfeited, open_ticks)
+            assert (action is None) == (outcome == "running")

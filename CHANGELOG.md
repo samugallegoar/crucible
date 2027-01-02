@@ -8,6 +8,14 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: a withdrawal or forfeit was subtracted twice in the gap test (2027-01-01)
+- After a payout or a forfeited excess, `PropAccountOverlay.begin_bar` tested the bar's open against
+  breach prices computed from a balance that had the withdrawn amount removed twice, so a funded
+  account holding a position could fail (or lock) at an open it survived. The amount is now removed
+  once. Only phases with a payout or a forfeit before the bar are affected: evaluation pass rates of
+  rulesets without `forfeit_excess` do not move; funded outcomes, payouts and net cash can.
+- **Tests:** `test_prop_close_order.py::test_a_withdrawal_is_subtracted_once_in_the_gap_test_of_a_later_open`.
+
 ### Fixed: prop-account engine audit fixes (ADR-0125, ADR-0126)
 - **ADR-0125 — rule-day, inactivity, activity window, calendar limit, halt-edge flat-by.**
   The rule-day is keyed by the CME trade date of the bar's session, not by applying a reset clock
