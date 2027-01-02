@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_FLOOR, Decimal
 from types import ModuleType
 from typing import Any
@@ -408,13 +408,26 @@ def _inactivity_ge() -> Any:
     return _patch_method(rl.Inactivity, "on_new_day", mutated)
 
 
-def _time_limit_gt() -> Any:
+def _time_limit_one_day_late() -> Any:
     def mutated(self: Any, today: Any) -> bool:
         if self.rule.max_calendar_days is not None:
-            return bool((today - self.start_day).days > self.rule.max_calendar_days)
+            return bool((today - self.start_day).days > self.rule.max_calendar_days - 1)
         return bool(self.trading_days > self.rule.max_trading_days)
 
-    return _patch_method(rl.TimeLimit, "timed_out", mutated)
+    def mutated_expired(self: Any, today: Any) -> bool:
+        if self.rule.max_calendar_days is None:
+            return False
+        return bool((today - self.start_day).days > self.rule.max_calendar_days)
+
+    @contextmanager
+    def context() -> Iterator[None]:
+        with (
+            _patched(rl.TimeLimit, "timed_out", mutated),
+            _patched(rl.TimeLimit, "expired_before_session", mutated_expired),
+        ):
+            yield
+
+    return context()
 
 
 def _profit_cap_zero() -> Any:
@@ -480,6 +493,197 @@ def _breach_after_fill_soft_first() -> Any:
             self.pending_liquidation = breach
 
     return _patch_method(PropAccountOverlay, "_breach_after_fill", mutated)
+
+
+def _gap_withdrawal_double() -> Any:
+    original = PropAccountOverlay._gap_breach
+
+    def mutated(self: Any, marks: Any) -> Any:
+        if self.withdrawn:
+            marks = replace(marks, balance_micro=marks.balance_micro - self.withdrawn)
+        return original(self, marks)
+
+    return _patch_method(PropAccountOverlay, "_gap_breach", mutated)
+
+
+def _rule_day_split_holiday_halt() -> Any:
+    def mutated(self: Any, marks: Any) -> int:
+        return rl.local_day(marks.open_time_ns, self.reset_time, self.reset_tz)
+
+    return _patch_method(PropAccountOverlay, "_rule_day_key", mutated)
+
+
+def _inactivity_after_fill() -> Any:
+    original_new_day = PropAccountOverlay._new_day
+    original_fill = PropAccountOverlay.fill
+    original_end_bar = PropAccountOverlay.end_bar
+
+    def mutated_new_day(self: Any, day: int, marks: Any) -> None:
+        inactivity = self.inactivity
+        self.inactivity = []
+        try:
+            original_new_day(self, day, marks)
+        finally:
+            self.inactivity = inactivity
+        self._deferred_inactivity = True
+
+    def mutated_fill(
+        self: Any, i: int, marks: Any, quantity: int, price_ticks: int, kind: str, time_ns: int
+    ) -> None:
+        original_fill(self, i, marks, quantity, price_ticks, kind, time_ns)
+        if kind not in ("roll_close", "roll_open"):
+            self._deferred_inactivity = False
+
+    def mutated_end_bar(self: Any, i: int, marks: Any) -> Any:
+        if (
+            getattr(self, "_deferred_inactivity", False)
+            and not self.closed
+            and self._rule_day_ended(i, marks)
+        ):
+            self._deferred_inactivity = False
+            trade_date = self._trade_date(self._adjusted(marks))
+            for evaluator in self.inactivity:
+                if evaluator.on_new_day(self.day, trade_date):
+                    self._fail(evaluator.rule_id, marks, marks.open_ticks)
+                    return None
+        return original_end_bar(self, i, marks)
+
+    @contextmanager
+    def context() -> Iterator[None]:
+        with (
+            _patched(PropAccountOverlay, "_new_day", mutated_new_day),
+            _patched(PropAccountOverlay, "fill", mutated_fill),
+            _patched(PropAccountOverlay, "end_bar", mutated_end_bar),
+        ):
+            yield
+
+    return context()
+
+
+def _pass_reads_pre_forfeit() -> Any:
+    original = PropAccountOverlay._pass_action
+
+    def mutated(self: Any, marks: Any, *, at_close: bool) -> Any:
+        if self.forfeited:
+            marks = replace(marks, balance_micro=marks.balance_micro + self.forfeited)
+        return original(self, marks, at_close=at_close)
+
+    return _patch_method(PropAccountOverlay, "_pass_action", mutated)
+
+
+def _payout_reads_pre_forfeit() -> Any:
+    original = PropAccountOverlay._maybe_pay
+
+    def mutated(self: Any, raw_marks: Any) -> Any:
+        saved = self.forfeited
+        if saved:
+            self.forfeited = 0
+        try:
+            return original(self, raw_marks)
+        finally:
+            self.forfeited = saved
+
+    return _patch_method(PropAccountOverlay, "_maybe_pay", mutated)
+
+
+def _payout_group_not_reset() -> Any:
+    original = rl.Payout.apply_cycle
+
+    def mutated(self: Any, *, day: int, trading_days: int, balance: int) -> None:
+        if self.rule.payout_group is not None and self.count == 0:
+            return
+        original(self, day=day, trading_days=trading_days, balance=balance)
+
+    return _patch_method(rl.Payout, "apply_cycle", mutated)
+
+
+def _first_payout_counted_from_phase_start() -> Any:
+    original = PropAccountOverlay._maybe_pay
+
+    def mutated(self: Any, raw_marks: Any) -> Any:
+        saved = self._first_trade_date
+        self._first_trade_date = self._start_day
+        try:
+            return original(self, raw_marks)
+        finally:
+            self._first_trade_date = saved
+
+    return _patch_method(PropAccountOverlay, "_maybe_pay", mutated)
+
+
+def _reject_closes_position() -> Any:
+    original = PropAccountOverlay.admit
+
+    def mutated(self: Any, i: int, marks: Any, requested: int) -> int:
+        first_event = len(self.events)
+        allowed = original(self, i, marks, requested)
+        if len(self.events) > first_event:
+            last = self.events[-1]
+            if last.kind == "resize" and last.note == "reject":
+                self.events[-1] = replace(last, allowed=0)
+                return 0
+        return allowed
+
+    return _patch_method(PropAccountOverlay, "admit", mutated)
+
+
+def _promote_phase_only_above_cap() -> Any:
+    def mutated(self: Any, marks: Any, day_start: int) -> bool:
+        value = rl.basis_at(marks, marks.close_ticks, self.rule.basis)
+        cap = rl.micro(self.rule.amount_usd, "daily_profit_cap.amount_usd")
+        return bool(value - day_start > cap)
+
+    return _patch_method(rl.DailyProfitCap, "triggered", mutated)
+
+
+def _no_threshold_test_after_payout() -> Any:
+    original = PropAccountOverlay._maybe_pay
+    missing = object()
+
+    def mutated(self: Any, raw_marks: Any) -> Any:
+        saved = self.__dict__.get("_close_breach_action", missing)
+        self._close_breach_action = lambda marks: None
+        try:
+            return original(self, raw_marks)
+        finally:
+            if saved is missing:
+                self.__dict__.pop("_close_breach_action", None)
+            else:
+                self._close_breach_action = saved
+
+    return _patch_method(PropAccountOverlay, "_maybe_pay", mutated)
+
+
+def _close_soft_breach_first() -> Any:
+    def mutated(self: Any, evaluator: Any, breach: Any) -> tuple[int, int, str]:
+        threshold = getattr(evaluator, "threshold", None)
+        return (
+            0 if not breach.hard else 1,
+            -int(threshold) if threshold is not None else 0,
+            breach.rule_id,
+        )
+
+    @contextmanager
+    def context() -> Iterator[None]:
+        previous = PropAccountOverlay.__dict__["_breach_rank"]
+        PropAccountOverlay._breach_rank = mutated  # type: ignore[method-assign]
+        try:
+            yield
+        finally:
+            PropAccountOverlay._breach_rank = previous  # type: ignore[method-assign]
+
+    return context()
+
+
+def _ladders_read_before_payout() -> Any:
+    original = PropAccountOverlay._close_ladders
+
+    def mutated(self: Any, marks: Any) -> None:
+        if self.withdrawn:
+            marks = replace(marks, balance_micro=marks.balance_micro + self.withdrawn)
+        original(self, marks)
+
+    return _patch_method(PropAccountOverlay, "_close_ladders", mutated)
 
 
 MUTANTS: tuple[Mutant, ...] = (
@@ -602,7 +806,11 @@ MUTANTS: tuple[Mutant, ...] = (
         _flat_clock_plus_two_minutes,
     ),
     Mutant("inactivity_ge", "inactivity gap comparison >= instead of >", _inactivity_ge),
-    Mutant("time_limit_gt", "time limit comparison > instead of >=", _time_limit_gt),
+    Mutant(
+        "time_limit_one_day_late",
+        "calendar time limit expires one session late",
+        _time_limit_one_day_late,
+    ),
     Mutant("profit_cap_zero", "daily profit cap never forfeits or promotes", _profit_cap_zero),
     Mutant(
         "fee_per_side_plus_one", "commission per side one dollar too high", _fee_per_side_plus_one
@@ -612,6 +820,66 @@ MUTANTS: tuple[Mutant, ...] = (
         "breach_order_soft_first",
         "soft breach wins ties over a hard breach",
         _breach_after_fill_soft_first,
+    ),
+    Mutant(
+        "gap_withdrawal_subtracted_twice",
+        "the gap test subtracts the withdrawn amount a second time",
+        _gap_withdrawal_double,
+    ),
+    Mutant(
+        "rule_day_split_holiday_halt",
+        "a two-segment holiday session restarts the rule-day at 17:00",
+        _rule_day_split_holiday_halt,
+    ),
+    Mutant(
+        "inactivity_after_fill",
+        "inactivity is tested after a fill instead of before it",
+        _inactivity_after_fill,
+    ),
+    Mutant(
+        "pass_reads_pre_forfeit_balance",
+        "a pass condition reads the balance before the close's forfeit",
+        _pass_reads_pre_forfeit,
+    ),
+    Mutant(
+        "payout_reads_pre_forfeit_balance",
+        "a payout reads the balance before the close's forfeit",
+        _payout_reads_pre_forfeit,
+    ),
+    Mutant(
+        "payout_group_not_reset",
+        "a payout of one group path leaves the other paths' cycle stale",
+        _payout_group_not_reset,
+    ),
+    Mutant(
+        "first_payout_from_phase_start",
+        "the first-payout calendar gate counts from the phase start",
+        _first_payout_counted_from_phase_start,
+    ),
+    Mutant(
+        "reject_closes_position",
+        "a rejected size increase closes the existing position",
+        _reject_closes_position,
+    ),
+    Mutant(
+        "promote_phase_only_above_cap",
+        "promote_phase needs profit strictly above the cap",
+        _promote_phase_only_above_cap,
+    ),
+    Mutant(
+        "no_threshold_test_after_payout",
+        "a payout skips the post-payout loss-threshold test",
+        _no_threshold_test_after_payout,
+    ),
+    Mutant(
+        "close_soft_breach_first",
+        "a soft close breach wins over a hard one",
+        _close_soft_breach_first,
+    ),
+    Mutant(
+        "ladders_read_before_payout",
+        "balance ladders are computed before the close's payout",
+        _ladders_read_before_payout,
     ),
 )
 

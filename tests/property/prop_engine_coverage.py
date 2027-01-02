@@ -39,11 +39,6 @@ COVERAGE_EXCEPTIONS: tuple[tuple[str, str], ...] = (
         "a reset fee needs a purchased reset; this harness runs one attempt with no reset",
     ),
     (
-        "fee when=at_pass",
-        "an at-pass fee needs the final outcome to be pass; shipped funded phases without a "
-        "pass condition end censored after payouts (the profit-cap promote rulesets do pass)",
-    ),
-    (
         "fee amount_usd=0",
         "a zero fee charges exactly zero, so no field or event can differentiate it",
     ),
@@ -294,11 +289,9 @@ def _exception_reason(kind: str, fields: tuple[RuleVariant, ...]) -> str | None:
     if kind == "fee":
         values = _field_map(fields)
         if values.get("amount_usd") == "0":
-            return COVERAGE_EXCEPTIONS[3][1]
+            return COVERAGE_EXCEPTIONS[2][1]
         if values.get("when") == "on_reset":
             return COVERAGE_EXCEPTIONS[1][1]
-        if values.get("when") == "at_pass":
-            return COVERAGE_EXCEPTIONS[2][1]
     return None
 
 
@@ -379,7 +372,7 @@ def build_coverage_rows(
                 for key, _phase, rule in instances
             )
         ):
-            allow_reason = COVERAGE_EXCEPTIONS[4][1]
+            allow_reason = COVERAGE_EXCEPTIONS[3][1]
         rows.append(
             CoverageRow(
                 kind=kind,

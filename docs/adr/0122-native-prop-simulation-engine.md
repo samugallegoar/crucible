@@ -3,7 +3,8 @@
 - **Status**: proposed
 - **Date**: 2027-01-01
 - **Depends on**: ADR-0003 (no native code in the core), ADR-0106 (prop rule engine), ADR-0107
-  (attempt statistics), ADR-0112 (parallel prop attempts), ADR-0116 (prop fast path)
+  (attempt statistics), ADR-0112 (parallel prop attempts), ADR-0116 (prop fast path), ADR-0123
+  (shared preparation and pool), ADR-0125 (trade-date rule-day), ADR-0126 (close order and payouts)
 - **Amends**: ADR-0003 (an optional C++ distribution is added outside the core; Python remains
   the reference)
 
@@ -79,17 +80,23 @@ simulation, so a newly added Python rule field or value can never be silently ig
 
 The choice travels into spawn pool workers exactly like the reference-path switch: the pool
 initializer receives `(path, fast_path, engine_choice)` and calls `set_engine_choice` in the
-worker, tested in `tests/unit/test_prop_fast_path_switch.py`.
+worker, tested in `tests/unit/test_prop_fast_path_switch.py`. The shared-preparation path of
+ADR-0123 captures the choice in `_AttemptPoolSession`, passes it to its pool initializer and
+applies it to its in-process (`max_workers=1`) path with `engine_choice_context`, with tests for
+both paths.
 
 Because the choice is not in a config model, it cannot enter a config hash, and it is not written
 into any artifact byte. Visibility is out of band: `last_resolution()` returns the
 `EngineResolution` (`engine`, `choice`, `reason`, capabilities, unsupported variants) of the most
-recent attempt in the calling process, and `record_resolution` writes one human-readable line to
-stderr (`prop engine: python (crucible_native is not installed; ...)`), once per distinct decision
-per process rather than once per attempt. Library callers and tests call `resolve_engine` or read
-`last_resolution`; the CLI/MCP option waits for milestone 3 because another agent is changing the
-CLI and `futures_prop.py` in parallel. Nothing here touches `config.yaml`, `manifest.json`,
-`summary.json`, `attempts.parquet`, the evaluation id or the config hash.
+recent attempt in the calling process (unchanged, even in workers). `record_resolution` writes one
+human-readable line to stderr only when the native module is installed or the choice is not
+`auto`, once per distinct decision per process: a default user without the wheel sees nothing new,
+and a spawn pool worker never prints it because the worker initializer disables announcements (the
+parent prints once). Explicit `python`/`native` always announces. Library callers and tests call
+`resolve_engine` or read `last_resolution`; the CLI/MCP option waits for milestone 3 because
+another agent is changing the CLI and `futures_prop.py` in parallel. Nothing here touches
+`config.yaml`, `manifest.json`, `summary.json`, `attempts.parquet`, the evaluation id or the
+config hash.
 
 ### 4. The boundary: one call per batch of attempts, one shared read-only layout
 
@@ -137,12 +144,20 @@ The native capability whitelist is a set of `(kind, field, canonical value)` tri
 implements the variants that shipped rulesets use and refuses every other field value before
 simulating; it must never approximate an unknown value. `rule_variants_of(ruleset)` produces
 every behavioral triple (metadata such as sources, descriptions, assumptions and promotions is
-excluded); `resolve_engine` subtracts the declared whitelist and returns the complete unsupported
-tuple, falling back under `auto` or raising under `native`. `rule_variants_of` includes
-`compliance` and `fee` fields too: compliance is not read by the loop, but keeping it in the
-whitelist prevents a future compliance rule from being silently ignored. The shipped rulesets
-declare 17 rule kinds (374 files, 7,245 rule occurrences and 378 distinct behavioral variants);
-see the inventory table below.
+excluded) and caches the result per ruleset object, so per-attempt selection does not rebuild it;
+`clear_rule_variant_cache()` exists for tests. `resolve_engine` subtracts the declared whitelist
+and returns the complete unsupported tuple, falling back under `auto` or raising under `native`.
+`rule_variants_of` includes `compliance` and `fee` fields too: compliance is not read by the loop,
+but keeping it in the whitelist prevents a future compliance rule from being silently ignored.
+
+A fixed literal value per amount would make every user-written ruleset with another amount
+unsupported, so a native module may declare a free numeric field as `(kind, field, "*")`. The seam
+honours `"*"` only when the Pydantic field annotation is numeric or `Decimal` (Optional/Annotated
+numeric included); it refuses `"*"` for an enum/`Literal`, string, boolean, mixed union or
+structured field (naming the field in the error under `native`, or falling back with the reason
+under `auto`). A wildcard covers any canonical value of that numeric field; an undeclared field or
+kind is still refused. The shipped rulesets declare 17 rule kinds (374 files, 7,245 rule
+occurrences and 378 distinct behavioral variants); see the inventory table below.
 
 ### 7. Proof harness: what it proved before and what it proves now
 
@@ -164,6 +179,19 @@ matching root; scaling up and down with two resize events; inactivity; activity;
 timeout; forced flat; and account censoring; every field of `AttemptResult` is compared with
 `attempt_differences`.
 
+The matrix was updated for ADR-0125/ADR-0126 (merged with PR #66): a synthetic scenario set
+(`adr_scenarios`, 18 cases) derives from the ADR text the two-segment holiday rule-day,
+inactivity before a fill (breach and gap-7 safe), the `start + C - 1` calendar timeout, forfeit
+before the same close's pass/payout and the post-forfeit threshold test, payout-group shared
+cycle, first-payout anchor at the first trade, reject keeping the position, promote at the exact
+cap (below/exact/above), post-payout threshold failure with the payout counted, hard-over-soft
+close breach, ladders read after payout, one withdrawal in the gap test, and intraday trailing
+HWM at a flat-gap exit fill. The 380 hard failure rules now each have a breach and safe scenario
+that hit **that** rule one tick either side; the 180 previously shadowed drawdown rows use a
+multi-day path that loses less than every daily-loss limit on each prior trade date, so the daily
+limit resets and the target threshold is reached on its own (all 760 scenarios are asserted to
+breach their own rule on the breach side and not fail on the safe side).
+
 | Rule kind | Variants | Covered | Allowlisted | Effect observed |
 |---|---:|---:|---:|---|
 | `activity_requirement` | 1 | 1 | 0 | `close_account` / `breach` |
@@ -171,10 +199,10 @@ timeout; forced flat; and account censoring; every field of `AttemptResult` is c
 | `consistency` | 11 | 11 | 0 | pass refused / payout refused by consistency |
 | `daily_loss` | 24 | 24 | 0 | soft lock+unlock+blocked entry / `breach` |
 | `daily_profit_cap` | 7 | 7 | 0 | `forfeit_excess` / `promote_phase` |
-| `fee` | 97 | 74 | 23 | charged in the fee bucket; zero amount charges zero |
+| `fee` | 97 | 81 | 16 | charged in the fee bucket; zero amount charges zero |
 | `flat_by` | 5 | 5 | 0 | `forced_flat` / `session_entry_block` / `breach` |
 | `inactivity` | 4 | 4 | 0 | `breach` at the exceeded gap |
-| `max_contracts` | 21 | 21 | 0 | `resize` (clip/reject) |
+| `max_contracts` | 21 | 21 | 0 | `resize` (clip/reject; reject keeps position) |
 | `min_trading_days` | 3 | 3 | 0 | evaluation pass |
 | `news_restriction` | 11 | 11 | 0 | `news_entry_block` / `news_flatten` / `resize` |
 | `payout` | 73 | 67 | 6 | two payouts, refusal by buffer and days, alternate path, caps |
@@ -183,20 +211,21 @@ timeout; forced flat; and account censoring; every field of `AttemptResult` is c
 | `static_drawdown` | 4 | 4 | 0 | `breach` |
 | `time_limit` | 2 | 2 | 0 | `timeout` |
 | `trailing_drawdown` | 60 | 60 | 0 | `breach`, lock by high-water mark, lock by first payout |
-| **Total** | **378** | **323** | **55** | |
+| **Total** | **378** | **330** | **48** | |
 
-The four allowlist reasons (every row is printed by `build_coverage_rows` and the test fails on
+The three allowlist reasons (every row is printed by `build_coverage_rows` and the test fails on
 any other uncovered row):
 
 1. `compliance` (26 variants): execution-mode eligibility metadata; the bar loop never reads it
    (it stays in the whitelist so a future compliance rule cannot be ignored).
 2. `fee when=on_reset` (16 variants): a reset fee needs a purchased reset; this harness runs one
    attempt with no reset.
-3. `fee when=at_pass` (7 variants): an at-pass fee needs the final outcome to be `pass`; shipped
-   funded phases without a pass condition end censored after payouts (the profit-cap promote
-   rulesets do pass and cover the reachable at-pass fee variants).
-4. `payout` day gate no stricter than the consistency minimum (6 variants): no path can satisfy
+3. `payout` day gate no stricter than the consistency minimum (6 variants): no path can satisfy
    consistency while failing a gate whose count is not larger than the consistency minimum.
+
+The seven `fee when=at_pass` variants are now covered: ADR-0126 charges an at-pass fee when the
+evaluation phases pass (`evaluations_passed`), so the evaluation-pass scenarios observe that fee
+bucket instead of allowlisting it.
 
 The one-tick/micro-dollar boundaries are exercised for real, not inferred: a synthetic ES ruleset
 with $4 round-trip commission hits the exact profit target, static/daily failure thresholds, payout
@@ -206,37 +235,38 @@ the same equity. The 9 mffu-studio rulesets have only micro roots (`MES`, `MNQ`,
 their own contract specs do not exist in this repository (a separate matter), so the harness
 evaluates them with an ES-derived synthetic micro spec and records that limitation.
 
-Mutation testing is in the engine, not in the result: 36 single-behaviour mutations of the Python
+Mutation testing is in the engine, not in the result: 49 single-behaviour mutations of the Python
 engine (`tests/property/prop_engine_mutants.py`, all in `MUTANTS`) are applied one at a time and
 the harness must produce a non-empty field difference for every one. They cover profit-target and
 drawdown comparison strictness, breach-price floor direction, daily-loss amount/hard/soft, trailing
 high-water-mark update, lock offset, first-payout and HWM lock, trailing threshold, contract-limit
 weight/action, overlay clip-vs-reject, scaling step/threshold/update/action, payout second
 disable/split rounding/buffer/minimum/profit floor/cycle goal/day counter/profitable days/rounding,
-consistency `<` vs `<=`, news window edge, flat clock edge, inactivity `>` vs `>=`, time-limit
-`>` vs `>=`, profit cap, per-side fee, monthly fee, and soft-before-hard breach ordering. All 36
-are caught.
+consistency `<` vs `<=`, news window edge, flat clock edge, inactivity `>` vs `>=`, time limit one
+day late, profit cap, per-side fee, monthly fee, soft-before-hard breach ordering, and the
+ADR-0125/0126 behaviours: rule-day split at a holiday halt, inactivity after the fill, pass/payout
+reading pre-forfeit balance, payout group not reset, first payout counted from phase start, reject
+closing the position, promote only above the cap, no threshold test after a payout, soft close
+breach over hard, ladders read before payout, and the gap test subtracting the withdrawal twice.
+All 49 are caught.
 
-Times on this Windows machine (single process, warm, measured while developing; the suite gate
-runs the full matrix on CI): the fast-tier micro-boundary tests ~2.4 s and the small seven-ruleset
-scenario selection ~8.3 s; the full 374-ruleset fast-vs-reference scenario matrix is 3 min 16 s
-and marked `@pytest.mark.slow`; the 378-variant coverage table is ~1 min 36 s and marked
-`@pytest.mark.slow`; the 36-mutant run over the selected scenarios is ~25 s and marked
-`@pytest.mark.slow`. The normal tier runs only the small selection and synthetic boundaries; the
-full matrix and mutations run in the full suite (and are the gates milestone 2 will point at the
-native engine).
+Times on this Windows machine (single process, warm, measured during the final review run): the
+non-slow property file is 14.8 s total (the seven-ruleset scenario selection call 3.2 s, the
+micro-dollar/one-tick boundaries 0.2 s and the ADR-0125/0126 scenario expectations 0.2 s, plus
+fixture/setup); the full 374-ruleset fast-vs-reference scenario matrix is marked
+`@pytest.mark.slow`; the 378-variant coverage table is ~1 min 25 s and marked
+`@pytest.mark.slow`; the 49-mutant run over the selected scenarios is ~34 s and marked
+`@pytest.mark.slow`. The normal tier runs only the small selection, ADR synthetic expectations and
+micro boundaries; the full matrix, coverage and mutations run in the full suite (and are the gates
+milestone 2 will point at the native engine). `tools.check` (all six gates, full suite) took 505 s
+with `crucible-native` installed and 498 s without it in the final two runs.
 
-Honest limits of this matrix: 180 of the targeted hard-failure one-tick breach rows cross a smaller
-active threshold first (for example the Apex EOD trailing threshold is shadowed by the soft daily
-loss at a lower amount, and some phases carry two hard rules); those target variants are still
-covered by another scenario/effect in the table, but their own exact-boundary touch needs a
-multi-day path that resets the smaller daily limit between legs. The scenarios also surfaced an
-existing reference behaviour: after a payout, the `begin_bar` gap test subtracts the withdrawn
-amount twice (the overlay already adjusted the marks and `breach_prices` adjusts them again); the
-pass/first-payout scenarios keep a cushion around it and the cycle-goal scenario shows a failure
-after the first payout. This milestone does not change it (no artifact byte may move); fixing the
-Python reference or requiring native to reproduce the double subtraction is an open decision for
-milestone 2.
+The double subtraction of a withdrawal in the gap test was a bug (PR #66/ADR-0126 fixed it in
+`PropAccountOverlay._breach_prices`); the old cushion in `pass_and_payouts` was removed, the
+payout-day threshold sizing now checks the payout day's start balance per ADR-0126, and a mutant
+that subtracts the withdrawal a second time in `_gap_breach` is caught by the synthetic
+held-position scenario. The nine mffu-studio rulesets remain the only spec caveat (synthetic
+ES-derived micro spec). The old 180-row shadowing caveat is closed by the multi-day scenarios.
 
 ## Inventory (milestone 1 design note, deliverable A)
 
@@ -259,8 +289,8 @@ preparation; time zones, session calendars and news windows are resolved only in
 | `switches` | `tuple[int]` | contract switch bar indices | `int64[m]` with roll table |
 | `spread_open`, `slip_open`, `spread_close`, `slip_close` | `NDArray[int64]` | micro-dollars per contract per side per bar | `int64[n]` each |
 | `close`, session placement | Python `SessionCalendar` + `assign_bars` | trade date, session close, segments | precomputed int64/bool arrays; calendar never crosses |
-| `rule_days` (per reset clock) | `NDArray[int64]` | rule-day `YYYYMMDD` of each bar's open, computed by `local_day` in Python | `int64[n]` per clock |
-| `trade_day_ordinal` | added in milestone 2 preparation | reset-tz/calendar date ordinal per bar for inactivity/activity/time-limit/payout calendar days | `int32/int64[n]` |
+| `rule_days` | `NDArray[int64]` | CME trade-date `YYYYMMDD` of each bar's session, computed in Python from the session calendar (ADR-0125); reset clocks are validated declarations, not rule-day boundaries | `int64[n]` |
+| `trade_day_ordinal` | `NDArray[int64]` | CME trade-date ordinal per bar; the rule-day key and the calendar-day/inactivity/activity/time-limit/payout anchor | `int32/int64[n]` |
 | `eligible_idx`, `eligible_days`, `dates`, `session_by_ordinal` | Python lists/arrays | window lookup and touched-session reports | Python only; window becomes `(first, last)` int64 |
 | `bar_ns`, `tick_micro` | `int64` | ns per bar (`policy.bar_seconds * 1e9`), micro-dollars per tick | `int64` scalars |
 | `fees_per_side` | `int64` | micro-dollars per contract per side | `int64` scalar |
@@ -318,9 +348,12 @@ append-only in simulation order:
    `breach` at the fill's own timestamp; pending liquidation follows as a liquidation fill.
 5. `walk`/brackets: stop fills, recomputed breach prices, liquidation consequence (`lock` or
    `breach`).
-6. `end_bar` at a rule-day end: EOD threshold breach (`lock`/`breach` at close); activity violation
-   (`close_account` then `breach`); time limit (`timeout`); daily profit cap (`promote_phase` or
-   `forfeit_excess`); pass (`pass`); payout (`payout`, after lifecycle transitions).
+6. `end_bar` at a rule-day end (ADR-0126 order): day statistics; loss thresholds (`lock`/`breach`
+   at close, hard before soft, more-adverse threshold then rule id); activity violation
+   (`close_account` then `breach`); time limit (`timeout`); daily profit cap (`promote_phase` at
+   `>=` or `forfeit_excess`); pass (`pass`); payout (`payout`, after lifecycle transitions); then
+   threshold tests again after a forfeit or each payout at that close's timestamp; then
+   balance-dependent ladders for the next rule-day read the post-forfeit/post-payout balance.
 7. `finish`: `censored` when the data ended inside a rule-day.
 
 **Attempt outputs:** `AttemptResult` carries `outcome`, `phase_outcomes` (per phase: `phase_id`,
@@ -360,8 +393,10 @@ account.
 int64)`; `locked_by`; `passed_at`; `flat_done` map rule id -> day; `withdrawn` int64 micro;
 `payouts` list `(time_ns, gross_micro, net_micro, rule_id)`; `payout_bounds` (`exact|upper_bound`);
 `trading_days` int; `forfeited` int64 micro; `news_events`, `news_covered`, `news_flattened` set;
-`lifecycle` state/transitions; `_start_day`, `_bar`, `_last_marks`, reset clock (`reset_time`,
-`reset_tz`), `day` int, `_started`; evaluator lists (`rules`, `pass_conditions`, `limiters`,
+`lifecycle` state/transitions; `_start_day`, `_first_trade_date` (first trade date ordinal, the
+ADR-0126 first-payout anchor), `_bar`, `_last_marks`, `_trade_date_ordinals` and
+`session_segments` (CME trade-date and halt/segment boundary data from Python), reset clock
+(`reset_time`, `reset_tz`), `day` int, `_started`; evaluator lists (`rules`, `pass_conditions`, `limiters`,
 `time_limits`, `flat_rules`, `daily`, `payouts_rules`, `payout_consistency`, `caps`, `inactivity`,
 `activity`, `news`, pass-frequency split, cached failure rules).
 
@@ -407,11 +442,15 @@ Python; `_Roll.delay_minutes` is output metadata, not an `AttemptResult` field. 
 uses no float arithmetic; strict FP flags are still set for portability and future-proofing.
 
 **Dates, times and time zones (resolved in Python, never C++):** `start_trade_date`/window/`dates`
--> `(first, last)` offsets and per-bar `trade_day_ordinal`; rule-day reset clock (`DailyLoss.reset`
-or ruleset `reset {time, tz}`) -> precomputed `rule_days[n]` `YYYYMMDD` via `local_day(times -
-bar_ns)`; `flat_by` fixed `time/tz`/`reopen` -> per-rule per-bar `flat_ns`/`reopen_ns` int64 arrays
-via `local_day`/`day_instant_ns`; session-relative `flat_by` -> `close_ns - minutes*60e9` and
-reopen `close_ns`; `_trade_date` (reset tz) -> precomputed ordinal; `_check_time_limit`,
+-> `(first, last)` offsets and per-bar `trade_day_ordinal`; the CME trade date of each bar's
+session (ADR-0125) -> precomputed `rule_days[n]` `YYYYMMDD` and `trade_day_ordinal[n]` (the rule-day
+boundary; a two-segment holiday session is one trade date) and `segment_boundary` for its halt/early
+close; `DailyLoss.reset`/ruleset `reset {time, tz}` are whole-minute declarations that must match
+and are not used to label the rule-day; `flat_by` fixed `time/tz`/`reopen` -> per-rule per-bar
+`flat_ns`/`reopen_ns` int64 arrays via `local_day`/`day_instant_ns`, with a fixed instant inside a
+scheduled halt resolved to the preceding segment end (ADR-0125); session-relative `flat_by` ->
+`close_ns - minutes*60e9` and
+reopen `close_ns`; `_trade_date` (CME trade date, ADR-0125) -> precomputed ordinal; `_check_time_limit`,
 `first_payout_after_calendar_days`, `inactivity` calendar days, `activity_requirement` calendar
 windows -> integer ordinals/differences; `flat_by`/calendar session boundaries -> `close_ns`,
 `segment_boundary`; news windows -> sorted `(start_ns, end_ns, event_id_index)` arrays after
@@ -563,10 +602,11 @@ an input array, which is a bug.
   artifacts and goldens are unchanged, and `auto` resolves to Python because the skeleton declares
   `simulation_ready() == False`.
 - Milestone 2 ports the variants shipped rulesets use under an explicit kind+field+value whitelist
-  and refuses every other field value; an unsupported variant makes the attempt unsupported before
-  simulation and falls back to Python under `auto` or refuses under `native`. The scenario matrix,
-  the 378-variant coverage table (with its four written allowlist reasons) and the 36-mutant
-  engine-fault suite are the acceptance gate; any surviving mutant means a missing scenario.
+  (with numeric/Decimal fields optionally declared `"*"`) and refuses every other field value; an
+  unsupported variant makes the attempt unsupported before simulation and falls back to Python
+  under `auto` or refuses under `native`. The scenario matrix, the 378-variant coverage table
+  (with its three written allowlist reasons) and the 49-mutant engine-fault suite are the
+  acceptance gate; any surviving mutant means a missing scenario.
 - Milestone 3 adds native threads with `max_workers` (default cores, 1 works), one shared read-only
   array copy, deterministic start-order merging and memory measurements; the ADR's estimate is
   replaced by observed peaks.

@@ -156,6 +156,13 @@ from crucible.prop.cuts import (
     tally_cuts,
     trend_labels,
 )
+from crucible.prop.engine import (
+    EngineChoice,
+    engine_choice,
+    engine_choice_context,
+    set_engine_announcements_enabled,
+    set_engine_choice,
+)
 from crucible.prop.list import directory_identities, superseded_from_identities
 from crucible.prop.news import Coverage, NewsEvent
 from crucible.prop.null_reference import (
@@ -2276,15 +2283,20 @@ def _init_attempt_worker(inputs: _AttemptPoolInputs) -> None:
     )
 
 
-def _init_attempt_worker_from_file(path: str, fast_path: bool) -> None:
-    """Worker initializer for the pool: read the one pickled input file (ADR-0116).
+def _init_attempt_worker_from_file(
+    path: str, fast_path: bool, choice: EngineChoice = "auto"
+) -> None:
+    """Worker initializer for the pool: read the one pickled input file (ADR-0116, ADR-0122).
 
     Passing a 50+ MB payload through spawn's initargs serialises it once per worker over the
     process pipe; writing it once to a private temp file and reading it in each worker cuts that
-    fixed cost without changing a byte of any result. ``fast_path`` carries the parent's internal
-    reference-path switch into the worker so ``_reference_path()`` works with a spawn pool too.
+    fixed cost without changing a byte of any result. ``fast_path`` and ``choice`` carry the
+    parent's internal reference-path switch and engine choice into the worker so both work with a
+    spawn pool too. Workers never print the engine stderr notice; the parent announces once.
     """
     _set_fast_path(fast_path)
+    set_engine_choice(choice)
+    set_engine_announcements_enabled(False)
     with open(path, "rb") as handle:
         inputs = pickle.load(handle)
     _init_attempt_worker(inputs)
@@ -2357,12 +2369,18 @@ def _attempt_workers(n_tasks: int, max_workers: int | None) -> int | None:
     return None if n_tasks < _PARALLEL_MIN_ATTEMPTS else (os.cpu_count() or 1)
 
 
-def _open_attempt_pool(payload_path: str, workers: int) -> ProcessPoolExecutor:
+def _open_attempt_pool(
+    payload_path: str, workers: int, choice: EngineChoice | None = None
+) -> ProcessPoolExecutor:
     """Open one spawn pool whose workers read the shared payload file (ADR-0112, ADR-0116)."""
     return ProcessPoolExecutor(
         max_workers=workers,
         initializer=_init_attempt_worker_from_file,
-        initargs=(payload_path, _fast_path_enabled()),
+        initargs=(
+            payload_path,
+            _fast_path_enabled(),
+            engine_choice() if choice is None else choice,
+        ),
         mp_context=multiprocessing.get_context("spawn"),
     )
 
@@ -2379,6 +2397,9 @@ class _AttemptPoolSession:
     def __init__(self, shared: _AttemptPoolInputs, max_workers: int | None) -> None:
         self.shared = shared
         self.max_workers = max_workers
+        # Captured at the session so the in-process and pool paths of one batch both use the
+        # engine choice in force when the shared preparation (ADR-0123) started.
+        self.choice: EngineChoice = engine_choice()
         self._pool: ProcessPoolExecutor | None = None
         self._scratch: Path | None = None
         self._bundle: _RulesetPoolInputs | None = None
@@ -2406,7 +2427,7 @@ class _AttemptPoolSession:
             payload = self._scratch / "inputs.pkl"
             with payload.open("wb") as handle:
                 pickle.dump(self.shared, handle, protocol=pickle.HIGHEST_PROTOCOL)
-            self._pool = _open_attempt_pool(str(payload), workers)
+            self._pool = _open_attempt_pool(str(payload), workers, self.choice)
         return self._pool
 
     def _bundle_file(self, bundle: _RulesetPoolInputs) -> str:
@@ -2429,8 +2450,9 @@ class _AttemptPoolSession:
         """Every attempt of ``tasks`` in task order, in-process or through the shared pool."""
         workers = _attempt_workers(len(tasks), self.max_workers)
         if workers is None:
-            ready = runners() if callable(runners) else runners
-            return [ready[i].attempt(start, cell) for i, start, cell in tasks]
+            with engine_choice_context(self.choice):
+                ready = runners() if callable(runners) else runners
+                return [ready[i].attempt(start, cell) for i, start, cell in tasks]
         pool = self._ensure_pool(workers)
         bundle_path = self._bundle_file(bundle)
         wire_tasks = [(bundle_path, i, start, cell) for i, start, cell in tasks]

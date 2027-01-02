@@ -26,6 +26,8 @@ import datetime as dt
 import importlib
 import json
 import sys
+import types
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -33,7 +35,7 @@ from decimal import Decimal
 from enum import Enum
 from functools import lru_cache
 from types import ModuleType
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol, Union, cast, get_args, get_origin
 
 from crucible.core.errors import ConfigurationError
 
@@ -103,6 +105,17 @@ def set_engine_choice(choice: EngineChoice) -> None:
     if choice != _CHOICE:
         _ANNOUNCED_LINE = None
     _CHOICE = choice
+
+
+def set_engine_announcements_enabled(enabled: bool) -> None:
+    """Enable or suppress the one-line stderr engine notice (pool workers suppress it)."""
+    global _ANNOUNCE_ENABLED
+    _ANNOUNCE_ENABLED = enabled
+
+
+def engine_announcements_enabled() -> bool:
+    """Whether this process may print the engine notice."""
+    return _ANNOUNCE_ENABLED
 
 
 @contextmanager
@@ -229,13 +242,76 @@ def rule_variant_fields(rule: object) -> tuple[RuleVariant, ...]:
     )
 
 
-def rule_variants_of(ruleset: PropRuleset) -> tuple[RuleVariant, ...]:
-    """Every behavioral ``(kind, field, canonical value)`` of a ruleset, fees included."""
+def _is_numeric_annotation(annotation: object) -> bool:
+    """Whether a Pydantic field annotation is numeric/Decimal (Optional allowed)."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _is_numeric_annotation(get_args(annotation)[0])
+    if origin in (Union, types.UnionType):
+        args = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return len(args) == 1 and _is_numeric_annotation(args[0])
+    if origin is not None:
+        return False
+    if annotation is bool:
+        return False
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return False
+    return isinstance(annotation, type) and issubclass(annotation, (int, float, Decimal))
+
+
+def _drop_variant_cache(key: int, token: object) -> None:
+    entry = _VARIANT_CACHE.get(key)
+    if entry is not None and entry[0] is token:
+        _VARIANT_CACHE.pop(key, None)
+
+
+def _compute_variants_and_numeric(
+    ruleset: PropRuleset,
+) -> tuple[tuple[RuleVariant, ...], frozenset[tuple[str, str]]]:
     variants: set[RuleVariant] = set()
+    numeric_fields: set[tuple[str, str]] = set()
     for phase in ruleset.phases:
         for rule in (*phase.rules, *phase.pass_conditions, *phase.fees):
             variants.update(rule_variant_fields(rule))
-    return tuple(sorted(variants))
+            kind = str(cast(_HasRuleKind, rule).kind)
+            for name, field_info in getattr(type(rule), "model_fields", {}).items():
+                if name in _METADATA_FIELDS:
+                    continue
+                annotation = getattr(field_info, "annotation", None)
+                if _is_numeric_annotation(annotation):
+                    numeric_fields.add((kind, name))
+    return tuple(sorted(variants)), frozenset(numeric_fields)
+
+
+def _cached_variants_and_numeric(
+    ruleset: PropRuleset,
+) -> tuple[tuple[RuleVariant, ...], frozenset[tuple[str, str]]]:
+    key = id(ruleset)
+    entry = _VARIANT_CACHE.get(key)
+    if entry is not None:
+        return entry[1], entry[2]
+    variants, numeric_fields = _compute_variants_and_numeric(ruleset)
+    token = object()
+    _VARIANT_CACHE[key] = (token, variants, numeric_fields)
+    try:
+        weakref.finalize(ruleset, _drop_variant_cache, key, token)
+    except TypeError:
+        _VARIANT_CACHE.pop(key, None)
+    return variants, numeric_fields
+
+
+def clear_rule_variant_cache() -> None:
+    """Forget cached ruleset variant sets (tests)."""
+    _VARIANT_CACHE.clear()
+
+
+def rule_variants_of(ruleset: PropRuleset) -> tuple[RuleVariant, ...]:
+    """Every behavioral ``(kind, field, canonical value)`` of a ruleset, fees included.
+
+    The result is cached per ruleset object, so the per-attempt engine selection does not rebuild
+    the variant set on every attempt.
+    """
+    return _cached_variants_and_numeric(ruleset)[0]
 
 
 def _format_variants(variants: tuple[RuleVariant, ...], limit: int = 6) -> str:
@@ -352,15 +428,17 @@ def engine_line(resolution: EngineResolution) -> str:
 
 
 def record_resolution(resolution: EngineResolution) -> None:
-    """Record the decision for :func:`last_resolution` and print one line on stderr.
+    """Record the decision for :func:`last_resolution` and print one line on stderr when visible.
 
-    The line is emitted once per distinct decision in the process (not once per attempt), so an
-    evaluation of thousands of attempts still prints one line while a fresh process or a changed
-    engine choice announces itself again. Nothing here touches any artifact or config hash.
+    A default ``auto`` run without the native wheel is silent (no new output for existing users);
+    an explicit non-``auto`` choice or an installed native module announces the decision once per
+    distinct decision. Pool workers suppress the line and only the parent process prints it.
+    Nothing here touches any artifact or config hash.
     """
     global _LAST_RESOLUTION, _ANNOUNCED_LINE
     _LAST_RESOLUTION = resolution
     line = engine_line(resolution)
-    if line != _ANNOUNCED_LINE:
+    visible = _ANNOUNCE_ENABLED and (resolution.choice != "auto" or _native_module() is not None)
+    if visible and line != _ANNOUNCED_LINE:
         print(line, file=sys.stderr)
         _ANNOUNCED_LINE = line

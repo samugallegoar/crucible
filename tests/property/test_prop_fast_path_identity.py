@@ -13,6 +13,7 @@ small so the suite stays fast.
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -940,12 +941,14 @@ def test_micro_dollar_and_one_tick_boundaries() -> None:
             raise AssertionError(f"unknown verdict {verdict}")
 
 
-def test_simulate_attempt_records_and_announces_the_engine_resolution(
+def test_simulate_attempt_is_silent_for_default_auto_without_native_and_announces_explicit(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     from crucible.prop import engine as engine_module
+    from crucible.prop.engine import engine_choice_context
 
-    previous = engine_module._ANNOUNCED_LINE
+    previous_line = engine_module._ANNOUNCED_LINE
+    previous_announcement = engine_module.engine_announcements_enabled()
     engine_module._ANNOUNCED_LINE = None
     try:
         name, scenario, _verdict = _micro_boundary_scenarios()[0]
@@ -954,10 +957,26 @@ def test_simulate_attempt_records_and_announces_the_engine_resolution(
         resolution = engine_module.last_resolution()
         assert resolution is not None, name
         assert resolution.engine == "python"
+        assert resolution.choice == "auto"
+        default_lines = [
+            line for line in captured.err.splitlines() if line.startswith("prop engine:")
+        ]
+        if importlib.util.find_spec(engine_module.NATIVE_MODULE_NAME) is None:
+            assert default_lines == []
+        else:
+            assert default_lines == [engine_module.engine_line(resolution)]
+
+        with engine_choice_context("python"):
+            engine_scenarios._run_fast(scenario)
+        captured = capfd.readouterr()
+        resolution = engine_module.last_resolution()
+        assert resolution is not None
+        assert resolution.choice == "python"
         lines = [line for line in captured.err.splitlines() if line.startswith("prop engine:")]
         assert lines == [engine_module.engine_line(resolution)]
     finally:
-        engine_module._ANNOUNCED_LINE = previous
+        engine_module._ANNOUNCED_LINE = previous_line
+        engine_module.set_engine_announcements_enabled(previous_announcement)
 
 
 def test_harness_catches_a_planted_fee_difference() -> None:
@@ -1076,6 +1095,17 @@ def test_shipped_rule_variant_coverage(
         for scenario in engine_scenarios.scenarios_for(ruleset):
             result = engine_scenarios._run_fast(scenario)
             engine_coverage.observe(observation, scenario, result)
+            if "boundary_breach" in scenario.tags:
+                target = scenario.tags[1]
+                assert result.outcome == "fail", (key, scenario.name)
+                assert result.breached_rule == target, (key, scenario.name, result.breached_rule)
+            elif "boundary_safe" in scenario.tags:
+                target = scenario.tags[1]
+                assert result.outcome != "fail", (key, scenario.name, result.breached_rule)
+                assert not any(
+                    event.kind == "breach" and event.rule_id == target
+                    for event in result.overlay_events
+                ), (key, scenario.name)
             if scenario.name == "pass_and_payouts":
                 if has_payout:
                     assert len(result.payouts) == 2, key
@@ -1114,6 +1144,8 @@ def test_engine_mutations_are_all_caught_by_the_harness(
             )
     for name, scenario, _verdict in _micro_boundary_scenarios():
         selected.append((name, scenario, engine_scenarios._run_fast(scenario)))
+    for scenario in engine_scenarios.adr_scenarios():
+        selected.append((scenario.name, scenario, engine_scenarios._run_fast(scenario)))
     survivors: list[str] = []
     for mutant in engine_mutants.MUTANTS:
         caught = False

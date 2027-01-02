@@ -8,6 +8,41 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: ADR-0122 review follow-up after ADR-0125/0126 (merged with PR #66)
+- **Merged `origin/main` (e8c281f).** ADR-0123 shared preparation, ADR-0125 trade-date rule-days and
+  ADR-0126 close order/payouts/threshold fixes, and ADR-0128 verdict windows are in the branch;
+  CHANGELOG entries from both sides are kept.
+- **Harness updated for the new rules (ADR-0125/0126).** New synthetic scenarios (`adr_scenarios`)
+  derive and assert the two-segment holiday rule-day, inactivity before a fill and the gap-7 safe
+  case, calendar `time_limit` at `start + C - 1`, forfeit before same-close pass/payout and the
+  post-forfeit threshold test, payout-group shared cycle, first-payout anchor at the first trade,
+  `reject` keeping the position, `promote_phase` at the exact cap (below/exact/above),
+  post-payout threshold failure with the payout counted, hard-over-soft close breach, ladders read
+  after payout, one withdrawal in the gap test, and intraday trailing HWM at a flat-gap exit fill.
+  The 380 hard-failure rules now have breach and safe scenarios that hit their own threshold one
+  tick either side; the 180 drawdown rows shadowed by a smaller daily loss use multi-day paths that
+  keep every earlier day below the daily limit so it resets (all 760 scenarios asserted).
+- **The gap double subtraction is closed.** Removed the old workaround and expectation from
+  `pass_and_payouts`/`_first_payout_lock_scenario` (the payout-day threshold sizing now uses the
+  payout day's start balance per ADR-0126), and added a mutant that subtracts the withdrawal twice
+  in `_gap_breach`, caught by the held-position synthetic scenario.
+- **Coverage and mutations.** 378 shipped behavioral variants: 330 covered, 48 allowlisted in
+  three written groups (compliance metadata 26, reset fees 16, payout day gates no stricter than
+  consistency 6), 0 uncovered; the seven `fee when=at_pass` variants are now covered because
+  ADR-0126 charges them when the evaluation phases pass. 49 single-behaviour engine mutants (36
+  previous plus rule-day split at a holiday halt, inactivity after fill, time limit one day late,
+  pass/payout before forfeit, payout group not reset, first payout from phase start, reject closing
+  the position, promote only above the cap, no threshold test after payout, soft close breach over
+  hard, ladders before payout and the gap double withdrawal) are all caught.
+- **Selection seam.** Numeric/Decimal fields may be declared as `(kind, field, "*")`; `resolve_engine`
+  honours `"*"` only for numeric/Decimal annotations and refuses it for enum/string/boolean/
+  structured fields, while undeclared fields are still refused. Rule variants are cached per
+  ruleset. The stderr line prints only when the native module is installed or the choice is not
+  `auto`, and never in a pool worker; `last_resolution` is unchanged. The ADR-0123 shared
+  preparation carries the engine choice into its pool initializer and its in-process path, tested.
+- **Unchanged:** no rule ported, no rule under `rulesets/` or golden fixture changed by this
+  follow-up, and no artifact byte changed; 374 rulesets load and 105 verify.
+
 ### Added: prop-engine proof scenarios, variant coverage, engine mutations and variant whitelist (ADR-0122 review)
 - **Proof harness (ADR-0122 section 7):** every one of the 374 shipped rulesets now has
   deterministic seeded scenarios built from its own target, drawdown, size, payout, lock,

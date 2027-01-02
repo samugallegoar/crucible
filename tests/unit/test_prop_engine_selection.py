@@ -20,6 +20,7 @@ from crucible.prop.engine import (
     record_resolution,
     resolve_engine,
     rule_variants_of,
+    set_engine_announcements_enabled,
     set_engine_choice,
 )
 from crucible.prop.equivalence import assert_attempts_identical, attempt_differences
@@ -36,9 +37,12 @@ def ruleset() -> PropRuleset:
 @pytest.fixture(autouse=True)
 def _clear_engine_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     engine_module.clear_native_module_cache()
+    engine_module.clear_rule_variant_cache()
     monkeypatch.setattr(engine_module, "_ANNOUNCED_LINE", None)
+    monkeypatch.setattr(engine_module, "_ANNOUNCE_ENABLED", True)
     yield
     engine_module.clear_native_module_cache()
+    engine_module.clear_rule_variant_cache()
 
 
 def _fake_native(
@@ -235,7 +239,7 @@ def test_missing_native_module_is_imported_once_per_process(
         monkeypatch.setattr(engine_module.importlib, "import_module", original)
 
 
-def test_visibility_records_the_resolution_and_emits_one_stderr_line(
+def test_default_auto_without_native_is_silent_but_records_the_resolution(
     monkeypatch: pytest.MonkeyPatch,
     ruleset: PropRuleset,
     capfd: pytest.CaptureFixture[str],
@@ -248,7 +252,115 @@ def test_visibility_records_the_resolution_and_emits_one_stderr_line(
     captured = capfd.readouterr()
     lines = [line for line in captured.err.splitlines() if line.startswith("prop engine:")]
     assert lines == [engine_line(resolution)]
-    assert lines[0].startswith("prop engine: python (crucible_native is not installed")
+
+
+
+def test_visibility_can_be_suppressed_in_a_pool_worker_but_last_resolution_moves(
+    monkeypatch: pytest.MonkeyPatch,
+    ruleset: PropRuleset,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(engine_module, "_native_module", lambda: None)
+    set_engine_announcements_enabled(False)
+    resolution = resolve_engine("python", ruleset)
+    record_resolution(resolution)
+    assert last_resolution() == resolution
+    assert "prop engine:" not in capfd.readouterr().err
+    set_engine_announcements_enabled(True)
+
+
+def test_numeric_wildcard_is_honoured_for_another_numeric_value(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
+    document = ruleset.model_dump(mode="python")
+    document.pop("verification", None)
+    old_value = None
+    new_value = None
+    for phase in document["phases"]:
+        for rule in (*phase["rules"], *phase["pass_conditions"], *phase["fees"]):
+            if str(rule.get("kind")) == "profit_target":
+                old_value = rule["amount_usd"]
+                new_value = old_value + Decimal("1234.5")
+                rule["amount_usd"] = new_value
+                break
+        if new_value is not None:
+            break
+    assert old_value is not None
+    assert new_value is not None
+    other = PropRuleset.model_validate(document)
+    variants = rule_variants_of(ruleset)
+    old_variant = ("profit_target", "amount_usd", engine_module._canonical(old_value))
+    assert old_variant in variants
+    supported = (
+        *[variant for variant in variants if variant != old_variant],
+        ("profit_target", "amount_usd", "*"),
+    )
+    monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(variants=supported))
+    resolution = resolve_engine("auto", other)
+    assert resolution.engine == "native"
+    assert resolve_engine("native", other).engine == "native"
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["basis", "payout_group", "require_flat", "lock", "steps"],
+)
+def test_wildcard_for_a_non_numeric_field_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    ruleset: PropRuleset,
+    field: str,
+) -> None:
+    variants = rule_variants_of(ruleset)
+    matching = [variant for variant in variants if variant[1] == field]
+    assert matching, field
+    kind = matching[0][0]
+    supported = tuple({*variants, (kind, field, "*")})
+    monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(variants=supported))
+    resolution = resolve_engine("auto", ruleset)
+    assert resolution.engine == "python"
+    assert "non-numeric" in resolution.reason
+    assert f"{kind}.{field}" in resolution.reason
+    with pytest.raises(ConfigurationError, match="non-numeric"):
+        resolve_engine("native", ruleset)
+
+
+def test_an_undeclared_field_is_still_refused_with_numeric_wildcards(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
+    variants = rule_variants_of(ruleset)
+    numeric = engine_module._cached_variants_and_numeric(ruleset)[1]
+    numeric_field = next(
+        (kind, field) for kind, field, _value in variants if (kind, field) in numeric
+    )
+    other = next(variant for variant in variants if variant[1] == "basis")
+    supported = (
+        *[
+            variant
+            for variant in variants
+            if variant != other and (variant[0], variant[1]) != numeric_field
+        ],
+        (numeric_field[0], numeric_field[1], "*"),
+    )
+    monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(variants=supported))
+    resolution = resolve_engine("auto", ruleset)
+    assert resolution.engine == "python"
+    assert other in resolution.unsupported_rule_variants
+    with pytest.raises(ConfigurationError, match="basis"):
+        resolve_engine("native", ruleset)
+
+
+def test_rule_variants_are_cached_per_ruleset(
+    monkeypatch: pytest.MonkeyPatch, ruleset: PropRuleset
+) -> None:
+    variants = rule_variants_of(ruleset)
+    monkeypatch.setattr(
+        engine_module,
+        "rule_variant_fields",
+        lambda rule: (_ for _ in ()).throw(AssertionError("variant recomputation")),
+    )
+    assert rule_variants_of(ruleset) == variants
+    monkeypatch.setattr(engine_module, "_native_module", lambda: None)
+    assert resolve_engine("auto", ruleset).engine == "python"
 
 
 def test_comparison_harness_reports_nested_and_decimal_differences() -> None:

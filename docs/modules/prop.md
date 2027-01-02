@@ -200,10 +200,14 @@
   Python unless the optional `crucible_native` module is installed, its interface version
   matches, it is simulation-ready and its explicit `(kind, field, canonical value)` whitelist
   covers every behavioral variant of every rule in the ruleset (fees and pass conditions
-  included); `native` refuses with `ConfigurationError` when it cannot. `rule_variants_of` and
-  `rule_variant_fields` are the whitelist input; `native_capabilities` reads the module's
+  included); `native` refuses with `ConfigurationError` when it cannot. A native module may declare
+  a free numeric/Decimal field as `(kind, field, "*")`; the seam honours the wildcard only for
+  numeric/Decimal annotations and refuses `"*"` for enum/string/boolean/structured fields, while
+  an undeclared field is still refused. `rule_variants_of` and `rule_variant_fields` are the
+  whitelist input, cached per ruleset object; `native_capabilities` reads the module's
   capabilities, caching the optional import once per process; `record_resolution` and
-  `last_resolution` expose the decision and emit one stderr line per distinct decision.
+  `last_resolution` expose the decision. The stderr line prints only when the native module is
+  installed or the choice is not `auto`, and never in a pool worker (the parent prints once).
   Milestone 1 of ADR-0122 wires the seam while Python still does all the work.
 - **`equivalence.py`** (ADR-0122): the proof harness `attempt_differences` /
   `assert_attempts_identical`, comparing every field of `AttemptResult` (nested dataclasses and
@@ -212,10 +216,15 @@
 - **Proof-harness scenario module** (`tests/property/prop_engine_scenarios.py`, with
   `prop_engine_coverage.py` and `prop_engine_mutants.py`): deterministic per-ruleset scenarios
   covering pass/funded/payouts, payout refusals (consistency, buffer, days), locks (soft daily,
-  high-water-mark, first payout), limits and their one-tick boundaries, news block/flatten/cap,
+  high-water-mark, first payout), limits and their one-tick boundaries (multi-day paths reset the
+  daily loss so a shadowed drawdown threshold is reached on its own), news block/flatten/cap,
   scaling up/down, rolls, brackets, short, early close, inactivity, activity, profit cap,
-  timeout and censoring; the shipped-variant coverage table and the parametrised Python-engine
-  mutation suite (>=25 single-behaviour faults) live there with the equivalence matrix.
+  timeout, censoring and the ADR-0125/0126 synthetic scenarios (holiday rule-day, inactivity
+  before fill, calendar limit, forfeit order, payout-group cycle, first-payout anchor, reject
+  position, promote cap, post-payout/post-forfeit thresholds, hard-over-soft close, ladders after
+  payout, gap withdrawal once, intraday trailing at a fill); the 378-variant coverage table
+  (330 covered, 48 allowlisted in three written groups) and the 49-mutant engine suite live there
+  with the equivalence matrix.
 - **`attempt.py`**: `simulate_attempt(...) -> AttemptResult`, one attempt from one start trade
   date: phases in order, each a fresh `PropAccountOverlay` inside `simulate_futures`; outcome
   `pass`/`fail`/`timeout`/`censored`, `PhaseOutcome` per phase, `min_buffer_usd` with where it
@@ -894,9 +903,11 @@ pool) per cell, because each risk is a different execution policy.
 
 - The native C++ engine (ADR-0122) is milestone 1 only: `crucible_native` is an optional skeleton
   with an interface probe and no rule simulation; `auto` therefore resolves to Python and
-  `native` refuses. Milestone 2 ports the rules under an explicit kind/field whitelist, and
-  milestone 3 adds threading and measurements. The optional native CI workflow is planned in
-  ADR-0122 but not switched on.
+  `native` refuses. Milestone 2 ports the rules under an explicit kind/field/value whitelist
+  (numeric/Decimal fields may be `"*"`), and milestone 3 adds threading and measurements. The
+  optional native CI workflow is planned in ADR-0122 but not switched on.
+- The 9 mffu-studio rulesets trade only micro roots and cannot be evaluated on their own root
+  specs yet; the proof harness uses an ES-derived synthetic micro spec for them.
 - The stress axes are one-at-a-time plus the joint corner, not the full product: a grid cannot ask
   for "1.5x cost AND 2 ticks" unless the worst corner happens to be exactly that, and a delay is
   never combined with a cost except in the corner. A full cross would multiply the run's cost for

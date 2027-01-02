@@ -27,7 +27,7 @@ from crucible.data.exchange_fees import ParticipantProfile
 from crucible.data.futures_specs import FuturesContractSpec, futures_spec
 from crucible.execution.futures_sim import CostSchedule, ExecutionPolicy
 from crucible.prop.news import NewsEvent
-from crucible.prop.ruleset import PropRuleset
+from crucible.prop.ruleset import Attribution, PropRuleset
 
 NS = 1_000_000_000
 MINUTE = 60 * NS
@@ -506,12 +506,15 @@ def _post_payout_threshold_rel(
     total_profit: Decimal,
     gross: Decimal,
     fee_day: Decimal,
+    *,
+    day_start_rel: Decimal,
 ) -> Decimal:
-    """Highest drawdown threshold relative to start, on the rule-day after a payout.
+    """Highest drawdown threshold relative to start at the payout close (ADR-0126).
 
-    Includes trailing (locked or trailing from the pre-payout high-water mark), static
-    and the next rule-day's daily-loss reference. ``total_profit`` is the cumulative
-    adjusted profit at the pre-payout close; ``gross`` is the withdrawal.
+    Includes trailing (locked or trailing from the pre-payout high-water mark), static and the
+    payout day's daily-loss reference. ``total_profit`` is the cumulative adjusted profit at the
+    pre-payout close; ``day_start_rel`` is the adjusted balance at that rule-day's start (before
+    that day's trading); ``gross`` is the withdrawal.
     """
     max_hwm_rel = total_profit + fee_day
     thresholds: list[Decimal] = []
@@ -546,8 +549,7 @@ def _post_payout_threshold_rel(
         thresholds.append(threshold_rel)
     for rule in _rules(phase, "static_drawdown"):
         thresholds.append(-Decimal(rule.amount_usd))
-    post_balance_rel = total_profit - gross
-    absolute_balance = start_balance + post_balance_rel
+    reference_balance = start_balance + day_start_rel
     for rule in _rules(phase, "daily_loss"):
         amount: Decimal | None = None
         if rule.amount_usd is not None:
@@ -556,16 +558,16 @@ def _post_payout_threshold_rel(
             tiers = list(rule.amount_by_balance_tier)
             chosen = tiers[0]
             for tier in tiers:
-                if absolute_balance >= Decimal(tier.min_balance_usd):
+                if reference_balance >= Decimal(tier.min_balance_usd):
                     chosen = tier
             amount = Decimal(chosen.amount_usd)
         elif rule.pct_of_peak_profit is not None:
-            peak = max(Decimal(0), total_profit + fee_day)
+            peak = max(Decimal(0), day_start_rel + fee_day, total_profit + fee_day)
             amount = peak * Decimal(rule.pct_of_peak_profit) / Decimal(100)
         elif rule.pct_of_reference is not None:
-            amount = absolute_balance * Decimal(rule.pct_of_reference) / Decimal(100)
+            amount = reference_balance * Decimal(rule.pct_of_reference) / Decimal(100)
         if amount is not None:
-            thresholds.append(post_balance_rel - amount)
+            thresholds.append(day_start_rel - amount)
     if not thresholds:
         return Decimal(0)
     return max(thresholds)
@@ -671,7 +673,14 @@ def _pass_and_payouts(ruleset: PropRuleset) -> list[Scenario]:
             payout, 0, start_balance + total1, withdrawable1, total1
         )
         post_balance_rel = total1 - gross1
-        max_thr = _post_payout_threshold_rel(funded_phase, start_balance, total1, gross1, fee_day)
+        max_thr = _post_payout_threshold_rel(
+            funded_phase,
+            start_balance,
+            total1,
+            gross1,
+            fee_day,
+            day_start_rel=total1 - net1,
+        )
         if post_balance_rel - fee_entry > max_thr:
             break
         deficit = max_thr + fee_entry - post_balance_rel
@@ -691,13 +700,8 @@ def _pass_and_payouts(ruleset: PropRuleset) -> list[Scenario]:
         balance_after_first,
         first=False,
     )
-    # On the rule-day after the payout, the engine's gap test at the second bar of the
-    # stage subtracts the withdrawal twice. Size the stage's daily move so the double-
-    # adjusted equity clears every post-payout threshold at that open, with a margin.
-    double_threshold_need = Decimal(2) * gross1 - total1 + max_thr + fee_entry + Decimal("100")
-    move_ticks = max(1, ticks_for_net(max(Decimal(0), double_threshold_need) - fee_day))
     per_day2_net = max(required2 / Decimal(n2), min_day_profit, net1)
-    ticks2 = max(ticks_for_net(per_day2_net), move_ticks)
+    ticks2 = ticks_for_net(per_day2_net)
 
     total_sessions = eval_days + n1 + n2
     all_sessions = _sessions(DEFAULT_START, total_sessions + 1)
@@ -1256,7 +1260,14 @@ def _first_payout_lock_scenario(ruleset: PropRuleset) -> list[Scenario]:
             payout, 0, start_balance + total1, withdrawable1, total1
         )
         post_balance_rel = total1 - gross1
-        max_thr = _post_payout_threshold_rel(funded, start_balance, total1, gross1, fee_day)
+        max_thr = _post_payout_threshold_rel(
+            funded,
+            start_balance,
+            total1,
+            gross1,
+            fee_day,
+            day_start_rel=total1 - net1,
+        )
         if post_balance_rel - fee_entry > max_thr:
             break
         required1 += max(max_thr + fee_entry - post_balance_rel, tick_value) + Decimal("50")
@@ -2011,8 +2022,36 @@ def _max_contracts_scenarios(ruleset: PropRuleset) -> list[Scenario]:
     return scenarios
 
 
+def _bounds_ticks(needed: Decimal, tick_value: Decimal) -> tuple[int, int] | None:
+    """One tick on each side of the exact loss threshold (total round-trip loss)."""
+    if needed <= 0:
+        return None
+    exact = needed / tick_value
+    floor_ticks = int(exact.to_integral_value(rounding=ROUND_FLOOR))
+    safe_ticks = floor_ticks if Decimal(floor_ticks) * tick_value < needed else floor_ticks - 1
+    breach_ticks = floor_ticks + 1
+    return safe_ticks, breach_ticks
+
+
+def _daily_loss_budget(phase: Any, start_balance: Decimal, low_balance: Decimal) -> Decimal | None:
+    amounts: list[Decimal] = []
+    for rule in _rules(phase, "daily_loss"):
+        for balance in (start_balance, low_balance):
+            value = _daily_amount_dollars(rule, balance)
+            if value > 0:
+                amounts.append(value)
+    return min(amounts) if amounts else None
+
+
 def _failure_scenarios(ruleset: PropRuleset) -> list[Scenario]:
-    """Targeted breach and one-tick-safe scenarios for every hard failure rule."""
+    """Targeted breach/safe scenarios for every hard failure rule (ADR-0126, ADR-0122).
+
+    A drawdown threshold shadowed by a smaller daily loss is reached over several rule-days:
+    each earlier day loses less than every daily loss limit, so the limit resets at the next
+    trade date and the target threshold is reached on its own, one tick either side. Losses use
+    the full round-trip fee (entry and exit), so the safe side stays above the threshold at both
+    the intrabar low and the exit fill/close.
+    """
     scenarios: list[Scenario] = []
     phase = _phase(ruleset, "evaluation")
     if phase is None:
@@ -2021,8 +2060,9 @@ def _failure_scenarios(ruleset: PropRuleset) -> list[Scenario]:
         return []
     root, spec = root_and_spec(ruleset)
     qty = 1
-    tick_value = _tick_value(spec)
+    tick_value = _tick_value(spec) * qty
     fee_entry = _per_side_fee(ruleset, root) * qty
+    fee_day = 2 * fee_entry
     start_balance = Decimal(str(phase.starting_balance_usd))
     failure_rules = [
         rule
@@ -2032,57 +2072,159 @@ def _failure_scenarios(ruleset: PropRuleset) -> list[Scenario]:
     ]
     if not failure_rules:
         return []
+    eval_days_est = 8 if phase.kind == "funded" and _phase(ruleset, "evaluation") is not None else 0
+    if phase.kind == "evaluation":
+        eval_days = 0
+        prefix_rows: list[tuple[int, int, int, int, int, int]] = []
+        prefix_price = BASE_TICKS
+        sessions = _sessions(DEFAULT_START, 40)
+    else:
+        eval_days, prefix_rows, prefix_price, sessions = _eval_prefix(
+            ruleset, root, spec, eval_days_est + 40
+        )
+
+    def one_day(rule: Any, variant: str, drop_ticks: int, tag: str) -> Scenario:
+        day = sessions[eval_days]
+        session = _session(day)
+        opened = _open_time_ns(session)
+        close = _close_time_ns(session)
+        p_low = prefix_price - drop_ticks * qty
+        rows = list(prefix_rows)
+        rows.extend(
+            [
+                (opened + MINUTE, prefix_price, prefix_price, prefix_price, prefix_price, 1),
+                (opened + 2 * MINUTE, prefix_price, prefix_price, p_low, p_low, 0),
+                (opened + 3 * MINUTE, p_low, p_low, p_low, p_low, 0),
+                (close, p_low, p_low, p_low, p_low, 0),
+            ]
+        )
+        return _scenario(
+            f"failure_{rule.kind}_{rule.rule_id}_{variant}",
+            ruleset,
+            rows,
+            start=DEFAULT_START,
+            horizon_days=(day - DEFAULT_START).days + 3,
+            tags=(tag, rule.rule_id),
+            payout_policy="none",
+        )
+
+    def multi_day(
+        rule: Any,
+        variant: str,
+        prior_days: int,
+        small_ticks: int,
+        final_ticks: int,
+        tag: str,
+    ) -> Scenario:
+        rows = list(prefix_rows)
+        price = prefix_price
+        last_day = sessions[eval_days]
+        for offset in range(prior_days + 1):
+            day = sessions[eval_days + offset]
+            last_day = day
+            session = _session(day)
+            ticks = small_ticks if offset < prior_days else final_ticks
+            next_price = price - ticks * qty
+            rows.extend(_day_rows(session, price, next_price, qty))
+            price = next_price
+        return _scenario(
+            f"failure_{rule.kind}_{rule.rule_id}_{variant}",
+            ruleset,
+            rows,
+            start=DEFAULT_START,
+            horizon_days=(last_day - DEFAULT_START).days + 3,
+            tags=(tag, rule.rule_id),
+            payout_policy="none",
+        )
+
     for rule in failure_rules:
         if rule.kind == "daily_loss":
             amount = _daily_amount_dollars(rule, start_balance)
-        else:
-            amount = Decimal(rule.amount_usd)
+            if amount <= 0:
+                continue
+            bounds = _bounds_ticks(amount - fee_day, tick_value)
+            if bounds is None:
+                continue
+            safe_ticks, breach_ticks = bounds
+            if safe_ticks < 0:
+                safe_ticks = 0
+            scenarios.append(one_day(rule, "breach", max(1, breach_ticks), "boundary_breach"))
+            scenarios.append(one_day(rule, "safe", safe_ticks, "boundary_safe"))
+            continue
+
+        amount = Decimal(rule.amount_usd)
         if amount <= 0:
             continue
-        exact_ticks = (amount - fee_entry) / (tick_value * qty)
-        floor_ticks = int(exact_ticks.to_integral_value(rounding=ROUND_FLOOR))
-        breach_ticks = max(1, floor_ticks + 1)
-        safe_ticks = (
-            floor_ticks if floor_ticks * tick_value * qty < amount - fee_entry else floor_ticks - 1
+        budget = _daily_loss_budget(
+            phase,
+            start_balance,
+            start_balance - amount - Decimal("100"),
         )
-        if safe_ticks < 0:
-            safe_ticks = 0
-        for variant, drop_ticks, tag in (
-            ("breach", breach_ticks, "boundary_breach"),
-            ("safe", safe_ticks, "boundary_safe"),
-        ):
-            eval_days_est = (
-                8 if phase.kind == "funded" and _phase(ruleset, "evaluation") is not None else 0
-            )
-            eval_days, rows, price, sessions = _eval_prefix(ruleset, root, spec, eval_days_est + 2)
-            if phase.kind == "evaluation":
-                rows = []
-                price = BASE_TICKS
-                eval_days = 0
-            day = sessions[eval_days]
-            session = _session(day)
-            opened = _open_time_ns(session)
-            close = _close_time_ns(session)
-            p_low = price - drop_ticks * qty
-            rows.extend(
-                [
-                    (opened + MINUTE, price, price, price, price, 1),
-                    (opened + 2 * MINUTE, price, price, p_low, p_low, 0),
-                    (opened + 3 * MINUTE, p_low, p_low, p_low, p_low, 0),
-                    (close, p_low, p_low, p_low, p_low, 0),
-                ]
-            )
-            scenarios.append(
-                _scenario(
-                    f"failure_{rule.kind}_{rule.rule_id}_{variant}",
-                    ruleset,
-                    rows,
-                    start=DEFAULT_START,
-                    horizon_days=(day - DEFAULT_START).days + 3,
-                    tags=(tag, rule.rule_id),
-                    payout_policy="none",
+        if budget is None:
+            bounds = _bounds_ticks(amount - fee_day, tick_value)
+            if bounds is None:
+                continue
+            safe_ticks, breach_ticks = bounds
+            scenarios.append(one_day(rule, "breach", max(1, breach_ticks), "boundary_breach"))
+            scenarios.append(one_day(rule, "safe", max(0, safe_ticks), "boundary_safe"))
+            continue
+        # The largest final-day tick move whose full round-trip loss stays strictly below
+        # every daily loss threshold (equality would breach the daily rule at that close).
+        cap = (budget - fee_day) / tick_value
+        max_final_ticks = int(cap.to_integral_value(rounding=ROUND_CEILING)) - 1
+        if max_final_ticks < 1:
+            bounds = _bounds_ticks(amount - fee_day, tick_value)
+            if bounds is None:
+                continue
+            safe_ticks, breach_ticks = bounds
+            scenarios.append(one_day(rule, "breach", max(1, breach_ticks), "boundary_breach"))
+            scenarios.append(one_day(rule, "safe", max(0, safe_ticks), "boundary_safe"))
+            continue
+        small_ticks = max(1, max_final_ticks // 2)
+        small_net = Decimal(small_ticks) * tick_value + fee_day
+        if small_net >= budget:
+            small_ticks = max(1, max_final_ticks)
+            small_net = Decimal(small_ticks) * tick_value + fee_day
+        found = False
+        for prior_days in range(0, 100):
+            accumulated = Decimal(prior_days) * small_net
+            needed = amount - accumulated - fee_day
+            if needed <= 0:
+                break
+            bounds = _bounds_ticks(needed, tick_value)
+            if bounds is None:
+                break
+            safe_ticks, breach_ticks = bounds
+            if breach_ticks <= max_final_ticks and safe_ticks >= 0:
+                scenarios.append(
+                    multi_day(
+                        rule,
+                        "breach",
+                        prior_days,
+                        small_ticks,
+                        max(1, breach_ticks),
+                        "boundary_breach",
+                    )
                 )
-            )
+                scenarios.append(
+                    multi_day(
+                        rule,
+                        "safe",
+                        prior_days,
+                        small_ticks,
+                        safe_ticks,
+                        "boundary_safe",
+                    )
+                )
+                found = True
+                break
+        if not found:
+            bounds = _bounds_ticks(amount - fee_day, tick_value)
+            if bounds is None:
+                continue
+            safe_ticks, breach_ticks = bounds
+            scenarios.append(one_day(rule, "breach", max(1, breach_ticks), "boundary_breach"))
+            scenarios.append(one_day(rule, "safe", max(0, safe_ticks), "boundary_safe"))
     return scenarios
 
 
