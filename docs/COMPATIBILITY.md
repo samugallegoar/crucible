@@ -17,6 +17,7 @@
 | **Checkpoints** | `SCHEMA_VERSION` in `crucible/core/checkpoint.py` (currently 6; 6 = orders carry `close_at`, ADR-0074) | Not portable across versions: a mismatch is a `CheckpointError`, never a best-effort load. |
 | **Registry keys** (`fixed_bps`, `drawdown_halt`, ...) | the stable string used as `type:` in config | Never renamed, never removed without the deprecation path in §5. |
 | **Python API** | `crucible.__version__` = `pyproject.toml` version | §4. |
+| Prop engine selection (ADR-0122) | internal `auto \| python \| native` switch in `crucible.prop.engine`; not a config field | Never changes the config hash or any artifact byte. Python is the reference; a native run must produce a byte-identical artifact and any field difference is a native bug. The optional `crucible-native` distribution is not a core dependency. |
 | **CLI** (`crucible <cmd>` flags and exit codes) | `--help` | Flags are additive; a removed flag follows §5. |
 | **Trial registry** (`trial_registry.duckdb`, table `trials`) | table DDL in `validation/trial_registry.py` | Append-only; schema changes must be migrated with `ALTER TABLE ... ADD COLUMN` (ADR-0021 did this once, ADR-0103 again for `candidate_id`, `n_obs` and `seq`). |
 

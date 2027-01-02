@@ -8,6 +8,91 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: ADR-0122 review follow-up after ADR-0125/0126 (merged with PR #66)
+- **Merged `origin/main` (e8c281f).** ADR-0123 shared preparation, ADR-0125 trade-date rule-days and
+  ADR-0126 close order/payouts/threshold fixes, and ADR-0128 verdict windows are in the branch;
+  CHANGELOG entries from both sides are kept.
+- **Harness updated for the new rules (ADR-0125/0126).** New synthetic scenarios (`adr_scenarios`)
+  derive and assert the two-segment holiday rule-day, inactivity before a fill and the gap-7 safe
+  case, calendar `time_limit` at `start + C - 1`, forfeit before same-close pass/payout and the
+  post-forfeit threshold test, payout-group shared cycle, first-payout anchor at the first trade,
+  `reject` keeping the position, `promote_phase` at the exact cap (below/exact/above),
+  post-payout threshold failure with the payout counted, hard-over-soft close breach, ladders read
+  after payout, one withdrawal in the gap test, and intraday trailing HWM at a flat-gap exit fill.
+  The 380 hard-failure rules now have breach and safe scenarios that hit their own threshold one
+  tick either side; the 180 drawdown rows shadowed by a smaller daily loss use multi-day paths that
+  keep every earlier day below the daily limit so it resets (all 760 scenarios asserted).
+- **The gap double subtraction is closed.** Removed the old workaround and expectation from
+  `pass_and_payouts`/`_first_payout_lock_scenario` (the payout-day threshold sizing now uses the
+  payout day's start balance per ADR-0126), and added a mutant that subtracts the withdrawal twice
+  in `_gap_breach`, caught by the held-position synthetic scenario.
+- **Coverage and mutations.** 378 shipped behavioral variants: 330 covered, 48 allowlisted in
+  three written groups (compliance metadata 26, reset fees 16, payout day gates no stricter than
+  consistency 6), 0 uncovered; the seven `fee when=at_pass` variants are now covered because
+  ADR-0126 charges them when the evaluation phases pass. 48 single-behaviour engine mutants (the 36
+  previous, with the time-limit strictness mutant replaced by one day late, plus 12 new: rule-day
+  split at a holiday halt, inactivity after fill, pass/payout before forfeit, payout group not
+  reset, first payout from phase start, reject closing the position, promote only above the cap,
+  no threshold test after payout, soft close breach over hard, ladders before payout and the gap
+  double withdrawal) are all caught.
+- **Selection seam.** Numeric/Decimal fields may be declared as `(kind, field, "*")`; `resolve_engine`
+  honours `"*"` only for numeric/Decimal annotations and refuses it for enum/string/boolean/
+  structured fields, while undeclared fields are still refused. Rule variants are cached per
+  ruleset. The stderr line prints only when the native module is installed or the choice is not
+  `auto`, and never in a pool worker; `last_resolution` is unchanged. The ADR-0123 shared
+  preparation carries the engine choice into its pool initializer and its in-process path, tested.
+- **Unchanged:** no rule ported, no rule under `rulesets/` or golden fixture changed by this
+  follow-up, and no artifact byte changed; 374 rulesets load and 105 verify.
+
+### Added: prop-engine proof scenarios, variant coverage, engine mutations and variant whitelist (ADR-0122 review)
+- **Proof harness (ADR-0122 section 7):** every one of the 374 shipped rulesets now has
+  deterministic seeded scenarios built from its own target, drawdown, size, payout, lock,
+  inactivity, time-limit and clock fields: pass with funded phase, two payouts, payout refusals by
+  consistency/buffer/days, soft daily lock/unlock/entry block, HWM and first-payout locks,
+  one-tick breach/safe boundaries, news block/flatten/cap, scaling up/down, rolls, gaps, brackets,
+  shorts, early close, limits, censoring and boundary cases; synthetic ES cases cover exact and
+  one-micro-dollar/one-tick target, drawdown, payout-minimum, split-rounding and consistency
+  boundaries. Every field of `AttemptResult` is still compared through `equivalence`.
+- **Coverage table and mutations:** 378 shipped behavioral variants (kind, all field values) are
+  checked; 323 are covered by an observed effect and 55 are in four written allowlist groups
+  (compliance metadata; reset fees; at-pass fees whose final pass is unreachable; payout day gates
+  no stricter than the consistency minimum), with no uncovered variant. A parametrised mutation
+  suite applies 36 single-behaviour faults to the Python engine (comparisons, rounding, lock
+  offset, payout split/buffer/day counter, news/flat clock edges, fee, scaling, ordering, ...)
+  and requires a field difference for every one. The small selection and synthetic boundaries stay
+  fast; the full matrix, coverage and mutations are `@pytest.mark.slow`.
+- **Selection seam:** the whitelist is now `(kind, field, canonical value)` and `resolve_engine`
+  receives the whole ruleset; a new field or value is refused before simulating. The optional
+  import is cached once per process, `last_resolution()`/one stderr line expose engine and reason,
+  and the choice is carried into spawn workers (tested). ADR-0122 records the honest before/after
+  harness status, the four allowlist reasons, the 9 mffu-studio micro-root limitation (synthetic
+  ES-derived micro spec; no micro specs are added), and the milestone-2 CI plan (Linux and Windows
+  on native changes, macOS only by `workflow_dispatch`). No rule is ported and no golden or
+  artifact byte changes.
+
+### Added: native C++ prop simulation engine milestone 1 (ADR-0122, proposed)
+- **Design (ADR-0122):** optional `crucible-native` distribution (`native/`, C++20, nanobind,
+  scikit-build-core, not in `[project].dependencies`), Python remains the reference, portable
+  standard C++20 with strict FP flags and checked 64-bit money/ticks, internal `auto | python |
+  native` selection seam, one batch call per attempt sequence with one shared read-only array copy,
+  threads following `max_workers` (default cores, 1 works) in milestone 3. The ADR carries the
+  full input/output/state/conversion inventory, the rule-kind counts over all 374 shipped rulesets,
+  the measured present pool memory (2.62 GB peak summed RSS at 4 workers, 2.13 GB at 1) and the
+  proposed design estimate (2.1–2.3 GB), alternatives, risks and the written but not-switched-on
+  CI plan.
+- **Skeleton and seam:** `native/` builds with MSVC 2022 on this machine, exposes interface
+  version 1, `simulation_ready() == False` and a `probe_phase` over the real per-phase integer
+  array layout with an FNV-1a checksum; `crucible/prop/engine.py` adds the typed selection seam
+  (Python still does all work; `auto` selects Python, `native` refuses with a clear error);
+  `crucible/prop/equivalence.py` adds the field-by-field `AttemptResult` comparison harness.
+- **Proof harness:** `tests/property/test_prop_fast_path_identity.py` compares every field of
+  `AttemptResult` between the fast path and the reference path over random synthetic bars and all
+  374 shipped rulesets (using each ruleset's supported root and a participant profile), and proves
+  the harness catches planted differences in a price, an event order, a payout and a fee. New unit
+  tests pin the selection seam (`tests/unit/test_prop_engine_selection.py`) and the native probe
+  (`tests/unit/test_native_probe.py`, skipped when the optional module is absent). No rule is
+  ported, no golden fixture or artifact byte changes, and no ruleset is edited.
+
 ### Fixed: a withdrawal or forfeit was subtracted twice in the gap test (2027-01-01)
 - After a payout or a forfeited excess, `PropAccountOverlay.begin_bar` tested the bar's open against
   breach prices computed from a balance that had the withdrawn amount removed twice, so a funded
