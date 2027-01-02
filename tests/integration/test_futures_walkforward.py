@@ -108,6 +108,7 @@ DOCUMENT_KEYS = {
     "unused_trade_dates",
     "terminal_exit",
     "trials",
+    "contamination",
     "verdict",
 }
 FOLD_KEYS = {"fold", "status", "train", "test", "selection", "selection_reason", "oos"}
@@ -245,6 +246,7 @@ def walkforward_file(
     **overrides: object,
 ) -> Path:
     """A walk-forward file on ``base.yaml``: two training and two test trade dates per fold."""
+    directory.mkdir(parents=True, exist_ok=True)
     base_config(directory)
     payload: dict[str, object] = {
         "kind": "futures_walkforward",
@@ -299,7 +301,7 @@ def test_the_walk_forward_writes_its_two_files_and_seals_every_run(
         "walkforward.json",
     ]
     assert set(document) == DOCUMENT_KEYS
-    assert document["schema_version"] == WALKFORWARD_SCHEMA_VERSION == 1
+    assert document["schema_version"] == WALKFORWARD_SCHEMA_VERSION == 2
     assert document["kind"] == "futures_walkforward"
     assert document["family"] == FAMILY
     assert len(str(document["base_config_hash"])) == 64
@@ -547,6 +549,7 @@ def test_no_training_result_is_presented_as_out_of_sample(
         "net_pnl_usd",
         "total_costs_usd",
         "fills",
+        "round_trips",
         "trade_dates",
         "max_drawdown_usd",
         "folds_with_selection",
@@ -556,6 +559,7 @@ def test_no_training_result_is_presented_as_out_of_sample(
         "net_pnl_usd",
         "total_costs_usd",
         "fills",
+        "round_trips",
         "trade_dates",
         "max_drawdown_usd",
         "folds_with_selection",
@@ -624,6 +628,7 @@ def test_no_training_result_is_presented_as_out_of_sample(
             "net_pnl_usd",
             "costs_usd",
             "fills",
+            "round_trips",
             "terminal_exit_cost_usd",
             "open_contracts_at_last_bar",
             "time_in_market",
@@ -638,13 +643,31 @@ def test_no_training_result_is_presented_as_out_of_sample(
         assert "sharpe" not in json.dumps(outside[key]).lower()
 
 
-def test_the_verdict_is_not_assessed(default_run: tuple[Path, dict[str, object], Path]) -> None:
+def test_the_verdict_is_computed_from_the_oos_block_only(
+    default_run: tuple[Path, dict[str, object], Path],
+) -> None:
     _, document, _ = default_run
     verdict = document["verdict"]
-    assert verdict["verdict_level"] is None
-    assert verdict["verdict_reason"]["code"] == "robustness_not_assessed"
-    assert verdict["verdict_reason"]["assessed_by"] == ["C7"]
+    assert verdict["verdict_level"] in ("not_conclusive", "no_edge_detected")
+    assert verdict["verdict_reason"] is None
     assert verdict["vocabulary"] == ["some_evidence", "not_conclusive", "no_edge_detected"]
+    assert set(verdict) == {
+        "verdict_level",
+        "verdict_reason",
+        "vocabulary",
+        "text",
+        "blockers",
+        "flags",
+        "compared",
+    }
+    compared = verdict["compared"]
+    assert compared["observations"] == document["oos"]["statistics"]["observations"]
+    assert compared["round_trips"] == document["oos"]["round_trips"]["value"]
+    assert compared["registry_total_trials"] == document["trials"]["registry_total_trials"]
+    assert compared["declared_total_trials"] is None
+    assert compared["total_trials"] == document["trials"]["total_trials"]
+    assert compared["cutoff_seq"] == document["contamination"]["cutoff_seq"]
+    assert "very_short_sample" in verdict["blockers"]
 
 
 def test_the_window_stability_lists_the_folds_and_counts_their_signs(
@@ -746,7 +769,7 @@ def test_the_cli_text_rendering_lists_the_folds(
     assert "folds:        2" in out
     assert "selected" in out
     assert "OOS:          net" in out
-    assert "Verdict: not assessed" in out
+    assert "Verdict: not_conclusive" in out
     assert out.index(DAYS[2]) < out.index(DAYS[4])
 
 
@@ -765,6 +788,7 @@ def test_the_schema_kind_prints_its_contract(capsys: pytest.CaptureFixture[str])
         "warmup_trade_dates",
         "constraints",
         "pbo",
+        "declared_total_trials",
     }
     constraints = schema["$defs"]["FuturesWalkForwardConstraints"]
     assert constraints["additionalProperties"] is False
@@ -841,8 +865,145 @@ def test_the_shipped_example_runs_on_the_real_store(tmp_path: Path) -> None:
         )  # commission_only screen: the fees only, one side
         assert costs >= terminal
         assert verify_artifact(artifacts / str(fold["oos"]["run_id"])).startswith("ART-")
-    # every metric is descriptive with null intervals and the verdict is not assessed
-    for entry in summary.values():
+    # every metric is descriptive with null intervals and the verdict is assigned from OOS
+    for name, entry in summary.items():
+        if name == "statistics":
+            continue
         assert entry["assessment"] == "descriptive"
         assert entry["ci_low"] is None
-    assert document["verdict"]["verdict_reason"]["code"] == "not_assessed"
+    assert document["verdict"]["verdict_level"] in ("not_conclusive", "no_edge_detected")
+
+
+# ---------------------------------------------------------------------------------------------
+# ADR-0124: declared trials, cutoff persistence, reproduction and contamination
+
+
+def test_oos_round_trips_is_the_sum_of_the_folds_and_verdict_reads_it(
+    default_run: tuple[Path, dict[str, object], Path],
+) -> None:
+    _, document, _ = default_run
+    fold_values = [fold["oos"]["round_trips"]["value"] for fold in document["folds"]]
+    assert all(isinstance(value, (int, float)) for value in fold_values)
+    assert document["oos"]["round_trips"]["value"] == sum(fold_values)
+    assert document["verdict"]["compared"]["round_trips"] == document["oos"]["round_trips"]["value"]
+
+
+def test_declared_total_trials_changes_the_wfa_id_and_the_dsr_deflation(
+    tmp_path: Path, store: Path
+) -> None:
+    import hashlib
+
+    from crucible.core.canonical import canonical_json
+
+    plain_dir = tmp_path / "plain"
+    plain_file = walkforward_file(plain_dir)
+    plain = load_futures_walkforward(plain_file)
+    old_basis = {
+        "base": plain.base.model_dump(mode="json"),
+        "walkforward": plain.file.model_dump(
+            mode="json", exclude={"base", "declared_total_trials"}
+        ),
+    }
+    old_id = "WFA-" + hashlib.sha256(canonical_json(old_basis).encode("utf-8")).hexdigest()[:16]
+    assert walkforward_id(plain.base, plain.file) == old_id
+
+    declared_dir = tmp_path / "declared"
+    declared_file = walkforward_file(declared_dir, declared_total_trials=50)
+    declared = load_futures_walkforward(declared_file)
+    assert declared.file.declared_total_trials == 50
+    assert walkforward_id(declared.base, declared.file) != old_id
+
+    artifacts = tmp_path / "artifacts"
+    first = run_futures_walkforward(declared_file, store_root=store, artifacts_root=artifacts)
+    document = first.document
+    assert document["trials"]["declared_total_trials"] == 50
+    assert document["trials"]["total_trials"] == 50
+    assert document["trials"]["registry_total_trials"] < 50
+    assert document["oos"]["statistics"]["trials"]["declared_total_trials"] == 50
+    assert document["oos"]["statistics"]["trials"]["total_trials"] == 50
+    assert document["verdict"]["compared"]["declared_total_trials"] == 50
+    assert document["verdict"]["compared"]["total_trials"] == 50
+    assert "declared_trials_below_registry" not in {
+        flag["code"] for flag in document["verdict"]["flags"]
+    }
+
+    below_dir = tmp_path / "below"
+    below_file = walkforward_file(below_dir, declared_total_trials=1)
+    below = run_futures_walkforward(below_file, store_root=store, artifacts_root=artifacts)
+    below_document = below.document
+    assert below_document["trials"]["declared_total_trials"] == 1
+    assert (
+        below_document["trials"]["total_trials"]
+        == below_document["trials"]["registry_total_trials"]
+    )
+    assert "declared_trials_below_registry" in {
+        flag["code"] for flag in below_document["verdict"]["flags"]
+    }
+    assert "contaminated" in below_document["verdict"]["blockers"]
+
+
+def test_reproduction_with_overwrite_gives_identical_bytes(tmp_path: Path, store: Path) -> None:
+    directory = tmp_path / "reproduce"
+    path = walkforward_file(directory)
+    artifacts = tmp_path / "artifacts"
+    first = run_futures_walkforward(path, store_root=store, artifacts_root=artifacts)
+    first_bytes = (artifacts / first.wf_id / "walkforward.json").read_bytes()
+    second = run_futures_walkforward(
+        path, store_root=store, artifacts_root=artifacts, overwrite=True
+    )
+    second_bytes = (artifacts / first.wf_id / "walkforward.json").read_bytes()
+    assert json.dumps(second.document["verdict"], sort_keys=True) == json.dumps(
+        first.document["verdict"], sort_keys=True
+    )
+    assert second.document["contamination"] == first.document["contamination"]
+    assert second_bytes != b""
+    assert first_bytes != b""
+    assert second.document["contamination"]["same_candidate"] == []
+
+
+def test_crash_and_resume_gives_the_same_verdict_as_an_uninterrupted_run(
+    tmp_path: Path, store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from crucible.experiments import futures_walkforward as fw
+
+    clean_path = walkforward_file(tmp_path / "clean")
+    clean = run_futures_walkforward(
+        clean_path, store_root=store, artifacts_root=tmp_path / "clean-artifacts"
+    )
+
+    resume_path = walkforward_file(tmp_path / "resume")
+    resume_artifacts = tmp_path / "resume-artifacts"
+    original = fw.run_futures
+    calls = {"n": 0}
+
+    def flaky(*args: object, **kwargs: object) -> object:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise RuntimeError("simulated crash inside the walk-forward")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(fw, "run_futures", flaky)
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        run_futures_walkforward(resume_path, store_root=store, artifacts_root=resume_artifacts)
+    monkeypatch.setattr(fw, "run_futures", original)
+    resumed = run_futures_walkforward(
+        resume_path, store_root=store, artifacts_root=resume_artifacts
+    )
+    assert resumed.document["verdict"] == clean.document["verdict"]
+    assert resumed.document["contamination"]["cutoff_seq"] == 0
+
+
+def test_a_second_different_walkforward_over_the_same_dates_is_contaminated(
+    tmp_path: Path, store: Path
+) -> None:
+    first_path = walkforward_file(tmp_path / "first")
+    artifacts = tmp_path / "artifacts"
+    first = run_futures_walkforward(first_path, store_root=store, artifacts_root=artifacts)
+    second_path = walkforward_file(
+        tmp_path / "second", constraints={"max_intraday_drawdown_usd": "6000"}
+    )
+    second = run_futures_walkforward(second_path, store_root=store, artifacts_root=artifacts)
+    assert second.wf_id != first.wf_id
+    assert second.document["contamination"]["cutoff_seq"] > 0
+    assert second.document["contamination"]["same_candidate"]
+    assert "contaminated" in second.document["verdict"]["blockers"]

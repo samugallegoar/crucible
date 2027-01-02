@@ -275,11 +275,14 @@ def test_the_documents_report_psr_and_dsr_but_no_verdict(
     assert walkforward["trials"] == {
         "submission_count": 15,
         "unique_candidate_count": 3,
+        "registry_total_trials": 3,
+        "declared_total_trials": None,
         "total_trials": 3,
     }
-    for document in (batch, walkforward):
-        assert document["verdict"]["verdict_level"] is None
-        assert document["verdict"]["verdict_reason"]["code"] == "robustness_not_assessed"
+    assert batch["verdict"]["verdict_level"] is None
+    assert batch["verdict"]["verdict_reason"]["code"] == "robustness_not_assessed"
+    assert walkforward["verdict"]["verdict_level"] in ("not_conclusive", "no_edge_detected")
+    assert walkforward["verdict"]["verdict_reason"] is None
 
 
 def test_training_statistics_live_under_the_in_sample_audit_only(

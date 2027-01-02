@@ -14,18 +14,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from crucible.core.types import Flag
+from crucible.core.types import (
+    DSR_CONFIDENT,
+    MIN_TRADES,
+    MIN_YEARS,
+    VERY_FEW_TRADES,
+    VERY_SHORT_YEARS,
+    WIDE_SHARPE_INTERVAL,
+    Flag,
+)
 
-# --- thresholds (documented in docs/guide/reading-a-report.md) ---------------------------------
-MIN_TRADES = 100
-"""Fewer completed trades than this is "few trades": the result rests on too few decisions."""
-VERY_FEW_TRADES = 30
-MIN_YEARS = 5.0
-"""A sample shorter than this is "short": it can sit entirely inside one market regime."""
-VERY_SHORT_YEARS = 2.0
-WIDE_SHARPE_INTERVAL = 1.0
-"""A 95 % Sharpe interval wider than this says the data cannot pin the ratio down."""
-DSR_CONFIDENT = 0.95
+# shared verdict thresholds live in the kernel (ADR-0124) and are re-exported here; the names
+# below are product-only
 NULL_P_VALUE = 0.05
 REALISM_DROP_PP = 1.5
 """A drop in annual return (percentage points) under realistic fills that is flagged, if it is

@@ -331,10 +331,11 @@ correlation between the score at each decision bar and the close-to-close return
 change dropped and trade dates with fewer than 10 valid pairs skipped. A spec or Python strategy
 records a null IC with the reason.
 
-**Still no verdict.** `verdict.verdict_level` stays null with
-`verdict.verdict_reason.code: "robustness_not_assessed"`: robustness and prop-firm rules are C7, so
-no document states an edge. Read the statistics as numbers with stated uncertainty, never as a
-recommendation.
+**No verdict on a plain run.** A plain `futures run` is not an assessment carrier: its
+`verdict.verdict_level` stays null with
+`verdict.verdict_reason.code: "robustness_not_assessed"` and `assessed_by: []`. Only a walk-forward
+OOS block or an authorized vault evaluation assigns a level (ADR-0124). Read the statistics as
+numbers with stated uncertainty, never as a recommendation.
 
 **Fidelity (C5a, ADR-0100).** `fidelity` decides how finely and how expensively the run reads its
 series: `resolution` (`1m` default, `5m`, `15m`, a causal aggregate of the stored one-minute
@@ -399,17 +400,24 @@ earlier submission). With no eligible candidate the fold is FLAT - zero P&L and 
 alone, and the contracts open at its last bar are charged one side of the full per-contract cost as
 its **terminal exit**, so every fold starts and ends flat at a known, pessimistic price.
 
-`<artifacts>/<WFA-ID>/walkforward.json` holds the folds, the out-of-sample summary (with its C6a
-`statistics`, computed on the OOS chain alone and deflated by the family's `total_trials`), the
-`window_stability` list, the family's `trials` counts and, under `in_sample_audit`, every training
-run marked `in_sample: true` with its own statistics;
-`oos_daily.parquet` is the concatenated chain (one row per test trade date, the terminal exit booked
-on the fold's last date), whose `closing_equity_usd` starts each fold at the base capital plus the
-previous folds' net P&L. Only the concatenated series is presented as out-of-sample performance; the
-training numbers are audit only, the OOS IC is null with a reason (a concatenation of folds has no
-single signal), and the verdict is `robustness_not_assessed` (ADR-0095, ADR-0097, ADR-0101,
-ADR-0103). Re-running a walk-forward is a reproduction: every run it already computed is `cached`
-and no submission is duplicated.
+`<artifacts>/<WFA-ID>/walkforward.json` (`schema_version` 2, `crucible schema --kind
+futures-walkforward`) holds the folds, the out-of-sample summary (with its C6a `statistics`,
+computed on the OOS chain alone and deflated by `total_trials` = the larger of
+`registry_total_trials` and the optional `declared_total_trials` in the walk-forward file), the
+`window_stability` list, the family's `trials` counts, the `contamination` check and, under
+`in_sample_audit`, every training run marked `in_sample: true` with its own statistics. The file
+carries an assigned `verdict` computed from the OOS block alone (ADR-0124); the training numbers
+and PBO panel never enter it. `oos` and each selected fold carry `round_trips`, the completed
+FIFO round trips with roll legs excluded, derived from the sealed test fills (`null` with a reason
+if they cannot be read); `oos_daily.parquet` is the concatenated chain (one row per test trade
+date, the terminal exit booked on the fold's last date), whose `closing_equity_usd` starts each
+fold at the base capital plus the previous folds' net P&L. Only the concatenated series is
+presented as out-of-sample performance; the training numbers are audit only and the OOS IC is null
+with a reason (a concatenation of folds has no single signal). Re-running a walk-forward is a
+reproduction: its first cutoff is persisted in the trial registry's `carrier_cutoffs` table before
+its first run and reused, so it excludes its own runs on `--overwrite` and crash/resume while a
+different walk-forward over the same dates still contaminates; every run it already computed is
+`cached` and no submission is duplicated.
 
 **Effective trials and PBO (C6b, ADR-0104).** A family's Deflated Sharpe Ratio is deflated by
 `total_trials`, its count of distinct candidates; two variants that differ only in a window
@@ -444,14 +452,18 @@ for the candidates' own daily-returns panel, or in a walk-forward file to get
 selected out-of-sample chain is never an input, and those runs do not grow `total_trials`.
 
 `futures run --json` and `crucible artifact show <ART-...> --json` print the same **futures-run
-document** (`schema_version: 1`, `crucible schema --kind futures-run-document`; keys in
-`docs/SCHEMAS.md`, ADR-0097, ADR-0103). Its verdict is null with a reason:
-`verdict.verdict_level: null`, `verdict.verdict_reason.code: "robustness_not_assessed"` — Crucible
-reports the statistics but has not assessed robustness before milestone C7, and an absence of a
-verdict is not evidence of no edge. A metric is `{value, ci_low, ci_high, assessment, unit,
-method, reason}`: a `descriptive` one carries null intervals, an `inferential` one carries the
-bootstrap interval of its statistic (or none, with a `method`, when it is a closed-form probability
-like PSR/DSR), and a null value always states a `reason` — never a zero.
+document** (`schema_version: 2`, `crucible schema --kind futures-run-document`; keys in
+`docs/SCHEMAS.md`, ADR-0097, ADR-0103, ADR-0124). A plain `futures run` is not a verdict carrier:
+its verdict is null with a reason (`verdict.verdict_level: null`,
+`verdict.verdict_reason.code: "robustness_not_assessed"`, `assessed_by: []`), and an absence of a
+verdict is not evidence of no edge. Only a walk-forward's concatenated OOS block and an authorized
+vault evaluation carry an assigned level (`some_evidence`, `not_conclusive` or
+`no_edge_detected`), with fixed `text`, sorted `blockers`, `flags` and `compared`. The document's
+`round_trips` is a descriptive metric derived from the sealed `fills.parquet`, never stored in
+`metrics.json`; a null count states its reason. A metric is `{value, ci_low, ci_high, assessment,
+unit, method, reason}`: a `descriptive` one carries null intervals, an `inferential` one carries
+the bootstrap interval of its statistic (or none, with a `method`, when it is a closed-form
+probability like PSR/DSR), and a null value always states a `reason` — never a zero.
 
 **Comparing a run with what you already have (C5c, ADR-0102).** A comparison reads the
 artifacts root only — no store, no simulation — and reports the target's dollar metrics and
@@ -488,12 +500,12 @@ How to read it:
   It is listed with no value, never silently dropped.
 
 The comparison makes no claim: the correlation's value carries null intervals, the verdict is
-`robustness_not_assessed`, no member is ranked by it, and `max_abs_correlation` is a summary of what
-was computed rather than a leaderboard. A correlation near 1 means the two runs earned and lost on
-the same days; it says nothing about whether either is good. The comparison also repeats each
-member's OWN recorded statistics (`sharpe_per_period`, `sharpe_annualized`, `psr`, `dsr`) — read
-from its artifact, never recomputed — so a pool member's numbers are the ones its own document
-reports. (Inferential statistics from C6a; no edge verdict before C7.)
+`robustness_not_assessed` (a comparison is not a verdict carrier, ADR-0124), no member is ranked by
+it, and `max_abs_correlation` is a summary of what was computed rather than a leaderboard. A
+correlation near 1 means the two runs earned and lost on the same days; it says nothing about
+whether either is good. The comparison also repeats each member's OWN recorded statistics
+(`sharpe_per_period`, `sharpe_annualized`, `psr`, `dsr`) — read from its artifact, never
+recomputed — so a pool member's numbers are the ones its own document reports.
 
 ## 12. The holdout vault (C6c): the protected period and its one evaluation
 
@@ -524,12 +536,16 @@ uv run crucible vault set-admin        # interactive TTY only; stores a salted s
 
 ```bash
 uv run crucible vault register --config examples/futures/es_sma_cross.yaml   # prints VR-...
+uv run crucible vault register --config examples/futures/es_sma_cross.yaml --declared-total-trials 40
 uv run crucible vault status                                               # statuses, counter, no metric
 ```
 
 The registration records the config's complete hash, the datasets' content hashes, the `CND-`
 candidate id and the window, which must lie inside the vault (so the window starts at 2025-01-01 or
-later). Editing the config afterwards changes its hash and refuses the evaluation.
+later). Editing the config afterwards changes its hash and refuses the evaluation. The optional
+`--declared-total-trials N` (a positive integer) stores the caller's family trial count in the
+registration by additive migration; it enters the `VR-` id only when present, and the evaluation's
+verified DSR and verdict use the larger of the registry count and the declaration.
 
 ### Authorizing and evaluating (a human)
 
@@ -544,7 +560,11 @@ seals the artifact under `<artifacts>/VAULT/<VR-...>/`. A second evaluation of t
 is refused. The sealed run is an ordinary futures run (its `artifact show` and its statistics work),
 but it stays out of `futures compare` and `futures trials` pools unless they are given
 `--include-vault`, and its trial is counted in the family's registry, so the family's `total_trials`
-deflates for it.
+deflates for it. The authorized evaluation is a verdict carrier (ADR-0124): its sealed manifest
+carries an `evaluation` block with the assigned `verdict` and contamination cutoff, and its
+futures-run document exposes that verdict. The protected period starts on 2025-01-01 and `MIN_YEARS`
+is 5, so an evaluation cannot reach `some_evidence` before 2030; today it can confirm or veto a
+walk-forward result, not replace it as the positive-evidence carrier.
 
 ### Auditing
 

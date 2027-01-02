@@ -6,9 +6,10 @@ Gate 4 statistics. Detail sections follow.
 
 - `splits.py` — `WalkForwardSplitter`, `PurgedKFoldSplitter`, `CombinatorialPurgedCVSplitter`;
   `config.py` / `registry.py` — their configs and `build_splitter`.
-- `trial_registry.py` — `DuckDBTrialRegistry`, `TrialRecord`, `SubmissionRecord`, `CandidateTrial`
-  and the C6a counts (`submission_count`, `unique_candidate_count`, `total_trials`,
-  `candidate_sharpes`, `candidate_trials`).
+- `trial_registry.py` — `DuckDBTrialRegistry`, `TrialRecord`, `SubmissionRecord`, `CandidateTrial`,
+  `EarlierOverlaps` and the C6a/C7f counts (`submission_count`, `unique_candidate_count`,
+  `total_trials`, `candidate_sharpes`, `candidate_trials`, `home_futures_candidates`,
+  `trial_seq_cutoff`, `earlier_overlaps`).
   `dsr.py` — `deflated_sharpe_ratio`, `deflated_sharpe_ratio_over_effective_trials`,
   `probabilistic_sharpe_ratio`, `skewness`, `per_period_sharpe`. `pbo.py` —
   `probability_of_backtest_overfitting`.
@@ -138,11 +139,29 @@ bootstrap CIs, contamination flagging.
     `unique_candidate_count` and is kept as its own method because C6b (effective trials) and C6c
     (the holdout vault) may add to it.
   - `candidate_trials(family)`: one `CandidateTrial` per distinct candidate — the representative
-    run id, its `n_obs` and its Sharpe — where "the representative run" is the one with the most
-    `n_obs`, a tie going to the earliest `seq`, so the choice never depends on the order DuckDB
-    returns rows in. It is the ONE place that rule lives; `candidate_sharpes(family)` reads it (and
-    omits candidates with no recorded Sharpe, which still count toward `total_trials`), and so does
-    the C6b effective-trials report, which needs the run id to read the series.
+    run id, its `n_obs`, its Sharpe and its return period `period_ns` — where "the representative
+    run" is the one with the most `n_obs`, a tie going to the earliest `seq`, so the choice never
+    depends on the order DuckDB returns rows in. It is the ONE place that rule lives;
+    `candidate_sharpes(family)` reads it (and omits candidates with no recorded Sharpe, which still
+    count toward `total_trials`), and so does the C6b effective-trials report, which needs the run
+    id to read the series.
+  - `home_futures_candidates()` (C7f, ADR-0124): one `CandidateTrial` per distinct FUTURES
+    candidate across ALL families — trials whose `mode` is `futures` or `pbo_panel` (prop stress
+    parameter rows are excluded) keyed by `COALESCE(candidate_id, 'EXP:' || experiment_id)` — with
+    the same representative rule and deterministic order. It is the home-wide DSR's trial set and
+    counts registry trials only (other families' declared counts are not stored).
+  - `carrier_cutoff(carrier_id)` persists a carrier's first cutoff in the additive
+    `carrier_cutoffs(carrier_id, cutoff_seq)` table before its first run; the same carrier reuses
+    it across a reproduction or crash/resume, and a different carrier takes a fresh cutoff
+    (current maximum `seq` if no row exists, conservative).
+  - `trial_seq_cutoff()` and `earlier_overlaps(family, candidate_ids, start_ns, end_ns,
+    cutoff_seq) -> EarlierOverlaps` (C7f, ADR-0124): capture the cutoff before a carrier starts;
+    the query considers only rows with `COALESCE(seq, 0) <= cutoff_seq` (so the carrier's own
+    training, test and PBO panel rows are excluded, while cached or `--overwrite` rows created by
+    an earlier carrier keep their earlier `seq` and count as earlier). It returns sorted
+    `same_candidate` experiment ids (blocker `contaminated`), `family_candidates` of other
+    candidates of the family (flag `family_seen_oos_dates`) and `not_checkable` rows lacking dates
+    or a candidate id (flag `prior_runs_not_checkable`); windows are half-open.
   `candidate_id(config)` itself lives in `experiments/futures_config.py` (it needs the config, and
   `validation` sits below `experiments`).
 
@@ -405,6 +424,9 @@ implement `Splitter`. All stochastic components take an explicit
 - DSR's `N` is the number of trials recorded in the family; the registry cannot know about trials
   run elsewhere, so the correction is a lower bound on the true search (the one-step result says
   so in `validation.trial_count_scope`, ADR-0070).
+ - The home-wide futures DSR (`home_futures_candidates`, ADR-0124) counts registry trials only:
+  other families' declared trial counts are not stored in the registry, so the home-wide count is
+  a lower bound on the home's true search.
 - `total_trials` counts distinct candidates, not effective independent trials: correlated variants
   of one idea overstate `N`. C6b ANSWERS that with an estimate (ADR-0104), and the limits of that
   answer are real: it is threshold-dependent (read it with its sensitivity table), it needs a

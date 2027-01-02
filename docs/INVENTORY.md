@@ -58,7 +58,7 @@
 | `crucible vault declare` | `--audit-ref --home --json --scope --start --store --universe` | Write the locked period into the store root AND the home (widening only) |
 | `crucible vault evaluate` | `--artifacts --home --json --registration --store` | Run the registered config exactly once and seal it under <artifacts>/VAULT/<VR-...>/ (the open counter is incremented before any read) |
 | `crucible vault log` | `--home --json --limit --store` | The access log: every attempt on protected data, allowed and refused |
-| `crucible vault register` | `--config --home --json --store` | Record a VR- for a futures config: its complete config hash, the dataset content hashes and the window (reads no protected row) |
+| `crucible vault register` | `--config --declared-total-trials --home --json --store` | Record a VR- for a futures config: its complete config hash, the dataset content hashes and the window (reads no protected row) |
 | `crucible vault set-admin` | `--home --json` | Set the admin token from an INTERACTIVE TTY (it is never generated, printed or stored in clear) |
 | `crucible vault status` | `--home --json --store` | The vault id, the open counter and every registration's status (no metric: results are not readable here) |
 | `crucible walk-forward` | `<config> --artifacts --holdout --json --max-runs --metric --override --param --step --test --train --values` | Choose a parameter on train folds, report only out-of-fold metrics (ADR-0081) |

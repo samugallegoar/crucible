@@ -39,29 +39,33 @@ the config, a spec, or an output document), `crucible_artifact` (a run by artifa
 `crucible_data_build`, `crucible_data_fetch`.
 
 Futures tools (ADR-0095): `crucible_futures_run(config, store, artifacts=None, overwrite=False)`
-simulates one futures-run config on the continuous CME series of `store` and returns the run id, the
-artifact id, the trial family and count, the summary and the manifest (with its approximations);
-`crucible_futures_check(config)` validates the config without touching a store and returns the
-config hash and the canonical config. `crucible_futures_batch(batch, store=None, home=None,
-artifacts=None, overwrite=False)` (C5a, ADR-0100) runs N DSL expressions on one base futures config
-and returns the batch document (`BAT-` id, the candidates in submission order with their status and
-descriptive metrics, the null verdict). `crucible_futures_walkforward(config, store=None,
-home=None, artifacts=None, overwrite=False)` (C5b, ADR-0101) runs a walk-forward and returns its
-document (`WFA-` id, the folds with their selection and out-of-sample run, the concatenated `oos`
-summary, the disjoint `in_sample_audit` and the null verdict). `crucible_futures_compare(target,
-home=None, artifacts=None, min_overlap=20)` (C5c, ADR-0102) reads the artifacts root only (no
-`store`): it compares a `FUT-`/`WFA-` target with every other `FUT-`/`WFA-` artifact there and
+simulates one futures-run config on the continuous CME series of `store` and returns the futures-run
+document (version 2, ADR-0097, ADR-0124): the ids, the window, the approximations, the null verdict
+with its reason (a plain run is not a verdict carrier), the descriptive `round_trips` derived from
+the sealed fills and the metrics; `crucible_futures_check(config)` validates the config without
+touching a store and returns the config hash and the canonical config.
+`crucible_futures_batch(batch, store=None, home=None, artifacts=None, overwrite=False)` (C5a,
+ADR-0100) runs N DSL expressions on one base futures config and returns the batch document
+(`BAT-` id, the candidates in submission order with their status and descriptive metrics, the null
+verdict). `crucible_futures_walkforward(config, store=None, home=None, artifacts=None,
+overwrite=False)` (C5b, ADR-0101; verdict ADR-0124) runs a walk-forward and returns its document
+(version 2: `WFA-` id, the folds with their selection and out-of-sample run and `round_trips`, the
+concatenated `oos` summary and statistics, the disjoint `in_sample_audit`, the `trials` counts,
+`contamination` and the assigned `verdict` from the OOS chain alone). `crucible_futures_compare(
+target, home=None, artifacts=None, min_overlap=20)` (C5c, ADR-0102) reads the artifacts root only
+(no `store`): it compares a `FUT-`/`WFA-` target with every other `FUT-`/`WFA-` artifact there and
 returns `cross_run.json` — the target's descriptive metrics and window stability, the pool in ID
 order with each member's status (`ok`, `incompatible` with the differing comparison-key paths,
 `insufficient_overlap`, `constant_series`, `unverified`), the overlap, the descriptive correlation
-(null intervals) and the null verdict. `min_overlap` is how many overlapping trade dates a value
-needs (default 20, refused below 10). `crucible_futures_trials(family, threshold=0.5,
-min_overlap=20, home=None, artifacts=None)` (C6b, ADR-0104) reads the artifacts root only and
-returns `trials.json`: the family's counts, each candidate's representative run, every pair's status
-and correlation, the ESTIMATE of the effective number of trials (average linkage on
-`d = sqrt((1 - rho) / 2)`, threshold `threshold`) with its sensitivity table for
-`0.3/0.5/0.7/0.9`, the reasons when one pair has no valid correlation, and the null verdict. The
-defletion it supports (`dsr_effective_trials`) is supplementary: the primary `dsr` is unchanged.
+(null intervals) and the null verdict (the comparison is not a verdict carrier).
+`min_overlap` is how many overlapping trade dates a value needs (default 20, refused below 10).
+`crucible_futures_trials(family, threshold=0.5, min_overlap=20, home=None, artifacts=None)` (C6b,
+ADR-0104) reads the artifacts root only and returns `trials.json`: the family's counts, each
+candidate's representative run, every pair's status and correlation, the ESTIMATE of the effective
+number of trials (average linkage on `d = sqrt((1 - rho) / 2)`, threshold `threshold`) with its
+sensitivity table for `0.3/0.5/0.7/0.9`, the reasons when one pair has no valid correlation, and
+the null verdict (an estimate feeds no verdict). The deflation it supports (`dsr_effective_trials`)
+is supplementary: the primary `dsr` is unchanged.
 `crucible_futures_prop(config, ruleset, horizon, execution_mode, payout_policy="max_eligible",
 cost_assumption=None, participant_profile=None, scenarios="primary", news_dataset="econ_events_v2",
 exchange_fees_dataset="exchange_fees_v1", store=None, home=None, artifacts=None,
@@ -88,14 +92,18 @@ and the home's experiments folder as the default `artifacts`.
 
 Holdout vault tools (C6c, ADR-0105): `crucible_vault_status(store=None, home=None)` returns the
 vault id, the protected period, the persistent open counter and every registration with its status;
-`crucible_vault_register(config, store=None, home=None)` records a `VR-<16 hex>` for a futures config
-(its complete config hash, the datasets' content hashes, the candidate id and the window, which must
-lie inside the vault) and reads no protected row; `crucible_vault_log(limit=200, store=None,
-home=None)` returns the access log — every attempt on protected data, allowed or refused, with the
-caller, the purpose, the dataset, the `as_of` and the outcome. None of the three returns a
-protected-period number. There is deliberately **no** MCP tool for `vault authorize`, `vault
-evaluate` or `vault set-admin`: the admin token is a human's and an evaluation is a single human
-decision, so an agent cannot read the holdout by asking for it.
+`crucible_vault_register(config, store=None, home=None, declared_total_trials=None)` records a
+`VR-<16 hex>` for a futures config (its complete config hash, the datasets' content hashes, the
+candidate id and the window, which must lie inside the vault) and reads no protected row. The
+optional positive `declared_total_trials` (ADR-0124) is stored additively and enters the `VR-` id
+only when present; the human-authorized evaluation uses the larger of it and the registry count
+and exposes its verdict in the sealed manifest and document. `crucible_vault_log(limit=200,
+store=None, home=None)` returns the access log — every attempt on protected data, allowed or
+refused, with the caller, the purpose, the dataset, the `as_of` and the outcome. None of the three
+returns a protected-period number, and registration adds no verdict. There is deliberately **no**
+MCP tool for `vault authorize`, `vault evaluate` or `vault set-admin`: the admin token is a
+human's and an evaluation is a single human decision, so an agent cannot read the holdout by asking
+for it.
 
 Resource `crucible://guide` and prompt `backtest_a_strategy`: the agent guide
 (`AGENT_GUIDE.md` at the repository root, packaged into the wheel as a resource).

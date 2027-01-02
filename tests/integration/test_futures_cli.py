@@ -46,6 +46,7 @@ RUN_KEYS = {
     "approximations",
     "strict_execution",
     "verdict",
+    "evaluation",
     "headline",
     "metrics",
     "statistics",
@@ -94,7 +95,7 @@ def test_run_json_writes_a_sealed_artifact_that_verifies(
     doc = json.loads(capsys.readouterr().out)  # stdout is exactly one JSON document
     assert set(doc) == RUN_KEYS
     assert doc["kind"] == "futures_run"
-    assert doc["schema_version"] == 1
+    assert doc["schema_version"] == 2
     assert doc["experiment_id"].startswith("FUT-")
     assert doc["artifact_id"].startswith("ART-")
     run_dir = Path(doc["run_dir"])
@@ -159,7 +160,7 @@ def test_run_prints_the_headline_and_the_approximations(
     assert "artifact:     ART-" in text
     assert f"family {FAMILY}" in text
     assert "bars:         10" in text
-    assert "Verdict: not assessed (C6/C7)" in text
+    assert "Verdict: not assessed (robustness_not_assessed)" in text
     assert "assumed:" in text
     assert f"run dir:      {artifacts}" in text
 

@@ -73,7 +73,9 @@ from crucible.experiments.futures_config import (
     futures_config_hash,
     load_futures_config,
 )
-from crucible.experiments.futures_run import DATASET_ROLES, run_futures
+from crucible.experiments.futures_run import DATASET_ROLES, run_futures, window_trade_bounds
+from crucible.experiments.futures_verdict_context import VaultEvaluationContext
+from crucible.validation.trial_registry import DuckDBTrialRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -114,8 +116,10 @@ CREATE TABLE IF NOT EXISTS registrations (
     evaluated_at VARCHAR,
     artifact_id VARCHAR,
     config_path VARCHAR NOT NULL,
-    store_root VARCHAR NOT NULL
+    store_root VARCHAR NOT NULL,
+    declared_total_trials INTEGER
 );
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS declared_total_trials INTEGER;
 CREATE TABLE IF NOT EXISTS counter (
     vault_id VARCHAR PRIMARY KEY,
     opens BIGINT NOT NULL
@@ -345,6 +349,10 @@ class VaultRegistrationDocument(BaseModel):
     candidate_id: str | None = Field(
         default=None, description="CND-<16 hex> candidate identity (ADR-0103)."
     )
+    declared_total_trials: int | None = Field(
+        default=None,
+        description="Caller-declared family trial count (ADR-0124); null when not declared.",
+    )
     window_start: dt.date = Field(description="First trade date of the evaluation window.")
     window_end: dt.date = Field(description="Last trade date of the evaluation window.")
     requester: str = Field(description="Who registered it (audit).")
@@ -370,6 +378,7 @@ class VaultRegistrationSchema(BaseModel):
     config_hash: str
     dataset_hashes: dict[str, str]
     candidate_id: str | None = None
+    declared_total_trials: int | None = None
     window_start: dt.date
     window_end: dt.date
     requester: str
@@ -413,6 +422,7 @@ class Registration:
     artifact_id: str | None
     config_path: str
     store_root: str
+    declared_total_trials: int | None = None
 
     def document(self) -> dict[str, object]:
         return VaultRegistrationDocument(
@@ -429,6 +439,7 @@ class Registration:
             authorized_at=self.authorized_at,
             evaluated_at=self.evaluated_at,
             artifact_id=self.artifact_id,
+            declared_total_trials=self.declared_total_trials,
         ).model_dump(mode="json")
 
 
@@ -692,12 +703,28 @@ class VaultRegistry:
 
     # -- registration ---------------------------------------------------------------------
 
-    def register(self, config_path: Path) -> Registration:
-        """Record a registration for ``config_path`` (reads no protected row)."""
+    def register(
+        self, config_path: Path, *, declared_total_trials: int | None = None
+    ) -> Registration:
+        """Record a registration for ``config_path`` (reads no protected row).
+
+        ``declared_total_trials`` (ADR-0124): the caller's family count for the evaluation's
+        DSR, positive when present and absent (None) otherwise. It enters the VR- id only when
+        present, so registrations without a declaration keep their identity.
+        """
+        if declared_total_trials is not None and (
+            isinstance(declared_total_trials, bool) or declared_total_trials < 1
+        ):
+            msg = (
+                f"declared_total_trials = {declared_total_trials!r}: a declared family count "
+                "must be a positive integer; omit it instead of declaring zero"
+            )
+            raise ConfigurationError(msg)
         self.verify()
         declaration = self.declaration()
         config = load_futures_config(config_path)
         self._refuse_outside_vault(config, declaration)
+        window_trade_bounds(calendar_for(config.root), config.window.start, config.window.end)
         store = ParquetDataStore(self._store_root, home=self._home)
         dataset_hashes: dict[str, str] = {}
         for role in DATASET_ROLES:
@@ -709,6 +736,7 @@ class VaultRegistry:
             config_hash=config_hash,
             window_start=config.window.start,
             window_end=config.window.end,
+            declared_total_trials=declared_total_trials,
         )
         existing = self.registration(vr_id)
         if existing is not None:
@@ -723,8 +751,8 @@ class VaultRegistry:
             connection.execute(
                 "INSERT INTO registrations (vr_id, vault_id, config_hash, dataset_hashes, "
                 "candidate_id, window_start, window_end, requester, status, registered_at, "
-                "authorized_at, evaluated_at, artifact_id, config_path, store_root) VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "authorized_at, evaluated_at, artifact_id, config_path, store_root, "
+                "declared_total_trials) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     vr_id,
                     declaration.vault_id,
@@ -741,6 +769,7 @@ class VaultRegistry:
                     None,
                     str(Path(config_path).resolve()),
                     str(self._store_root),
+                    declared_total_trials,
                 ],
             )
         self._log(
@@ -870,6 +899,51 @@ class VaultRegistry:
             )
             raise VaultLockedError(msg)
 
+        datasets = frozenset(registration.dataset_hashes)
+        calendar = calendar_for(config.root)
+        try:
+            first_trade, _ = window_trade_bounds(
+                calendar, registration.window_start, registration.window_end
+            )
+        except ConfigurationError as exc:
+            msg = (
+                f"the registered window {registration.window_start}..{registration.window_end} "
+                f"has no usable {config.root} Globex trade date: {exc}. Register a config whose "
+                "window includes at least one trade date (a new registration and authorization)"
+            )
+            self._log(
+                dataset="",
+                as_of=None,
+                outcome="refused_evaluate_window",
+                purpose="evaluate",
+                caller="evaluate",
+                vr_id=vr_id,
+                detail=msg,
+            )
+            raise ConfigurationError(msg) from exc
+        # Everything that can be refused without reading a protected row is computed first:
+        # a refusal here must not consume the single evaluation.
+        window_end_ns = _window_end_ns(config, registration)
+        trial_registry = DuckDBTrialRegistry(self._artifacts_root / "trial_registry.duckdb")
+        cutoff = trial_registry.trial_seq_cutoff()
+        overlap = trial_registry.earlier_overlaps(
+            config.run.family,
+            (candidate_id(config),),
+            int(calendar.session(first_trade).open_ns),
+            window_end_ns,
+            cutoff,
+        )
+        evaluation_context = VaultEvaluationContext(
+            vr_id=vr_id,
+            vault_id=registration.vault_id,
+            window_start=registration.window_start.isoformat(),
+            window_end=registration.window_end.isoformat(),
+            declared_total_trials=registration.declared_total_trials,
+            cutoff_seq=cutoff,
+            same_candidate=overlap.same_candidate,
+            family_candidates=overlap.family_candidates,
+            not_checkable=overlap.not_checkable,
+        )
         # the counter goes up BEFORE any row is read: a crash consumes the evaluation
         opens = self._record_open(registration)
         self._log(
@@ -881,8 +955,6 @@ class VaultRegistry:
             vr_id=vr_id,
             detail=f"open counter {opens}; the session admits the registered datasets only",
         )
-        datasets = frozenset(registration.dataset_hashes)
-        window_end_ns = _window_end_ns(config, registration)
         scope = open_vault_session(
             VaultSession(vr_id=vr_id, datasets=datasets, window_end_ns=window_end_ns)
         )
@@ -892,6 +964,7 @@ class VaultRegistry:
                 store_root=self._store_root,
                 artifacts_root=self.vault_artifacts_root / vr_id,
                 registry_root=self._artifacts_root,
+                evaluation=evaluation_context,
             )
         except Exception as exc:  # the evaluation is consumed whatever went wrong
             message = f"the evaluation of {vr_id} failed ({type(exc).__name__}: {exc})"
@@ -934,6 +1007,8 @@ class VaultRegistry:
                 "end": registration.window_end.isoformat(),
             },
             "summary": result.summary,
+            "declared_total_trials": registration.declared_total_trials,
+            "verdict": result.verdict,
             "note": (
                 "One evaluation per registration. The artifact is sealed under "
                 f"{self.vault_artifacts_root / vr_id}: it is excluded from the comparison and "
@@ -1006,7 +1081,8 @@ class VaultRegistry:
             row = connection.execute(
                 "SELECT vr_id, vault_id, config_hash, dataset_hashes, candidate_id, window_start, "
                 "window_end, requester, status, registered_at, authorized_at, evaluated_at, "
-                "artifact_id, config_path, store_root FROM registrations WHERE vr_id = ?",
+                "artifact_id, config_path, store_root, declared_total_trials FROM registrations "
+                "WHERE vr_id = ?",
                 [vr_id],
             ).fetchone()
         return None if row is None else _registration(row)
@@ -1018,8 +1094,8 @@ class VaultRegistry:
             rows = connection.execute(
                 "SELECT vr_id, vault_id, config_hash, dataset_hashes, candidate_id, window_start, "
                 "window_end, requester, status, registered_at, authorized_at, evaluated_at, "
-                "artifact_id, config_path, store_root FROM registrations ORDER BY registered_at, "
-                "vr_id"
+                "artifact_id, config_path, store_root, declared_total_trials FROM registrations "
+                "ORDER BY registered_at, vr_id"
             ).fetchall()
         return tuple(_registration(row) for row in rows)
 
@@ -1115,6 +1191,7 @@ def _registration(row: Sequence[object]) -> Registration:
         artifact_id=None if row[12] is None else str(row[12]),
         config_path=str(row[13]),
         store_root=str(row[14]),
+        declared_total_trials=row[15] if isinstance(row[15], int) else None,
     )
 
 
@@ -1127,22 +1204,31 @@ def _date(value: object) -> dt.date:
 
 
 def _registration_id(
-    *, vault_id: str, config_hash: str, window_start: dt.date, window_end: dt.date
+    *,
+    vault_id: str,
+    config_hash: str,
+    window_start: dt.date,
+    window_end: dt.date,
+    declared_total_trials: int | None = None,
 ) -> str:
-    """``VR-`` + 16 hex digits of the registered identity (vault, config, window)."""
-    basis = "|".join(
-        [vault_id, config_hash, window_start.isoformat(), window_end.isoformat(), "v1"]
-    )
+    """``VR-`` + 16 hex digits of the registered identity (vault, config, window, declaration)."""
+    parts = [vault_id, config_hash, window_start.isoformat(), window_end.isoformat(), "v1"]
+    if declared_total_trials is not None:
+        parts.append(f"declared_total_trials={declared_total_trials}")
+    basis = "|".join(parts)
     digest = hashlib.sha256(basis.encode("utf-8")).hexdigest()
     return REGISTRATION_PREFIX + digest[:16]
 
 
 def _window_end_ns(config: FuturesRunConfig, registration: Registration) -> int:
     """The instant the evaluation session stops admitting reads: the close of the window's last
-    trade date (the last bar a run of that window can read)."""
+    Globex trade date on or before ``registration.window_end`` (never beyond the registered
+    window; a holiday or weekend end uses the prior trade date inside it)."""
     calendar: SessionCalendar = calendar_for(config.root)
-    session = calendar.session(registration.window_end)
-    return int(session.close_ns)
+    _, last_trade = window_trade_bounds(
+        calendar, registration.window_start, registration.window_end
+    )
+    return int(calendar.session(last_trade).close_ns)
 
 
 def registry_for(

@@ -149,14 +149,16 @@ The `crucible` command.
   futures run (`experiments.futures_run.run_futures`, ADR-0095): the four datasets of the config's
   continuous build, one strategy, a window of Globex trade dates, explicit costs and execution.
   Prints the run id, the artifact id, the trial family and count, the window and its trade dates,
-  bars, fills, the final balance and equity, the verdict line ("not assessed (C6/C7) — absence of
-  assessment, not evidence of no edge"), every approximation the run recorded and the run
-  directory; `--json` prints the futures-run document (`futures_document`, ADR-0097):
-  `schema_version`, `kind`, `artifact_id`, `experiment_id`, `run_name`, `trial_family`,
-  `trial_count`, `root`, `window`, `fidelity`, `run_dir`, `datasets`, `approximations`,
-  `strict_execution`, `verdict`, `headline`, `metrics`, `files` — the same document `artifact show`
-  prints for it. A second run of the same config and data is refused unless `--overwrite` (a
-  reproduction keeps the artifact id and does not grow the trial count).
+  bars, fills, the final balance and equity, the verdict lines (for a plain run, `Verdict: not
+  assessed (robustness_not_assessed) — ...`, an absence of assessment, not evidence of no edge),
+  every approximation the run recorded and the run directory; `--json` prints the futures-run
+  document (`futures_document`, ADR-0097, ADR-0124): `schema_version` 2, `kind`, `artifact_id`,
+  `experiment_id`, `run_name`, `trial_family`, `trial_count`, `root`, `window`, `fidelity`,
+  `run_dir`, `datasets`, `approximations`, `strict_execution`, `verdict`, `evaluation` (null for
+  a plain run), `headline`, `metrics` (including the descriptive `round_trips` derived from the
+  sealed fills), `statistics`, `files` — the same document `artifact show` prints for it. A second
+  run of the same config and data is refused unless `--overwrite` (a reproduction keeps the
+  artifact id and does not grow the trial count).
 - `crucible artifact show|verify <ART-...> [--artifacts DIR | --home DIR] [--json]` — an equity
   run prints its run document; a futures run prints its futures-run document (ADR-0097). Both
   subcommands take `--home` and `--artifacts`.
@@ -184,18 +186,21 @@ The `crucible` command.
   sealed run already exists, is `cached` and reuses that run; the `--overwrite` flag re-simulates
   instead. The `--home` / `--artifacts` / `--store` precedence is `futures run`'s.
   `schema --kind futures-batch` prints the batch file's JSON Schema.
-- `crucible futures walkforward --config FILE [--store S] [--artifacts DIR | --home DIR]
+ - `crucible futures walkforward --config FILE [--store S] [--artifacts DIR | --home DIR]
   [--overwrite] [--json]` — a walk-forward (`experiments.futures_walkforward`,
-  ADR-0101) on a futures-walkforward file: its base config gives the trade dates the folds are cut
-  from, its candidates are the batch format and its constraints decide eligibility.
-  Each fold trains every candidate on the training window, selects the eligible one with the
-  largest TRAINING net P&L (a tie goes to the earlier submission) and evaluates it on the fold's
-  test window with a costed terminal exit. Writes `<artifacts>/<WFA-ID>/walkforward.json` and
-  `oos_daily.parquet` and prints the document (`--json`) or a fold table (dates, selection, status,
-  each fold's OOS net P&L and terminal exit cost) followed by the OOS totals, the stability counts
-  and the verdict line. A re-run reuses every run it already computed (`cached`) and records no
-  duplicate submission. The `--home` / `--artifacts` / `--store` precedence is `futures run`'s.
-  `schema --kind futures-walkforward` prints the walk-forward file's JSON Schema.
+  ADR-0101, ADR-0124) on a futures-walkforward file: its base config gives the trade dates the
+  folds are cut from, its candidates are the batch format and its constraints decide eligibility;
+  the file may declare a positive `declared_total_trials` for the family. Each fold trains every
+  candidate on the training window, selects the eligible one with the largest TRAINING net P&L (a
+  tie goes to the earlier submission) and evaluates it on the fold's test window with a costed
+  terminal exit. Writes `<artifacts>/<WFA-ID>/walkforward.json` (schema 2, assigned `verdict` from
+  the OOS block alone, `contamination`, `round_trips` and trial counts) and `oos_daily.parquet`
+  and prints the document (`--json`) or a fold table (dates, selection, status, each fold's OOS
+  net P&L and terminal exit cost) followed by the OOS totals, the stability counts and the
+  verdict lines (level, blockers, flags). A re-run reuses every run it already computed
+  (`cached`), keeps its persisted contamination cutoff and records no duplicate submission. The
+  `--home` / `--artifacts` / `--store` precedence is `futures run`'s. `schema --kind
+  futures-walkforward` prints the walk-forward file's JSON Schema.
 - `crucible futures compare --target ID [--artifacts DIR | --home DIR] [--min-overlap N] [--json]`
   — the cross-run comparison (`experiments.futures_compare.compare_futures`, ADR-0102, C5c). Reads
   the artifacts root ONLY: no store, no `--store`, no simulation. `--target` is a `FUT-...` run or a
@@ -290,15 +295,19 @@ between what an agent may do and what a HUMAN must do:
 - `vault status` — the vault id, the universe, the persistent open counter and every registration
   with its status. Statuses, counters and the log only: no metric, because results stay hidden until
   the authorized evaluation has run.
-- `vault register --config FILE` — records `VR-<16 hex>`: the complete config hash, the dataset
-  content hashes, the candidate id and the window (which must lie inside the vault). Reads no
-  protected row; open to anyone.
+- `vault register --config FILE [--declared-total-trials N]` — records `VR-<16 hex>`: the complete
+  config hash, the dataset content hashes, the candidate id and the window (which must lie inside
+  the vault). The optional positive `--declared-total-trials` (ADR-0124) is stored by additive
+  migration and enters the `VR-` id only when present; the evaluation deflates by the larger of it
+  and the registry count, reporting both. Reads no protected row; open to anyone.
 - `vault authorize --registration VR-...` — a HUMAN step: the admin token is read from a TTY (echo
   off) or from `CRUCIBLE_VAULT_TOKEN`, verified against the salted scrypt hash in the home, and
   never printed. A non-interactive call without the variable is refused and logged.
 - `vault evaluate --registration VR-...` — runs the registered config exactly once, under the
   data-layer session, sealing the artifact under `<artifacts>/VAULT/<VR-...>/`. The open counter is
-  incremented before any read (a crash consumes the evaluation) and a second evaluation is refused.
+  incremented before any read (a crash consumes the evaluation) and a second evaluation is
+  refused. The sealed manifest carries an additive `evaluation` block with the assigned verdict
+  (ADR-0124) and the text output prints the verdict lines.
 - `vault log [--limit N]` — every attempt on protected data, allowed or refused, with time, caller,
   purpose, dataset, `as_of`, outcome and registration.
 - `vault set-admin` — interactive TTY only: it stores the salted hash of the token the human types

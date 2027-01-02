@@ -67,7 +67,7 @@ from crucible.data.continuous import calendar_for
 from crucible.data.futures_specs import futures_spec
 from crucible.data.store import ParquetDataStore
 from crucible.data.vault import refuse_protected_window
-from crucible.experiments.futures_artifacts import MICRO
+from crucible.experiments.futures_artifacts import MICRO, sealed_round_trips
 from crucible.experiments.futures_batch import (
     REGISTRY_FILE,
     BatchCandidate,
@@ -83,10 +83,11 @@ from crucible.experiments.futures_config import (
     load_futures_config,
     parse_futures_config,
 )
-from crucible.experiments.futures_document import metric_document, verdict_document
+from crucible.experiments.futures_document import metric_document
 from crucible.experiments.futures_run import MODE, futures_run_id, run_futures
 from crucible.experiments.futures_stats import (
     STATISTICS_METRICS,
+    ReturnsSeries,
     daily_returns,
     daily_returns_from_oos,
     futures_statistics,
@@ -100,9 +101,15 @@ from crucible.experiments.futures_trials import (
     pbo_on_panel,
     supplementary_block,
 )
+from crucible.experiments.futures_verdict import (
+    FuturesVerdictInputs,
+    futures_verdict,
+    total_trials_for,
+)
+from crucible.experiments.futures_verdict_context import home_wide_dsr
 from crucible.validation.trial_registry import PBO_PANEL_MODE, DuckDBTrialRegistry
 
-WALKFORWARD_SCHEMA_VERSION = 1
+WALKFORWARD_SCHEMA_VERSION = 2
 """Version of ``walkforward.json`` (``docs/COMPATIBILITY.md`` §3: adding a key is additive)."""
 
 WF_ID_PREFIX = "WFA-"
@@ -298,13 +305,26 @@ class FuturesWalkForwardFile(_StrictModel):
         "full-window panel reported under in_sample_audit.pbo_panel, and the selected "
         "out-of-sample path is never an input. When absent, no PBO is computed.",
     )
+    declared_total_trials: int | None = Field(
+        default=None,
+        ge=1,
+        description="Optional caller-declared family trial count (ADR-0124 decision 3): the "
+        "larger of this and the registry count deflates the OOS DSR; both are reported. Absent "
+        "means not declared; excluded from the WFA- id when absent.",
+    )
 
-    @field_validator("train_trade_dates", "test_trade_dates", "warmup_trade_dates", mode="before")
+    @field_validator(
+        "train_trade_dates",
+        "test_trade_dates",
+        "warmup_trade_dates",
+        "declared_total_trials",
+        mode="before",
+    )
     @classmethod
     def _counts_whole(cls, value: object) -> object:
         if value is None:
             return value
-        return _whole(value, "a trade-date count")
+        return _whole(value, "a trade-date count or declared_total_trials")
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,9 +440,12 @@ def walkforward_id(base: FuturesRunConfig, walkforward: FuturesWalkForwardFile) 
     The same submission is the same walk-forward, whatever the file is called and wherever it
     lives; the base config's CONTENT is hashed, exactly as a futures run hashes it.
     """
+    walkforward_dump = walkforward.model_dump(mode="json", exclude={"base"})
+    if walkforward.declared_total_trials is None:
+        walkforward_dump.pop("declared_total_trials", None)
     basis = {
         "base": base.model_dump(mode="json"),
-        "walkforward": walkforward.model_dump(mode="json", exclude={"base"}),
+        "walkforward": walkforward_dump,
     }
     return (
         WF_ID_PREFIX + hashlib.sha256(canonical_json(basis).encode("utf-8")).hexdigest()[:WF_ID_HEX]
@@ -552,8 +575,19 @@ def terminal_exit_cost(config: FuturesRunConfig, position: int) -> Decimal:
     return total
 
 
-def _metric(value: Decimal | float, unit: str) -> dict[str, object]:
+def _metric(
+    value: Decimal | float | None, unit: str, *, reason: str | None = None
+) -> dict[str, object]:
     """One descriptive metric in the futures document's shape: a value, no interval, a unit."""
+    if value is None:
+        return {
+            "value": None,
+            "ci_low": None,
+            "ci_high": None,
+            "assessment": "descriptive",
+            "unit": unit,
+            "reason": reason or "the value could not be computed",
+        }
     return {
         "value": round(float(value), 6),
         "ci_low": None,
@@ -679,6 +713,8 @@ class _RunFacts:
     metrics: dict[str, object]
     daily: pl.DataFrame
     marks: pl.DataFrame
+    round_trips: int | None
+    round_trips_reason: str | None
 
     @property
     def time_in_market(self) -> Fraction:
@@ -699,8 +735,15 @@ def _facts(run_dir: Path) -> _RunFacts:
     except (OSError, pl.exceptions.PolarsError) as exc:
         msg = f"cannot read the daily ledger or the marks of {run_dir}: {exc}"
         raise ExperimentError(msg).at(path=str(run_dir)) from exc
+    round_trips, round_trips_reason = sealed_round_trips(run_dir)
     return _RunFacts(
-        run_id=run_dir.name, artifact_id=artifact_id, metrics=metrics, daily=daily, marks=marks
+        run_id=run_dir.name,
+        artifact_id=artifact_id,
+        metrics=metrics,
+        daily=daily,
+        marks=marks,
+        round_trips=round_trips,
+        round_trips_reason=round_trips_reason,
     )
 
 
@@ -894,13 +937,21 @@ def _oos_frame(rows: list[dict[str, object]]) -> pl.DataFrame:
     ).select(list(OOS_DAILY_SCHEMA))
 
 
-def _oos_summary(frame: pl.DataFrame, capital: Decimal) -> dict[str, object]:
+def _oos_summary(
+    frame: pl.DataFrame,
+    capital: Decimal,
+    *,
+    round_trips: int | None,
+    round_trips_reason: str | None,
+) -> dict[str, object]:
     """The OOS summary, computed from ``oos_daily`` ALONE (ADR-0101 decision 5).
 
     Net P&L, costs and fills are sums of the days; the maximum drawdown is peak-to-trough on the
     concatenated closing equity, in USD, with the base capital as the first peak; the fold count
-    with a selection is the number of distinct folds whose rows name a candidate. Nothing here is
-    a statistic: there is no return ratio, no risk adjustment and no interval.
+    with a selection is the number of distinct folds whose rows name a candidate. ``round_trips``
+    is the sum of the selected test runs' completed FIFO round trips (ADR-0124); a null value is
+    missing, with its reason, never zero. Nothing here is a statistic: there is no return ratio,
+    no risk adjustment and no interval.
     """
     net = sum((Decimal(value) for value in frame["net_pnl_usd"].to_list()), Decimal(0))
     costs = sum((Decimal(value) for value in frame["costs_usd"].to_list()), Decimal(0))
@@ -916,6 +967,7 @@ def _oos_summary(frame: pl.DataFrame, capital: Decimal) -> dict[str, object]:
         "net_pnl_usd": _metric(net, "usd"),
         "total_costs_usd": _metric(costs, "usd"),
         "fills": _metric(Decimal(fills), "count"),
+        "round_trips": _metric(round_trips, "count", reason=round_trips_reason),
         "trade_dates": _metric(Decimal(frame.height), "trade_dates"),
         "max_drawdown_usd": _metric(drawdown, "usd"),
         "folds_with_selection": _metric(Decimal(int(selected)), "count"),
@@ -949,50 +1001,79 @@ def _statistics_metrics(metrics: dict[str, object], run_id: str) -> dict[str, ob
     return out
 
 
-def _oos_statistics(
-    oos_frame: pl.DataFrame,
-    *,
-    base: FuturesRunConfig,
-    identifier: str,
-    registry: DuckDBTrialRegistry,
-    estimate: FuturesTrialsReport,
-) -> dict[str, object]:
-    """The walk-forward's statistics, computed on the OOS chain ALONE (ADR-0101, ADR-0103).
-
-    The series is ``oos_daily.parquet``'s ``closing_equity_usd`` chain, whose folds already start
-    and end flat with the terminal exit cost booked: nothing of a training run leaks in. The
-    deflation uses the FAMILY's ``total_trials`` (the walk-forward's own training and test runs are
-    part of the search that produced the selected candidates, so deflating by anything smaller
-    would flatter the result). ``owner_id`` is the ``WFA-`` id, so the bootstrap seeds are the
-    walk-forward's own.
-    """
+def _oos_series(oos_frame: pl.DataFrame, base: FuturesRunConfig) -> ReturnsSeries:
+    """The OOS returns series on the base capital, from the concatenated closing-equity chain."""
     if oos_frame.height == 0:
         msg = "the out-of-sample chain has no row: a walk-forward evaluates at least one fold"
         raise InvariantViolation(msg)
     dates = oos_frame["trade_date"].to_list()
-    series = daily_returns_from_oos(
+    return daily_returns_from_oos(
         oos_frame,
         initial_capital=base.capital,
         calendar=calendar_for(base.root),
         window=(dates[0], dates[-1]),
     )
+
+
+def _oos_statistics(
+    series: ReturnsSeries,
+    *,
+    base: FuturesRunConfig,
+    identifier: str,
+    registry: DuckDBTrialRegistry,
+    estimate: FuturesTrialsReport,
+    declared_total_trials: int | None,
+) -> dict[str, object]:
+    """The walk-forward's statistics, computed on the OOS chain ALONE (ADR-0101, ADR-0103).
+
+    The series is ``oos_daily.parquet``'s ``closing_equity_usd`` chain, whose folds already start
+    and end flat with the terminal exit cost booked: nothing of a training run leaks in. The
+    deflation uses ``total_trials`` = the larger of the family registry count and the declared
+    count (ADR-0124 decision 3), and reports both. ``owner_id`` is the ``WFA-`` id, so the
+    bootstrap seeds are the walk-forward's own.
+    """
+    family = base.run.family
+    registry_total = registry.total_trials(family)
+    total = total_trials_for(registry_total, declared_total_trials)
     report = futures_statistics(
         series,
         owner_id=identifier,
-        total_trials=registry.total_trials(base.run.family),
-        trial_sharpes=registry.candidate_sharpes(base.run.family),
+        total_trials=total,
+        trial_sharpes=registry.candidate_sharpes(family),
         config=base.statistics,
         ic=no_information_coefficient(OOS_IC_REASON, horizon_bars=base.statistics.ic_horizon_bars),
     )
     block = dict(cast("dict[str, object]", report["block"]))
     trials = dict(cast("dict[str, object]", block["trials"]))
-    trials["submission_count"] = registry.submission_count(base.run.family)
-    trials["unique_candidate_count"] = registry.unique_candidate_count(base.run.family)
+    trials["submission_count"] = registry.submission_count(family)
+    trials["unique_candidate_count"] = registry.unique_candidate_count(family)
+    trials["registry_total_trials"] = registry_total
+    trials["declared_total_trials"] = declared_total_trials
+    trials["total_trials"] = total
     block["trials"] = trials
     # C6b (ADR-0104 decision 4): the SUPPLEMENTARY deflation sits beside the OOS ``dsr``, which
     # stays the primary reading and is unchanged; only N differs.
     block["supplementary"] = supplementary_block(series.returns, report=estimate)
     return {"metrics": report["metrics"], **block}
+
+
+def _stat_field(metrics: dict[str, object], name: str, field: str) -> float | None:
+    """One numeric field of one statistics metric, or None when it is null."""
+    entry = metrics.get(name)
+    if not isinstance(entry, dict):
+        return None
+    value = entry.get(field)
+    if value is None or isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _stat_reason(metrics: dict[str, object], name: str) -> str | None:
+    entry = metrics.get(name)
+    if not isinstance(entry, dict):
+        return None
+    reason = entry.get("reason")
+    return str(reason) if isinstance(reason, str) and reason else None
 
 
 def _write_parquet(frame: pl.DataFrame, path: Path) -> None:
@@ -1132,12 +1213,23 @@ def run_futures_walkforward(
         scheme=scheme,
     )
     registry = DuckDBTrialRegistry(artifacts_root / REGISTRY_FILE)
+    # ADR-0124: persist the first cutoff for this WFA- before any of its runs exist, so a
+    # reproduction or crash/resume excludes its own runs; a different WFA- takes a new one.
+    cutoff = registry.carrier_cutoff(identifier)
+    calendar = calendar_for(base.root)
+    declared_total_trials = loaded.file.declared_total_trials
     candidates = loaded.candidates
     rows: list[dict[str, object]] = []
     folds_document: list[dict[str, object]] = []
     audit_folds: list[dict[str, object]] = []
     opening = base.capital
     fold_nets: list[Decimal] = []
+    fold_round_trip_values: list[int | None] = []
+    fold_round_trip_reasons: list[tuple[int, str]] = []
+    same_candidate_overlaps: set[str] = set()
+    family_seen_candidates: set[str] = set()
+    not_checkable_rows: set[str] = set()
+    checked_candidate_ids: set[str] = set()
     for fold in folds:
         trained: list[_Computed] = []
         computed: dict[str, tuple[str, _RunFacts]] = {}
@@ -1231,6 +1323,8 @@ def run_futures_walkforward(
         oos_run_id: str | None = None
         oos_artifact_id: str | None = None
         oos_time_in_market: dict[str, object] | None = None
+        fold_round_trips: int | None = 0
+        fold_round_trips_reason: str | None = None
         if selected is None:
             fold_rows = _flat_rows(fold, opening=opening)
         else:
@@ -1249,6 +1343,24 @@ def run_futures_walkforward(
                 overwrite=overwrite,
                 computed={},
             )
+            test_candidate = candidate_id(test_config)
+            checked_candidate_ids.add(test_candidate)
+            overlap = registry.earlier_overlaps(
+                base.run.family,
+                (test_candidate,),
+                int(calendar.session(fold.test[0]).open_ns),
+                int(calendar.session(fold.test[-1]).close_ns),
+                cutoff,
+            )
+            same_candidate_overlaps.update(overlap.same_candidate)
+            family_seen_candidates.update(overlap.family_candidates)
+            not_checkable_rows.update(overlap.not_checkable)
+            fold_round_trips = facts.round_trips
+            fold_round_trips_reason = facts.round_trips_reason
+            if fold_round_trips is None:
+                fold_round_trip_reasons.append(
+                    (fold.index, fold_round_trips_reason or "round trips could not be counted")
+                )
             open_contracts = int(facts.marks["position"][-1])
             terminal = terminal_exit_cost(test_config, open_contracts)
             chain = _fold_rows(
@@ -1272,6 +1384,7 @@ def run_futures_walkforward(
         opening = last_row
         rows.extend(fold_rows)
         fold_nets.append(fold_net)
+        fold_round_trip_values.append(fold_round_trips)
         folds_document.append(
             {
                 "fold": fold.index,
@@ -1300,6 +1413,9 @@ def run_futures_walkforward(
                     "net_pnl_usd": _metric(fold_net, "usd"),
                     "costs_usd": _metric(fold_costs, "usd"),
                     "fills": _metric(Decimal(fold_fills), "count"),
+                    "round_trips": _metric(
+                        fold_round_trips, "count", reason=fold_round_trips_reason
+                    ),
                     "terminal_exit_cost_usd": _metric(terminal, "usd"),
                     "open_contracts_at_last_bar": open_contracts,
                     "time_in_market": oos_time_in_market,
@@ -1327,17 +1443,101 @@ def run_futures_walkforward(
         warmup=warmup,
     )
     estimate = futures_effective_trials(base.run.family, artifacts_root=artifacts_root)
+    if any(value is None for value in fold_round_trip_values):
+        oos_round_trips: int | None = None
+        oos_round_trips_reason = (
+            "; ".join(f"fold {index}: {reason}" for index, reason in fold_round_trip_reasons)
+            or "a selected fold's round trips could not be counted"
+        )
+    else:
+        oos_round_trips = sum(int(value) for value in fold_round_trip_values if value is not None)
+        oos_round_trips_reason = None
+    oos_series = _oos_series(oos_frame, base)
+    statistics = _oos_statistics(
+        oos_series,
+        base=base,
+        identifier=identifier,
+        registry=registry,
+        estimate=estimate,
+        declared_total_trials=declared_total_trials,
+    )
+    home = home_wide_dsr(oos_series.returns, registry)
+    oos_summary = _oos_summary(
+        oos_frame,
+        base.capital,
+        round_trips=oos_round_trips,
+        round_trips_reason=oos_round_trips_reason,
+    )
     stability = {
         "fold_oos_net_pnl_usd": [_metric(net, "usd") for net in fold_nets],
         "folds_positive": sum(1 for net in fold_nets if net > 0),
         "folds_negative": sum(1 for net in fold_nets if net < 0),
         "folds_flat": sum(1 for net in fold_nets if net == 0),
     }
+    family = base.run.family
+    registry_total = registry.total_trials(family)
+    total_trials = total_trials_for(registry_total, declared_total_trials)
+    statistics_metrics = cast("dict[str, object]", statistics["metrics"])
+    trials_block = cast("dict[str, object]", statistics["trials"])
+    bootstrap_block = cast("dict[str, object]", statistics["bootstrap"])
+    mean_daily_return = _stat_field(statistics_metrics, "mean_daily_return", "value")
+    if mean_daily_return is None:
+        msg = "the OOS statistics have no mean daily return to pass to the verdict"
+        raise InvariantViolation(msg)
+    net_entry = cast("dict[str, object]", oos_summary["net_pnl_usd"])
+    net_value = net_entry.get("value")
+    net_pnl = float(net_value) if isinstance(net_value, int | float) else None
+    fills_entry = cast("dict[str, object]", oos_summary["fills"])
+    fills_value = fills_entry.get("value")
+    fills = int(fills_value) if isinstance(fills_value, int | float) else None
+    trials_with_sharpe = trials_block.get("trials_with_sharpe")
+    observations = int(cast("int", statistics["observations"]))
+    confidence = float(cast("float", bootstrap_block["confidence"]))
+    contamination = {
+        "cutoff_seq": cutoff,
+        "candidate_ids_checked": sorted(checked_candidate_ids),
+        "same_candidate": sorted(same_candidate_overlaps),
+        "family_candidates": sorted(family_seen_candidates),
+        "not_checkable": sorted(not_checkable_rows),
+    }
+    verdict = futures_verdict(
+        FuturesVerdictInputs(
+            sharpe_per_period=_stat_field(statistics_metrics, "sharpe_per_period", "value"),
+            sharpe_ci_low=_stat_field(statistics_metrics, "sharpe_per_period", "ci_low"),
+            sharpe_ci_high=_stat_field(statistics_metrics, "sharpe_per_period", "ci_high"),
+            mean_daily_return=mean_daily_return,
+            net_pnl_usd=net_pnl,
+            round_trips=oos_round_trips,
+            fills=fills,
+            dsr=_stat_field(statistics_metrics, "dsr", "value"),
+            dsr_reason=_stat_reason(statistics_metrics, "dsr"),
+            observations=observations,
+            registry_total_trials=registry_total,
+            declared_total_trials=declared_total_trials,
+            home_trials=home.home_trials,
+            home_dsr=home.home_dsr,
+            home_dsr_reason=home.reason,
+            same_candidate_overlap=bool(same_candidate_overlaps),
+            family_seen_oos_dates=bool(family_seen_candidates),
+            prior_runs_not_checkable=bool(not_checkable_rows),
+            bootstrap_confidence=confidence,
+            trials_with_sharpe=(
+                int(trials_with_sharpe) if isinstance(trials_with_sharpe, int) else None
+            ),
+            cost_detail=base.fidelity.cost_detail,
+            fill=base.execution.fill,
+            resampled=base.fidelity.resampled,
+            resolution=base.fidelity.resolution,
+            roll_execution=base.execution.roll_execution,
+            allow_unverified_sessions=base.session.allow_unverified_sessions,
+            cutoff_seq=cutoff,
+        )
+    )
     document: dict[str, object] = {
         "schema_version": WALKFORWARD_SCHEMA_VERSION,
         "kind": "futures_walkforward",
         "wf_id": identifier,
-        "family": base.run.family,
+        "family": family,
         "base_config_hash": futures_config_hash(base),
         "fidelity": base.fidelity.record(),
         "scheme": scheme,
@@ -1346,26 +1546,20 @@ def run_futures_walkforward(
         "warmup_trade_dates": warmup,
         "constraints": constraints.model_dump(mode="json"),
         "folds": folds_document,
-        "oos": {
-            **_oos_summary(oos_frame, base.capital),
-            "statistics": _oos_statistics(
-                oos_frame,
-                base=base,
-                identifier=identifier,
-                registry=registry,
-                estimate=estimate,
-            ),
-        },
+        "oos": {**oos_summary, "statistics": statistics},
         "window_stability": stability,
         "in_sample_audit": {"note": IN_SAMPLE_NOTE, "folds": audit_folds},
         "unused_trade_dates": [day.isoformat() for day in unused],
         "terminal_exit": TERMINAL_EXIT_NOTE,
         "trials": {
-            "submission_count": registry.submission_count(base.run.family),
-            "unique_candidate_count": registry.unique_candidate_count(base.run.family),
-            "total_trials": registry.total_trials(base.run.family),
+            "submission_count": registry.submission_count(family),
+            "unique_candidate_count": registry.unique_candidate_count(family),
+            "registry_total_trials": registry_total,
+            "declared_total_trials": declared_total_trials,
+            "total_trials": total_trials,
         },
-        "verdict": verdict_document().model_dump(mode="json"),
+        "contamination": contamination,
+        "verdict": verdict.document(),
     }
     if pbo_panel is not None:
         audit = cast("dict[str, object]", document["in_sample_audit"])

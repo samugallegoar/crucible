@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 from typing import cast
 
+import polars as pl
 import pytest
 
 from crucible.core.errors import ExperimentError, InvariantViolation
@@ -26,6 +27,7 @@ from crucible.experiments.futures_document import (
     METRIC_UNIT_NAMES,
     METRIC_UNITS,
     NOT_ASSESSED_MESSAGE,
+    PLAIN_RUN_NOT_ASSESSED_MESSAGE,
     REASON_ASSESSED_BY,
     VERDICT_REASON_CODES,
     VERDICT_VOCABULARY,
@@ -33,6 +35,7 @@ from crucible.experiments.futures_document import (
     futures_document,
     futures_document_json_schema,
     metric_document,
+    plain_run_verdict_document,
     verdict_document,
 )
 from crucible.experiments.futures_run import run_futures
@@ -54,6 +57,7 @@ DOCUMENT_KEYS = {
     "approximations",
     "strict_execution",
     "verdict",
+    "evaluation",
     "headline",
     "metrics",
     "statistics",
@@ -132,7 +136,8 @@ def test_the_document_has_the_versioned_shape(run_dir: Path) -> None:
     doc = futures_document(run_dir)
     datasets = cast("dict[str, dict[str, object]]", doc["datasets"])
     assert set(doc) == DOCUMENT_KEYS
-    assert doc["schema_version"] == FUTURES_DOCUMENT_SCHEMA_VERSION == 1
+    assert doc["schema_version"] == FUTURES_DOCUMENT_SCHEMA_VERSION == 2
+    assert doc["evaluation"] is None
     assert doc["kind"] == "futures_run"
     assert str(doc["artifact_id"]).startswith("ART-")
     assert doc["experiment_id"] == run_dir.name
@@ -180,14 +185,16 @@ def test_the_verdict_is_null_with_a_reason(run_dir: Path) -> None:
     reason = cast("dict[str, object]", verdict["verdict_reason"])
     assert reason["code"] == "robustness_not_assessed"
     assert reason["code"] in VERDICT_REASON_CODES
-    assert reason["assessed_by"] == REASON_ASSESSED_BY["robustness_not_assessed"] == ["C7"]
-    assert reason["message"] == NOT_ASSESSED_MESSAGE
+    assert reason["assessed_by"] == []
+    assert reason["message"] == PLAIN_RUN_NOT_ASSESSED_MESSAGE
     assert "absence of a verdict, not evidence of no edge" in str(reason["message"])
     # the restriction of ADR-0103 decision 8: statistics are reported, no VERDICT is assigned --
     # the vocabulary lists the levels a later milestone may set, and this document sets none
     document = futures_document(run_dir)
     assert "verdict_level" in _keys(document)
     assert verdict["verdict_level"] is None
+    assert set(verdict) == {"verdict_level", "verdict_reason", "vocabulary"}
+    assert plain_run_verdict_document().model_dump(mode="json") == verdict
 
 
 def test_a_verdict_level_without_its_reason_is_refused() -> None:
@@ -203,6 +210,9 @@ def test_a_verdict_level_without_its_reason_is_refused() -> None:
         verdict_document("probably_fine", None)
     with pytest.raises(InvariantViolation, match="reason code"):
         verdict_document(None, "unheard_of")
+    assert verdict_document().verdict_reason is not None
+    assert verdict_document().verdict_reason.message == NOT_ASSESSED_MESSAGE
+    assert REASON_ASSESSED_BY["robustness_not_assessed"] == ["C7"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -231,6 +241,10 @@ def test_the_metrics_are_descriptive_or_inferential_and_carry_their_units(run_di
     # too short to compute a Sharpe, so the statistics are null WITH reasons rather than zeros
     assert metrics["sharpe_per_period"]["value"] is None
     assert "at least 3 daily return observations" in str(metrics["sharpe_per_period"]["reason"])
+    assert metrics["round_trips"]["value"] == 1.0
+    assert metrics["round_trips"]["reason"] is None
+    raw_metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert "round_trips" not in raw_metrics
 
 
 def test_a_descriptive_metric_may_not_claim_an_interval() -> None:
@@ -253,6 +267,14 @@ def test_a_descriptive_metric_may_not_claim_an_interval() -> None:
             "dsr",
             {"value": None, "ci_low": None, "ci_high": None, "assessment": "inferential"},
         )
+    with pytest.raises(InvariantViolation, match="null with no reason"):
+        metric_document("round_trips", {"value": None, "ci_low": None, "ci_high": None})
+    descriptive_null = metric_document(
+        "round_trips",
+        {"value": None, "ci_low": None, "ci_high": None, "reason": "fills unavailable"},
+    )
+    assert descriptive_null.value is None
+    assert descriptive_null.reason == "fills unavailable"
     with pytest.raises(InvariantViolation, match="half an interval"):
         metric_document(
             "psr",
@@ -272,6 +294,21 @@ def test_a_tampered_metrics_file_is_refused_by_the_builder(run_dir: Path, tmp_pa
     tampered = _tampered_metrics(run_dir, tmp_path / "with_interval")
     with pytest.raises(InvariantViolation, match="descriptive but carries an interval"):
         futures_document(tampered)
+
+
+def test_round_trips_is_derived_from_sealed_fills_and_can_be_null_with_a_reason(
+    run_dir: Path, tmp_path: Path
+) -> None:
+    copy = _copy(run_dir, tmp_path / "bad_fills")
+    pl.DataFrame({"kind": pl.Series(["signal"], dtype=pl.String)}).write_parquet(
+        copy / "fills.parquet"
+    )
+    seal_artifact(copy)
+    doc = futures_document(copy)
+    metric = cast("dict[str, dict[str, object]]", doc["metrics"])["round_trips"]
+    assert metric["value"] is None
+    assert "kind" in str(metric["reason"])
+    assert FuturesRunDocument.model_validate(doc)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -318,7 +355,12 @@ def test_the_registered_schema_describes_the_document(run_dir: Path) -> None:
     verdict = cast(
         "dict[str, dict[str, object]]", definitions["FuturesVerdictDocument"]["properties"]
     )
-    assert verdict["verdict_level"]["type"] == "null"
+    assert {variant.get("type") for variant in verdict["verdict_level"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+    assert "FuturesEvaluationDocument" in definitions
+    assert "FuturesVerdictFlagDocument" in definitions
     reason = cast(
         "dict[str, dict[str, object]]",
         definitions["FuturesVerdictReasonDocument"]["properties"],

@@ -186,6 +186,22 @@ count (`validation.trial_count`) and the realism level. Never quote a Sharpe alo
   it plainly (adjusted prices, fills at the signal bar's close, fixed costs, no order book); pass that on
   when the person asks whether they could have traded it.
 
+## Futures evidence
+
+The futures tools are engine tools (a person or a configured workflow calls them); the same
+honesty rules apply. A plain `crucible futures run` (and `batch`, `trials`, `cross_run`) is
+in-sample or descriptive and carries no verdict level: its `verdict_level` is `null` with the
+reason `robustness_not_assessed`. Tell the person it was **not assessed**, never that no edge was
+detected. Only a walk-forward's concatenated out-of-sample block (`WFA-...` `walkforward.json`,
+`schema_version` 2) or a **human-authorized vault evaluation** carries a level (`some_evidence`,
+`not_conclusive`, `no_edge_detected`) with fixed `text`, `blockers`, `flags` and `compared`; quote
+the level with its blockers/flags and the Sharpe interval, trial counts (both registry and declared,
+with `total_trials` the larger), and realism fields (`cost_detail`, fill mode, fidelity). Never
+turn a blocker into a finding of no edge. For futures activity, quote completed `round_trips`
+(FIFO with roll legs excluded), not `fills`; the vault's protected period cannot reach five years
+before 2030, so a vault evaluation can confirm or veto a walk-forward but cannot itself reach
+`some_evidence` until then.
+
 ## Errors
 
 A refusal is a tool error whose text says what is wrong and how to fix it. For an engine tool

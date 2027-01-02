@@ -155,6 +155,27 @@ class CorporateActionType(enum.Enum):
 
 # ------------------------------------------------------------------ the verdict vocabulary
 
+MIN_TRADES: Final = 100
+"""Fewer completed trades or round trips than this is "few": too few decisions to separate skill
+from luck (ADR-0068, ADR-0124)."""
+
+VERY_FEW_TRADES: Final = 30
+"""Fewer completed trades or round trips than this is "very few" (ADR-0068, ADR-0124)."""
+
+MIN_YEARS: Final = 5.0
+"""A sample shorter than this is "short": it can sit entirely inside one market regime (ADR-0068,
+ADR-0124)."""
+
+VERY_SHORT_YEARS: Final = 2.0
+"""A sample shorter than this is "very short" (ADR-0068, ADR-0124)."""
+
+WIDE_SHARPE_INTERVAL: Final = 1.0
+"""A 95 % Sharpe interval wider than this says the data cannot pin the ratio down (ADR-0068)."""
+
+DSR_CONFIDENT: Final = 0.95
+"""A deflated Sharpe ratio at or above this is confident enough for a positive reading (ADR-0068,
+ADR-0114, ADR-0124)."""
+
 VERDICT_LEVELS: Final = ("some_evidence", "not_conclusive", "no_edge_detected")
 """The one verdict vocabulary, strongest first (ADR-0068, ADR-0114).
 
