@@ -271,6 +271,54 @@ def test_a_halt_segment_boundary_is_never_skipped() -> None:
     assert not overlay.nothing_can_happen(0, segment_boundary=True, **common)
 
 
+def test_a_fixed_flat_by_at_a_holiday_halt_edge_is_never_skipped() -> None:
+    """The 15:10 CT fixed clock falls inside the 12:00-17:00 Labor Day halt (ADR-0125).
+
+    The rule's effective flat instant is the 12:00 halt edge, so the last bar before the halt
+    (11:59-12:00) is not a no-op until the rule has fired; after it fires (``flat_done`` set for
+    the day) a flat, unchanged bar may be skipped again.
+    """
+    day = dt.date(2024, 9, 3)
+    session = CALENDAR.session(day)
+    halt_edge = session.segments[0][1]
+    rule = {
+        "kind": "flat_by",
+        "rule_id": "flat_1510",
+        "time": "15:10:00",
+        "tz": "America/Chicago",
+        "reopen": "17:00:00",
+        "comparison": ">=",
+        "action": "auto_liquidate",
+    }
+    ruleset = _ruleset([rule])
+    overlay = PropAccountOverlay(
+        ruleset=ruleset,
+        phase=ruleset.phases[0],
+        root="ES",
+        tick_micro=TICK_MICRO,
+        session_close_ns=np.asarray([session.close_ns], dtype=np.int64),
+        start_day=day,
+        trade_date_ordinals=np.asarray([day.toordinal()], dtype=np.int64),
+        session_segments={day.toordinal(): session.segments},
+    )
+    open_ns, close_ns = halt_edge - MINUTE, halt_edge
+    overlay.begin_bar(0, _marks(open_ns, close_ns))
+    common = {
+        "open_time_ns": open_ns,
+        "close_time_ns": close_ns,
+        "rule_day": overlay.day,
+        "segment_boundary": False,
+        "position": 0,
+        "has_pending_order": False,
+        "blocked": None,
+        "decided": 0,
+        "has_roll": False,
+    }
+    assert not overlay.nothing_can_happen(0, **common)
+    overlay.flat_done["flat_1510"] = rl.local_day(open_ns, dt.time(0, 0), "America/Chicago")
+    assert overlay.nothing_can_happen(0, **common)
+
+
 def test_a_pending_flat_by_clock_is_never_skipped() -> None:
     day = dt.date(2024, 6, 3)
     rule = {

@@ -515,33 +515,28 @@ def test_daily_loss_by_balance_tier_uses_the_largest_tier_at_or_below_the_balanc
     assert evaluator.amount == 2_000_000_000
 
 
-def test_a_ratcheting_daily_loss_follows_peak_profit_and_never_decreases() -> None:
-    """60% of peak profit: peak 1,000 -> 600; then a drawdown to a 0 peak keeps 600."""
-    ruleset = _ruleset(
-        [
-            {
-                "kind": "daily_loss",
-                "rule_id": "dll",
-                "pct_of_peak_profit": "60",
-                "non_decreasing": True,
-                "reference": "day_start_balance",
-                "basis": "equity",
-                "evaluated": "intraday",
-                "reset": {"time": "17:00:00", "tz": "America/Chicago"},
-            }
-        ]
-    )
-    evaluator = rl.DailyLoss(ruleset.phases[0].rules[0], 50_000_000_000, Decimal(1))
-    evaluator.new_day(1, _marks(0, "50000"))
-    flat_high = _marks(0, "50000", close_ticks=20_000)
-    del flat_high
-    # equity = balance + (p*1 - 0) * 12.5, so a 80-tick rise is +1,000.00
-    rich = _marks(0, "50000", position=1, entry_ticks=0, close_ticks=80)
-    evaluator.favorable(rich, 80)
-    assert evaluator.amount == 600_000_000  # 0.6 * 1,000.00
-    poor = _marks(0, "50000", position=1, entry_ticks=0, close_ticks=0)
-    evaluator.favorable(poor, 0)
-    assert evaluator.amount == 600_000_000
+def test_peak_profit_daily_loss_is_refused_at_load() -> None:
+    """``pct_of_peak_profit`` is a schema value the engine does not honour: refused, not read.
+
+    Before ADR-0126 the amount was ratcheted from 60% of peak profit and ignored the bar's
+    favourable price; the field has no shipped user, so the engine refuses it by name instead of
+    keeping a half-modelled rule.
+    """
+    with pytest.raises(ValidationError, match="pct_of_peak_profit"):
+        _ruleset(
+            [
+                {
+                    "kind": "daily_loss",
+                    "rule_id": "dll",
+                    "pct_of_peak_profit": "60",
+                    "non_decreasing": True,
+                    "reference": "day_start_balance",
+                    "basis": "equity",
+                    "evaluated": "intraday",
+                    "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+                }
+            ]
+        )
 
 
 # -------------------------------------------------------------- other vocabulary
@@ -1351,6 +1346,8 @@ def test_a_payout_group_pays_at_most_once_per_close_and_takes_the_largest_net() 
     )
     book = _marks(0, "53000", open_ns=open_ns, close_ns=close_ns)
     assert overlay.begin_bar(0, book) is None
+    # no trade yet means no payout: a first fill sets the phase's first trade date (ADR-0126)
+    overlay.fill(0, book, 1, 20_000, "signal", int(close_ns))
     overlay.end_bar(0, book)
     assert [record[3] for record in overlay.payouts] == ["b"]
     assert overlay.withdrawn == 1_500_000_000  # 1,500.00

@@ -108,3 +108,9 @@ pass.
   `summary.json`, `prop_stress.parquet` and `prop_cuts.parquet`; the runner does not reuse a stale
   directory silently (`_replace` raises unless `overwrite=True`), and old artifacts stay readable as
   the output of the buggy code.
+
+## Amended by ADR-0126 (2027-01-01)
+
+`when: at_pass` is now charged when the EVALUATION phases passed (every evaluation phase, the
+rule `classify_attempt` uses), not when the last phase did; a promoted fee still applies. The
+`when` dispatch, buckets, promotion handling and unchanged ruleset files stand.

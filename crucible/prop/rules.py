@@ -600,9 +600,18 @@ class FlatBy(Evaluator):
     rule: FlatByRule
 
     def flat_and_reopen(
-        self, open_ns: int, close_ns: int, session_close_ns: int = 0
+        self,
+        open_ns: int,
+        close_ns: int,
+        session_close_ns: int = 0,
+        segments: tuple[tuple[int, int], ...] = (),
     ) -> tuple[int, int] | None:
-        """``(flat_instant_ns, reopen_instant_ns)`` for this bar, or None without a clock."""
+        """``(flat_instant_ns, reopen_instant_ns)`` for this bar, or None without a clock.
+
+        A FIXED clock whose instant falls inside a scheduled halt (between two segments of the
+        session) means flat at the last bar before the halt: the effective flat instant is the
+        end of the preceding segment, and entries stay blocked until the reopen (ADR-0125).
+        """
         rule = self.rule
         if rule.minutes_before_session_end is not None:
             if session_close_ns <= 0:
@@ -613,6 +622,11 @@ class FlatBy(Evaluator):
             assert rule.tz is not None
             day = local_day(open_ns, dt.time(0, 0), rule.tz)
             flat = day_instant_ns(day, rule.time, rule.tz)
+            if segments and not any(start <= flat < end for start, end in segments):
+                before = [end for start, end in segments if end <= flat]
+                after = [start for start, end in segments if start > flat]
+                if before and after:
+                    flat = max(before)
         if rule.reopen is not None and rule.tz is not None:
             day = local_day(open_ns, dt.time(0, 0), rule.tz)
             reopen = day_instant_ns(day, rule.reopen, rule.tz)
@@ -917,8 +931,18 @@ class Payout(Evaluator):
         return self.start_micro + value if kind == "start_plus_usd" else value
 
     def apply(self, decision: PayoutDecision, *, day: int, trading_days: int, balance: int) -> None:
-        """Record the payout: the balance has already fallen by ``gross``; update the base."""
+        """Record the payout: the balance has already fallen by ``gross``; update the base.
+
+        ``count`` (which indexes ``max_usd_by_payout`` and is capped by ``max_payouts``) is PER
+        PATH and increments only for the path that paid. The cycle state (the last-payout window
+        anchors and the post-payout base) is SHARED with every path of the same ``payout_group``
+        (ADR-0126).
+        """
         self.count += 1
+        self.apply_cycle(day=day, trading_days=trading_days, balance=balance)
+
+    def apply_cycle(self, *, day: int, trading_days: int, balance: int) -> None:
+        """Reset the shared payout-cycle state without incrementing this path's own count."""
         self.last_payout_day = day
         self.last_payout_trading_day = trading_days
         self.last_payout_balance = balance
@@ -941,6 +965,19 @@ class DailyProfitCap(Evaluator):
         value = basis_at(marks, marks.close_ticks, self.rule.basis)
         cap = micro(self.rule.amount_usd, "daily_profit_cap.amount_usd")
         return max(0, (value - day_start) - cap)
+
+    def triggered(self, marks: AccountMarks, day_start: int) -> bool:
+        """Whether ``promote_phase`` fires: the declared comparison against the cap.
+
+        ``>=`` ("meet or exceed") passes at the exact cap; ``>`` needs profit above it.
+        ``forfeit_excess`` still takes only what is above the cap (``excess``, ADR-0126).
+        """
+        value = basis_at(marks, marks.close_ticks, self.rule.basis)
+        cap = micro(self.rule.amount_usd, "daily_profit_cap.amount_usd")
+        profit = value - day_start
+        if self.rule.comparison == ">":
+            return profit > cap
+        return profit >= cap
 
 
 class Inactivity(Evaluator):
@@ -1103,11 +1140,26 @@ class TimeLimit(Evaluator):
         self.trading_days += 1
 
     def timed_out(self, today: dt.date) -> bool:
-        """The limit is exhausted without a pass: the day count reached it."""
+        """The limit is exhausted without a pass at the rule-day's close.
+
+        ``max_calendar_days``: day 1 is the phase's start trade date, so the last tradeable
+        trade date is ``start_day + C - 1`` and the phase times out at its close (ADR-0125).
+        ``max_trading_days``: the N-th rule-day close.
+        """
         if self.rule.max_calendar_days is not None:
-            return (today - self.start_day).days >= self.rule.max_calendar_days
+            return (today - self.start_day).days >= self.rule.max_calendar_days - 1
         assert self.rule.max_trading_days is not None
         return self.trading_days >= self.rule.max_trading_days
+
+    def expired_before_session(self, today: dt.date) -> bool:
+        """Whether a calendar-day limit already expired before this trade date's session.
+
+        When ``start_day + C - 1`` has no session the phase times out before any fill of the
+        next session (ADR-0125); a trading-day limit ends at a close, never at an open.
+        """
+        if self.rule.max_calendar_days is None:
+            return False
+        return (today - self.start_day).days >= self.rule.max_calendar_days
 
 
 class Fee(Evaluator):

@@ -1245,9 +1245,19 @@ class _Run:
             st.pending = None
             self.close_bar(i)
             return
+        if _account_closed(account):
+            # a terminal rule-day transition (an inactivity gap, a time limit) ends the account
+            # before any fill of this session, including a roll leg
+            st.pending = None
+            self.close_bar(i)
+            return
         later = account.forced_flat(i, marks)
         if later is not None:
             self.apply_action(i, later, "forced_flat")
+            if _account_closed(account):
+                st.pending = None
+                self.close_bar(i)
+                return
             marks = self.marks(i)
         if roll is not None:
             self.roll(i, roll)
@@ -1529,6 +1539,11 @@ def simulate_futures(
         strict_execution=strict,
         extra_slippage_clipped=run.extra_slippage_clipped,
     )
+
+
+def _account_closed(account: AccountOverlay) -> bool:
+    """Whether ``account`` is closed; a function so typing does not narrow the protocol property."""
+    return bool(account.closed)
 
 
 class _SkippableOverlay(Protocol):

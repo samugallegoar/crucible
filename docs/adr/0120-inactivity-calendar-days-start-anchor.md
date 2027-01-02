@@ -58,3 +58,9 @@ evaluator.
   anchor, snapshot/restore, the unchanged trading-days count, and fast/reference path identity
   (ADR-0116). It also proves over all start weekdays that `max_gap: 7` fails a complete
   Monday-Friday idle week by the start of the next Monday's rule-day at the latest.
+
+## Amended by ADR-0125 (2027-01-01)
+
+The anchor rule stands. The gap for a trade date is now tested on the real CME clock at the first
+bar of that trade date, before any fill of it is accepted, using the session's CME trade date as
+the date convention (ADR-0125). The comparison stays `gap > max_gap`.

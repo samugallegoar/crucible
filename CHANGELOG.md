@@ -8,6 +8,99 @@ kind of change is recorded).
 
 ## Unreleased
 
+### Fixed: a withdrawal or forfeit was subtracted twice in the gap test (2027-01-01)
+- After a payout or a forfeited excess, `PropAccountOverlay.begin_bar` tested the bar's open against
+  breach prices computed from a balance that had the withdrawn amount removed twice, so a funded
+  account holding a position could fail (or lock) at an open it survived. The amount is now removed
+  once. Only phases with a payout or a forfeit before the bar are affected: evaluation pass rates of
+  rulesets without `forfeit_excess` do not move; funded outcomes, payouts and net cash can.
+- **Tests:** `test_prop_close_order.py::test_a_withdrawal_is_subtracted_once_in_the_gap_test_of_a_later_open`.
+
+### Fixed: prop-account engine audit fixes (ADR-0125, ADR-0126)
+- **ADR-0125 — rule-day, inactivity, activity window, calendar limit, halt-edge flat-by.**
+  The rule-day is keyed by the CME trade date of the bar's session, not by applying a reset clock
+  to the bar's open: a two-segment holiday/early-close session is ONE rule-day with one
+  `DayStats`, one trading day and one EOD, and the daily loss does not reset between its segments.
+  Calendar-day inactivity for trade date D is tested at D's first bar BEFORE any fill of D
+  (comparison stays `gap > max_gap`); a `calendar_days` `activity_requirement` window holds N trade
+  dates' calendar days ending today; a calendar `time_limit` has day 1 = the start trade date, the
+  last tradeable trade date is `start + C - 1`, and it times out at that close or before any fill
+  of the next session when that date has no session (the horizon check matches); a fixed `flat_by`
+  inside a scheduled halt flattens at the last bar before the halt and blocks entries until its
+  reopen.
+- **ADR-0126 — one order for the close, payouts and post-payout tests.** The close is: day
+  statistics; loss rules (hard breach wins over soft whatever the declaration order, as on fills);
+  activity and time limit; daily profit cap (`promote_phase` at profit meeting/exceeding the cap,
+  `forfeit_excess` only above it); pass; payout; post-forfeit/post-payout threshold tests at that
+  close; balance-dependent ladders for the next day. A forfeit leaves the balance before the same
+  close's pass and payout; the balance-keyed `scaling_plan`/`news_cap_ladder` and
+  `daily_loss.reference: prior_eod_balance` read the post-forfeit/post-payout balance. No trade yet
+  means no payout; `first_payout_after_calendar_days` counts from the phase's first trade (stored
+  in the overlay snapshot); a `payout_group` shares its cycle anchors/base across paths while
+  `count` (`max_usd_by_payout`/`max_payouts`) is per path; a payout on a soft-locked day is
+  recorded and the account stays locked until its reset. After a payout or forfeit every loss
+  threshold is re-tested on the new balance at that close; a payout already taken counts.
+- **Drawdown, limits, fees and reporting.** Intraday trailing high-water marks count equity
+  realised at a fill (a flat exit at the open after a favourable gap) using only a price the
+  position held; `action: reject` refuses an increase or a flip and keeps the position (reductions
+  and closes are allowed); `at_pass` fees are charged when the EVALUATION phases all passed
+  (`evaluations_passed`, shared with `classify_attempt`; fee promotions still apply); an attempt
+  that failed a later evaluation phase reports no `days_to_pass`; an unknown cost component keeps
+  the run's own value as the labelled placeholder in the charged schedule (status stays
+  `unavailable`, never 0); one breach is recorded once (no duplicate lock, a soft consequence
+  never replaces a hard failure, `breach_time_ns` is the fill/gap instant); the dataset-backed
+  `StoreComponentFees` emits the per-side fee-change warning. The `UPPER_BOUND_CASH_LABEL`
+  docstring now states the direction correctly (an upper-bound cost makes the computed net cash a
+  lower bound; the real net cash can only be higher).
+- **Unhonoured schema values are refused at load (no shipped file changes).** Comparisons on
+  static/trailing/daily loss other than `<=`, on `profit_target`/`time_limit` other than `>=`,
+  `pct_of_peak_profit`/`non_decreasing`, `on_request`, reset seconds, a daily-loss reset different
+  from the ruleset reset, phase-level max days, `min_trading_days`/`inactivity` units the engine
+  does not model, `scaling_plan evaluated: intraday`, a non-`<=` profit-ladder comparison, a
+  session-relative `flat_by` reopen, news action mixes the engine does not implement, and
+  pass-scoped `consistency` with `since_last_payout` are refused with actionable errors (ADR-0126).
+  Shipped-but-inert declarations (`inactivity >=`, `max_contracts >`, payout
+  `lock_on_first_payout`, profit-ladder `<=`, ...) still load; they are listed as not read, with
+  the reading applied, in `docs/modules/prop.md`. All 374 shipped files keep loading with unchanged
+  hashes and verification sidecars.
+- **Impact / shipped rulesets whose pass rate can change** (no ruleset file or hash changes;
+  funded-only payout/outcome effects are separate):
+  - rule-day/holiday (`ADR-0125`): evaluation phases with `daily_loss` (171 files) or
+    `min_trading_days`/pass `consistency`/`activity_requirement` day counts (236 files, overlapping);
+  - inactivity before the fill (118 files with evaluation `inactivity`); activity requirement
+    (180 Apex files, funded phase only: funded outcome/windows);
+  - calendar time limit (184 evaluation files): expiry date and fail-vs-timeout class can move;
+    the shipped evaluations carry EOD targets, so their pass probability is unchanged;
+  - intraday trailing equity HWM (104 evaluation files; 12 more funded-only), `action: reject`
+    (180 Apex files), fixed `flat_by` in halts (122 evaluation files; 10 more funded-only), and
+    soft-daily-loss/hard-threshold simultaneous breaches (165 evaluation files);
+  - unknown cost components (C6): all 374 files have at least one unknown component; their
+    mechanical pass rate moves only when the run's own `CostSchedule` carries a nonzero value for
+    an unknown component (the default run schedule's component fees are 0);
+  - payouts, forfeits, first-payout calendar wait, group state and post-payout/post-forfeit
+    threshold tests are funded-phase effects (27 MFFU forfeit files, 4 Topstep Labs payout-group
+    files, 41 MFFU first-payout-wait files, 16 Lucid promote-at-cap files, 35 FundedNext/Lucid
+    post-payout lock files structurally, and 277 soft-DLL payout files structurally); fees move
+    cash only; the close-order and threshold fixes can change funded outcome classes and cash.
+- **Tests/docs:** new `tests/integration/test_prop_trade_date_rule_day.py` (ADR-0125),
+  `tests/integration/test_prop_close_order.py` (B1-B8), `tests/integration/test_prop_limits_fees.py`
+  (C1-C5, C7), `tests/unit/test_prop_refused_values.py` (D),
+  `tests/property/test_prop_engine_properties.py` (net cash = payouts - fees, no payout above the
+  balance, a refused order keeps the position, a holiday session is one rule-day), the
+  dataset-backed fee-change warning in `tests/integration/test_prop_participant_profile.py`, and
+  the halt-edge/holiday cases in `tests/unit/test_prop_skip_bar.py`. Existing tests updated:
+  `test_prop_v2.py::test_peak_profit_daily_loss_is_refused_at_load` (the old ratcheting test now
+  asserts the refusal), the payout-group/vocabulary payout tests now take a first trade (no trade
+  = no payout), `test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap` expects the
+  post-payout threshold failure (balance 25,600 - 600 = 25,000 <= 25,100), the cost tests expect
+  the run's own 9.99 placeholders instead of 0, the confirm-batch reset mutation and the news flat
+  cap setup stay valid under the new refusals, `test_futures_prop.py`'s ruleset helper no longer
+  sets the refused phase-level max days (the test already declares a `time_limit` rule), and the
+  fast-path property generator draws only honoured values. `docs/modules/prop.md`, `docs/TIMING.md`, `docs/COMPATIBILITY.md`, the ADR
+  amendments and new ADR-0125/0126 were updated; the golden `prop_evaluation_golden.json`
+  `attempts_sha256`/`manifest_sha256` were re-pinned (summary hashes and evaluation ids unchanged;
+  reason in `tests/golden/fixtures/README.md`).
+
 ### Fixed: disabled cuts never read as assessed (PR #64 review, 2027-01-01)
 - **The verdict counts cuts as assessed only when the calendar_year dimension was really tallied.**
   `_verdict_inputs` now sets `cuts_assessed` from the cuts block's `calendar_year` cuts, not from

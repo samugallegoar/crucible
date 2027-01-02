@@ -125,6 +125,7 @@ from crucible.prop.attempt import (
     _build_attempt_inputs,
     _fast_path_enabled,
     _set_fast_path,
+    evaluations_passed,
     practical_eligibility,
     simulate_attempt,
 )
@@ -1045,7 +1046,7 @@ def classify_attempt(attempt: AttemptResult, *, complete: bool) -> str:
         phases = list(attempt.phase_outcomes)
     if any(phase.outcome == "fail" for phase in phases):
         return "fail"
-    if phases and all(phase.outcome == "pass" for phase in phases):
+    if evaluations_passed(attempt.phase_outcomes):
         return "pass"
     if any(phase.outcome == "timeout" for phase in phases):
         return "timeout"
@@ -3388,10 +3389,13 @@ def _refuse_horizon(
         for days in (limit for limit in calendar_limits if limit is not None):
             for start in plan.start_dates:
                 end = plan.horizon_end[start]
-                limit_day = start + dt.timedelta(days=days)
-                if end is not None and limit_day <= end:
-                    continue
+                # day 1 is the start trade date: the last tradeable trade date is start + C - 1
+                # and the phase times out at its close, or before the next session if that date
+                # has no session (ADR-0125)
+                limit_day = start + dt.timedelta(days=days - 1)
                 reached = _first_trade_date_at_or_after(calendar, limit_day)
+                if end is not None and reached <= end:
+                    continue
                 msg = (
                     f"horizon_trading_days = {horizon_trading_days} is shorter than phase "
                     f"{phase.phase_id!r}'s calendar-day limit {days}: from {start} that limit is "

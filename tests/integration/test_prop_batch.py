@@ -260,6 +260,17 @@ def test_a_null_reference_matches_its_ruleset_and_refuses_the_other_in_one_call(
     assert document["error"]["code"] == "rulesets_refused"
 
 
+TEN_DAY_LIMIT = {
+    "rule_id": "limit",
+    "kind": "time_limit",
+    "max_trading_days": 10,
+    "unit": "trading_days",
+    "comparison": ">=",
+    "action": "timeout",
+}
+"""A limit longer than the batch's horizon: the evaluation refuses it."""
+
+
 @pytest.mark.parametrize("max_workers", [1, 2])
 def test_a_refused_ruleset_does_not_lose_the_others(
     store: Path, tmp_path: Path, max_workers: int
@@ -267,7 +278,7 @@ def test_a_refused_ruleset_does_not_lose_the_others(
     paths = _ruleset_files(tmp_path / "rulesets", count=2)
     too_long = write_ruleset(
         tmp_path / "too_long" / "ruleset.yaml",
-        ruleset((DRAWDOWN,), (TARGET,), max_trading_days=10),
+        ruleset((DRAWDOWN, TEN_DAY_LIMIT), (TARGET,)),
     )
     batch = _batch(
         store,
@@ -340,7 +351,7 @@ def test_the_cli_batch_form_reports_each_ruleset_and_exits_non_zero_on_refusal(
 
     paths = _ruleset_files(tmp_path / "rulesets", count=2)
     too_long = write_ruleset(
-        tmp_path / "too_long.yaml", ruleset((DRAWDOWN,), (TARGET,), max_trading_days=10)
+        tmp_path / "too_long.yaml", ruleset((DRAWDOWN, TEN_DAY_LIMIT), (TARGET,))
     )
     config_file = tmp_path / "config.yaml"
     config_file.write_text(

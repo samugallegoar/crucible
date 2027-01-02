@@ -242,6 +242,8 @@ def test_an_unknown_payout_cap_pays_what_the_other_terms_allow_and_says_upper_bo
         )
         book = _marks("53000", open_ns=close_ns - 60 * _MIN, close_ns=close_ns)
         assert overlay.begin_bar(0, book) is None
+        # no trade yet means no payout; one fill sets the phase's first trade date (ADR-0126)
+        overlay.fill(0, book, 1, 20_000, "signal", int(close_ns))
         overlay.end_bar(0, book)
         assert overlay.outcome == "running"  # a payout never changes the outcome
         return overlay.payouts, overlay.payout_bounds
@@ -446,6 +448,8 @@ def test_a_payout_can_set_the_threshold_to_an_explicit_level() -> None:
     )
     book = _marks("53000", open_ns=close_ns - 60 * _MIN, close_ns=close_ns)
     overlay.begin_bar(0, book)
+    # no trade yet means no payout; one fill sets the phase's first trade date (ADR-0126)
+    overlay.fill(0, book, 1, 20_000, "signal", int(close_ns))
     overlay.end_bar(0, book)
     # 3,000 withdrawable: 53,000 - (50,000 + 0), capped at 5,000
     assert overlay.payouts == [(close_ns, 3_000_000_000, 3_000_000_000, "pay")]

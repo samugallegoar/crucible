@@ -452,7 +452,6 @@ def ruleset(
     rules: Sequence[Mapping[str, object]],
     pass_conditions: Sequence[Mapping[str, object]] = (),
     *,
-    max_trading_days: int | None = None,
     commissions: Mapping[str, object] | None = None,
     fees: Sequence[Mapping[str, object]] = (),
     conflicts: Sequence[Mapping[str, object]] = (),
@@ -506,7 +505,6 @@ def ruleset(
                     "rules": phase_rules,
                     "pass_conditions": phase_pass,
                     "fees": declared_fees,
-                    "max_trading_days": max_trading_days,
                 }
             ],
         }
@@ -762,7 +760,6 @@ def test_the_firms_own_time_limit_is_a_timeout_not_a_horizon(store: Path, artifa
                 "action": "timeout",
             },
         ],
-        max_trading_days=3,
     )
     summary = result.summary["scenarios"][0]
     assert summary["counts"] == {
