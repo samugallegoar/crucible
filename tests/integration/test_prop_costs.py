@@ -231,9 +231,11 @@ def test_an_all_unknown_firm_leaves_the_cash_unavailable_and_lists_every_compone
     assert pricing.gaps == ("exchange", "clearing", "nfa", "other")
     assert pricing.status == "unavailable"
     assert [item.status for item in pricing.charges[1:]] == ["unknown"] * 4
-    # nothing is added to the commission: a gap is never charged as zero, it is not charged at all
-    assert pricing.schedule.exchange_fee == Decimal("0")
-    assert pricing.fees_per_side == Decimal("1.99")
+    # a gap keeps the run's own value as the labelled placeholder (never overwritten with 0):
+    # commission 1.99 + four unknown components at the run's 9.99 each = 41.95 per side
+    assert pricing.schedule.exchange_fee == Decimal("9.99")
+    assert pricing.fees_per_side == Decimal("1.99") + 4 * Decimal("9.99")
+    assert pricing.fees_per_side == Decimal("41.95")
     status, reasons = cash_estimate(
         payouts_modeled=True,
         payout_cap_unknown=False,
@@ -444,7 +446,12 @@ def test_a_row_covering_exchange_and_clearing_is_charged_once_and_other_stays_un
     assert pricing.component_charge("clearing").usd == Decimal("0")
     assert pricing.schedule.clearing_fee == Decimal("0")
     assert pricing.schedule.regulatory_fee == Decimal("0.02")
-    assert pricing.fees_per_side == Decimal("0.50") + Decimal("0.77") + Decimal("0.02")
+    # the unknown ``other`` keeps the run's own 9.99 placeholder
+    assert pricing.schedule.other_fee == Decimal("9.99")
+    assert pricing.fees_per_side == Decimal("0.50") + Decimal("0.77") + Decimal("0.02") + Decimal(
+        "9.99"
+    )
+    assert pricing.fees_per_side == Decimal("11.28")
 
 
 def test_an_assumption_for_the_last_gap_makes_it_conditional_with_the_profile(
@@ -494,7 +501,9 @@ def test_a_firm_that_leaves_clearing_unknown_never_gets_a_complete_cost() -> Non
         table, fee_source=fee_table(exchange_row(covers=("exchange", "clearing")), nfa_row())
     )
     assert pricing.gaps == ("clearing", "other")
-    assert pricing.schedule.clearing_fee == Decimal("0")
+    # both gaps keep the run's own 9.99 placeholder; the status stays unavailable
+    assert pricing.schedule.clearing_fee == Decimal("9.99")
+    assert pricing.schedule.other_fee == Decimal("9.99")
     assert pricing.status == "unavailable"
 
 
@@ -518,9 +527,16 @@ def test_a_date_picks_its_own_historical_row() -> None:
     in_2023 = price(ftmo_like(), fee_source=table, when=dt.date(2023, 7, 3))
     in_2024 = price(ftmo_like(), fee_source=table, when=dt.date(2024, 7, 1))
     assert in_2023.schedule.exchange_fee == Decimal("0.51")
-    assert in_2023.fees_per_side == Decimal("0.50") + Decimal("0.51") + Decimal("0.02")
+    # clearing and other are gaps and keep the run's own 9.99 each: 0.50 + 0.51 + 0.02 + 9.99 + 9.99
+    assert in_2023.fees_per_side == (
+        Decimal("0.50") + Decimal("0.51") + Decimal("0.02") + 2 * Decimal("9.99")
+    )
+    assert in_2023.fees_per_side == Decimal("21.01")
     assert in_2024.schedule.exchange_fee == Decimal("0.63")
-    assert in_2024.fees_per_side == Decimal("0.50") + Decimal("0.63") + Decimal("0.02")
+    assert in_2024.fees_per_side == (
+        Decimal("0.50") + Decimal("0.63") + Decimal("0.02") + 2 * Decimal("9.99")
+    )
+    assert in_2024.fees_per_side == Decimal("21.13")
 
 
 def test_a_row_prices_only_its_own_root() -> None:

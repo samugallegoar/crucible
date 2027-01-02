@@ -863,6 +863,13 @@ def test_mutating_any_single_value_changes_the_review_text(
     base = load_ruleset(_RULESET_WITH_OBSERVATIONS)
     raw = base.model_dump(mode="json")
     _set_path(raw, path, new_value)
+    if path == ("reset", "time"):
+        # every daily_loss clock must equal the ruleset's reset (ADR-0125); move it with the
+        # ruleset reset so the mutation stays a valid ruleset
+        for phase in raw["phases"]:
+            for rule in (*phase["rules"], *phase["pass_conditions"]):
+                if rule.get("kind") == "daily_loss":
+                    rule["reset"]["time"] = new_value
     mutated = PropRuleset.model_validate(raw)
     before = "\n".join(review_lines([base]))
     after = "\n".join(review_lines([mutated]))

@@ -335,7 +335,9 @@ def test_a_root_the_file_does_not_price_stays_a_named_gap() -> None:
     pricing = price(table, "CL")
     assert pricing.status == "unavailable"
     assert pricing.gaps == ("exchange", "clearing", "nfa", "other")
-    assert pricing.fees_per_side == Decimal("2.50")
+    # commission 2.50 + the four gaps at the run's own 9.99 placeholder each = 42.46 per side
+    assert pricing.fees_per_side == Decimal("2.50") + 4 * Decimal("9.99")
+    assert pricing.fees_per_side == Decimal("42.46")
     assert pricing.cost_bound == "upper"
     text = pricing.gap_text or ""
     for component in ("exchange", "clearing", "nfa", "other"):

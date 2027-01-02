@@ -150,6 +150,8 @@ The index below is generated from the ADR files (title, status and the first sen
 | [0121](0121-fee-timing-follows-when.md) | Fee timing follows `when`, not `fee_kind` | accepted | 1. `when` decides when and how often a fee is charged |
 | [0123](0123-many-rulesets-one-preparation.md) | One prepared run and one process pool for several prop rulesets | accepted | Extend the single evaluation, do not add a second runner. `run_prop_evaluation` keeps its public signature and return type |
 | [0124](0124-general-futures-verdict.md) | A general futures verdict on out-of-sample evidence, deflated by the whole family | accepted | The verdict is one pure function in a new module in the experiments layer; it takes sealed values only, reads no market data, runs no simulation and uses no wall-clock value |
+| [0125](0125-rule-day-trade-date-halts-and-calendar-limits.md) | The rule-day is the CME trade date; inactivity, activity windows, calendar limits and halt-edge flat-by | accepted | 1. One rule-day is one CME trade date |
+| [0126](0126-close-order-payouts-and-post-payout-tests.md) | Order of the close, payouts, forfeits and post-payout threshold tests | accepted | 1. One order for the close |
 | [0128](0128-prop-verdict-window-calendar-years.md) | The prop verdict's window is the effective window, measured in calendar years | accepted | The verdict's window is the effective window. `futures_prop._verdict_inputs` passes the same start and end dates as `match_keys`: `plan.start_dates[0]` and `plan.trade_dates[-1]` |
 
 <!-- END GENERATED: adr-index -->

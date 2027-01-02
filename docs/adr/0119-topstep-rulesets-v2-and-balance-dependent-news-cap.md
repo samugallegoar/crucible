@@ -118,3 +118,9 @@ recorded as the immaterial `labs_drop_availability` not_modeled entry.
   and the 47 verified files stand, every quote/hash verifies against the 20261230 snapshots, and
   the v1 -> v2 value differences are listed in the PR body and `rulesets/prop/topstep/RESEARCH.md`
   section 16.
+
+## Amended by ADR-0126 (2027-01-01)
+
+The balance a balance-keyed `scaling_plan` and a `news_restriction.cap_ladder` read at the
+rule-day's close is the balance AFTER that close's forfeit and payout. The hashes and files
+described above are unchanged.

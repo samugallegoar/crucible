@@ -69,6 +69,7 @@ from crucible.prop.costs import (
     ComponentFeeSource,
     ComponentFeeTable,
     CostAssumption,
+    StoreComponentFees,
     price_components,
 )
 from crucible.prop.coverage import (
@@ -203,7 +204,11 @@ class _AttemptInputs:
         return eligible[0], eligible[-1], tuple(touched_list)
 
     def rule_days(self, reset_time: dt.time, reset_tz: str) -> NDArray[np.int64]:
-        """The rule-day integer of every bar's OPEN instant for one reset clock."""
+        """The rule-day key of every bar: its session's CME trade date (ADR-0125).
+
+        A bar outside every scheduled session falls back to the local calendar date of its open
+        in ``reset_tz``, matching the overlay's own fallback.
+        """
         key = (
             reset_time.hour,
             reset_time.minute,
@@ -215,8 +220,12 @@ class _AttemptInputs:
         if cached is None:
             cached = np.fromiter(
                 (
-                    rl.local_day(int(stamp) - self.bar_ns, reset_time, reset_tz)
-                    for stamp in self.times
+                    (
+                        day.year * 10_000 + day.month * 100 + day.day
+                        if day is not None
+                        else rl.local_day(int(stamp) - self.bar_ns, reset_time, reset_tz)
+                    )
+                    for stamp, day in zip(self.times, self.dates, strict=True)
                 ),
                 dtype=np.int64,
                 count=len(self.times),
@@ -412,6 +421,20 @@ class PhaseOutcome:
     first_bar: int
     last_bar: int
     trading_days: int
+
+
+def evaluations_passed(phase_outcomes: Sequence[PhaseOutcome]) -> bool:
+    """Whether the EVALUATION phases passed: the one rule ``classify_attempt`` uses.
+
+    ``pass`` requires every evaluation phase to have passed (the funded phase's own outcome is
+    descriptive). A ruleset with no evaluation phase (a funded-only file) falls back to all its
+    phases, exactly as ``classify_attempt`` does. Shared by the attempt's fee timing, its
+    ``days_to_pass_*`` gate and the evaluation's classification (ADR-0126).
+    """
+    phases = [phase for phase in phase_outcomes if phase.kind == "evaluation"]
+    if not phases:
+        phases = list(phase_outcomes)
+    return bool(phases) and all(phase.outcome == "pass" for phase in phases)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1239,6 +1262,9 @@ def simulate_attempt(
         for phase in ruleset.phases
         for rule in (*phase.rules, *phase.pass_conditions)
     )
+    segments_by_ordinal = {
+        session.trade_date.toordinal(): session.segments for session in touched_sessions
+    }
     phase_outcomes: list[PhaseOutcome] = []
     events: list[OverlayEvent] = []
     outcome: Outcome = "censored"
@@ -1259,6 +1285,10 @@ def simulate_attempt(
             break
         window_targets: pl.DataFrame | None = None
         sliced_close = close_ns[first : last + 1]
+        trade_date_ordinals = np.asarray(
+            [-1 if day is None else day.toordinal() for day in dates[first : last + 1]],
+            dtype=np.int64,
+        )
         overlay = PropAccountOverlay(
             ruleset=ruleset,
             phase=phase,
@@ -1269,6 +1299,8 @@ def simulate_attempt(
             payout_policy=payout_policy,
             news_events=news_events,
             news_covered=news_covered is not False,
+            trade_date_ordinals=trade_date_ordinals.tolist(),
+            session_segments=segments_by_ordinal,
         )
         phase_fill_kinds: Sequence[str]
         if fast:
@@ -1385,7 +1417,7 @@ def simulate_attempt(
         # class (never folded into a failure)
         outcome = "censored"
         phase_outcomes[-1] = replace(phase_outcomes[-1], outcome="censored")
-    if passed_absolute is None:
+    if passed_absolute is None or not evaluations_passed(phase_outcomes):
         days_trading, days_calendar = None, None
     else:
         # ``dates`` spans the attempt window from its FIRST bar, and ``passed_absolute`` is an
@@ -1429,10 +1461,8 @@ def simulate_attempt(
                 f"{rule_id} ({reason})" for rule_id, reason in sorted(news_unmodeled.items())
             )
         )
-    change = (
-        None
-        if not isinstance(fee_source, ComponentFeeTable)
-        else next(
+    if isinstance(fee_source, ComponentFeeTable):
+        change = next(
             (
                 row.effective_from
                 for row in sorted(fee_source.rows, key=lambda row: row.effective_from)
@@ -1440,14 +1470,18 @@ def simulate_attempt(
             ),
             None,
         )
-    )
+    elif isinstance(fee_source, StoreComponentFees):
+        changes = fee_source.change_dates(spec.root, start_trade_date, data_last)
+        change = changes[0] if changes else None
+    else:
+        change = None
     if change is not None:
         warnings.append(
             f"a per-side fee for {spec.root} changes on {change} inside the attempt, and the "
             f"schedule of {start_trade_date} is charged for the whole window"
         )
     payouts_usd = sum((record.net_usd for record in payouts), Decimal(0))
-    passed = outcome == "pass"
+    passed = evaluations_passed(phase_outcomes)
     practical = practical_eligibility(ruleset, execution_mode)
     fee_breakdown = _fees(
         promoted_ruleset,

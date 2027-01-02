@@ -40,6 +40,18 @@ intraday or frequency-less pass conditions before this date were produced by bug
 
 2026-12-06: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for ADR-0114 (C7e), on top of the ADR-0107 pass-condition bugfix merged in PR #45: every `summary.json` now carries the additive `verdict` block (schema version 1 -> 2), which changes its bytes, and the manifest hash moves because `summary.json` is a sealed result file. `attempts_sha256`, `stress_sha256` and `evaluation_id` are unchanged in every case relative to the fixed engine, so the verdict field adds nothing to the attempt sequence, the stress grid or the interval. Regenerated with `uv run pytest tests/golden/test_prop_evaluation_golden.py --regen-golden`.
 
+2027-01-01: `prop_evaluation_golden.json` `attempts_sha256` and `manifest_sha256` regenerated for
+ADR-0125/ADR-0126 (prop engine audit fixes). BUGFIX: `breach_time_ns` in the attempt rows is now
+the fill or gap instant rather than the bar's close, the intraday trailing high-water mark counts
+equity realised at a fill (and the min_buffer/events rows follow), and the holiday-rule-day /
+at-pass fee / reject fixes can change attempt details. In these six cases
+(`baseline_automated`, `dll_news_manual`, `eod_trailing_manual`, `intraday_trailing_manual`,
+`null_probe_manual`, `stress_small_grid_automated`) only `attempts.parquet` and the manifest seal
+moved: every `summary_sha256` and every `evaluation_id` is unchanged, so no pinned pass/fail
+statistic moved; `payout_funded_pass_manual` is byte-identical. Earlier attempts of those cases
+recorded a bar-close breach time (or missed a realised intraday high-water mark) and were produced
+by buggy code.
+
 2027-01-01: `prop_evaluation_golden.json` `summary_sha256` and `manifest_sha256` regenerated for
 the prop-statistics bugfixes (ADR-0128 and the CHANGELOG entry "Fixed: prop statistics on
 attempts"): every verdict's `compared.window_years` now uses inclusive calendar days in

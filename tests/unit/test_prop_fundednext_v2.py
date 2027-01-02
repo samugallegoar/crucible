@@ -700,7 +700,10 @@ def test_direct_50k_funded_payout_is_20_percent_consistency_and_the_800_minimum(
 def test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap() -> None:
     rapid = load_ruleset(FN / "fundednext-futures-rapidpro-25k.v2.yaml")
     # +200 x 3 = 600 profit, best day 200/600 = 33.3% <= 40%, >= 500 cycle profit, 3 days.
-    # buffer 0, minimum 250, first cap 600 -> 600 gross / 540 net at 90/10.
+    # buffer 0, minimum 250, first cap 600 -> 600 gross / 540 net at 90/10. The first payout
+    # locks the trailing threshold at 25,100.00; the withdrawal takes the rule-visible balance
+    # 25,600 - 600 = 25,000.00, which is <= 25,100.00, so the loss threshold fails AT that close
+    # and the payout already taken still counts (ADR-0126).
     paid = _drive_funded(
         rapid, [("25000", "25200", 1), ("25200", "25400", 1), ("25400", "25600", 1)]
     )
@@ -708,7 +711,8 @@ def test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap() -> None:
         (600_000_000, 540_000_000, "funded_performance_reward")
     ]
     assert paid.withdrawn == 600_000_000
-    assert paid.outcome == "running"
+    assert paid.outcome == "fail"
+    assert paid.breached_rule == "funded_max_loss_limit"
     # +300 x 2 = 600 profit but only 2 trading days, short of the 3-day cadence -> blocked.
     too_early = _drive_funded(rapid, [("25000", "25300", 1), ("25300", "25600", 1)])
     assert too_early.payouts == []
