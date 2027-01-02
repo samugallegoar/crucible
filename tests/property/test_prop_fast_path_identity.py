@@ -979,6 +979,117 @@ def test_simulate_attempt_is_silent_for_default_auto_without_native_and_announce
         engine_module.set_engine_announcements_enabled(previous_announcement)
 
 
+def test_adr_0125_and_0126_scenarios_follow_their_derived_expectations() -> None:
+    cases = {scenario.name: scenario for scenario in engine_scenarios.adr_scenarios()}
+    results: dict[str, AttemptResult] = {}
+    for name, scenario in cases.items():
+        fast, reference = _run_scenario_pair(scenario)
+        assert not attempt_differences(reference, fast), name
+        results[name] = fast
+
+    holiday_session = CALENDAR.session(dt.date(2024, 9, 3))
+    holiday = results["adr_rule_day_holiday_halt"]
+    assert holiday.outcome == "fail"
+    assert holiday.breached_rule == "daily"
+    assert holiday.phase_outcomes[0].trading_days == 1
+    breach_events = [e for e in holiday.overlay_events if e.kind == "breach"]
+    assert len(breach_events) == 1
+    assert holiday.breach_time_ns == int(holiday_session.segments[-1][1])
+
+    before_fill = results["adr_inactivity_before_fill_breach"]
+    assert before_fill.outcome == "fail"
+    assert before_fill.breached_rule == "inactive"
+    assert any(
+        e.kind == "breach" and e.rule_id == "inactive" and e.bar == 4
+        for e in before_fill.overlay_events
+    )
+    gap7_safe = results["adr_inactivity_gap7_first_trade_safe"]
+    assert gap7_safe.outcome != "fail"
+    assert not any(e.kind == "breach" for e in gap7_safe.overlay_events)
+
+    time_limit = results["adr_time_limit_last_tradeable_close"]
+    assert time_limit.outcome == "timeout"
+    timeouts = [e for e in time_limit.overlay_events if e.kind == "timeout"]
+    assert len(timeouts) == 1
+    assert timeouts[0].bar == 2
+    assert time_limit.phase_outcomes[0].trading_days == 3
+
+    pre_forfeit_pass = results["adr_pass_after_forfeit"]
+    assert pre_forfeit_pass.phase_outcomes[0].outcome != "pass"
+    assert not any(e.kind == "promote_phase" for e in pre_forfeit_pass.overlay_events)
+    assert any(e.kind == "forfeit_excess" for e in pre_forfeit_pass.overlay_events)
+    pre_forfeit_payout = results["adr_payout_after_forfeit"]
+    assert len(pre_forfeit_payout.payouts) == 1
+    assert pre_forfeit_payout.payouts[0].gross_usd == Decimal("1000")
+
+    group = results["adr_payout_group_shared_cycle"]
+    assert len(group.payouts) == 1
+    assert group.payouts[0].rule_id == "b"
+    assert group.payouts[0].gross_usd == Decimal("2000")
+    assert group.phase_outcomes[0].trading_days == 2
+
+    anchor = results["adr_first_payout_from_first_trade"]
+    assert len(anchor.payouts) == 1
+    assert anchor.payouts[0].time_ns == engine_scenarios._close_time_ns(
+        engine_scenarios._session(dt.date(2024, 1, 10))
+    )
+    assert all(
+        e.time_ns != engine_scenarios._close_time_ns(engine_scenarios._session(dt.date(2024, 1, 9)))
+        for e in anchor.overlay_events
+        if e.kind == "payout"
+    )
+
+    reject = results["adr_reject_keeps_position"]
+    resizes = [e for e in reject.overlay_events if e.kind == "resize"]
+    assert len(resizes) == 1
+    assert (resizes[0].requested, resizes[0].allowed, resizes[0].note) == (2, 1, "reject")
+    assert reject.outcome != "fail"
+    assert not any(e.kind == "breach" for e in reject.overlay_events)
+
+    assert results["adr_promote_cap_below"].phase_outcomes[0].outcome != "pass"
+    assert results["adr_promote_cap_exact"].phase_outcomes[0].outcome == "pass"
+    assert results["adr_promote_cap_above"].phase_outcomes[0].outcome == "pass"
+
+    post_payout = results["adr_payout_post_threshold_fail"]
+    assert post_payout.outcome == "fail"
+    assert post_payout.breached_rule == "mll"
+    assert len(post_payout.payouts) == 1
+    assert post_payout.payouts[0].gross_usd == Decimal("600")
+    kinds = [e.kind for e in post_payout.overlay_events]
+    assert kinds.index("payout") < kinds.index("breach")
+
+    close_rank = results["adr_close_hard_over_soft"]
+    assert close_rank.outcome == "fail"
+    assert close_rank.breached_rule == "static"
+    assert not any(e.kind == "lock" for e in close_rank.overlay_events)
+    assert [e.rule_id for e in close_rank.overlay_events if e.kind == "breach"] == ["static"]
+
+    ladders = results["adr_ladders_after_payout"]
+    assert len(ladders.payouts) == 1
+    assert ladders.payouts[0].gross_usd == Decimal("2500")
+    ladder_resizes = [e for e in ladders.overlay_events if e.kind == "resize"]
+    assert len(ladder_resizes) == 1
+    assert (ladder_resizes[0].requested, ladder_resizes[0].allowed) == (2, 1)
+
+    gap_once = results["adr_gap_withdrawal_once"]
+    assert len(gap_once.payouts) == 1
+    assert gap_once.payouts[0].gross_usd == Decimal("3000")
+    assert gap_once.outcome != "fail"
+    assert not any(e.kind == "breach" for e in gap_once.overlay_events)
+
+    trailing_fill = results["adr_intraday_trailing_fill"]
+    assert trailing_fill.outcome == "fail"
+    assert trailing_fill.breached_rule == "trail"
+
+    forfeit_post = results["adr_forfeit_post_threshold_fail"]
+    assert forfeit_post.outcome == "fail"
+    assert forfeit_post.breached_rule == "mll"
+    assert any(e.kind == "forfeit_excess" for e in forfeit_post.overlay_events)
+    assert forfeit_post.breach_time_ns == engine_scenarios._close_time_ns(
+        engine_scenarios._session(dt.date(2024, 6, 3))
+    )
+
+
 def test_harness_catches_a_planted_fee_difference() -> None:
     def fee_rule(amount: str) -> dict[str, object]:
         return _rule(

@@ -54,6 +54,8 @@ _CHOICES: tuple[EngineChoice, ...] = ("auto", "python", "native")
 _CHOICE: EngineChoice = "auto"
 _LAST_RESOLUTION: EngineResolution | None = None
 _ANNOUNCED_LINE: str | None = None
+_ANNOUNCE_ENABLED: bool = True
+_VARIANT_CACHE: dict[int, tuple[object, tuple[RuleVariant, ...], frozenset[tuple[str, str]]]] = {}
 _METADATA_FIELDS = frozenset(
     {
         "kind",
@@ -382,7 +384,52 @@ def resolve_engine(
             )
         return EngineResolution("python", choice, reason, capabilities)
     required = rule_variants_of(ruleset) if ruleset is not None else ()
-    unsupported = tuple(sorted(set(required) - set(capabilities.supported_rule_variants)))
+    numeric_fields: frozenset[tuple[str, str]] = (
+        _cached_variants_and_numeric(ruleset)[1] if ruleset is not None else frozenset()
+    )
+    supported = set(capabilities.supported_rule_variants)
+    wildcard_fields = {
+        (kind, field) for kind, field, value in capabilities.supported_rule_variants if value == "*"
+    }
+    all_fields = {(kind, field) for kind, field, _value in required}
+    invalid_wildcards = sorted(
+        (kind, field)
+        for kind, field in wildcard_fields
+        if (kind, field) in all_fields and (kind, field) not in numeric_fields
+    )
+    if invalid_wildcards:
+        invalid_variants = tuple(
+            sorted(
+                variant
+                for variant in required
+                if (variant[0], variant[1]) in set(invalid_wildcards)
+            )
+        )
+        listed = ", ".join(f"{kind}.{field}" for kind, field in invalid_wildcards)
+        reason = (
+            f"{NATIVE_MODULE_NAME} declares wildcard '*' for non-numeric field(s) {listed}; "
+            "wildcards are allowed only for numeric or Decimal fields; using the Python engine"
+        )
+        if choice == "native":
+            raise ConfigurationError(f"cannot use engine 'native': {reason}")
+        return EngineResolution(
+            "python",
+            choice,
+            reason,
+            capabilities,
+            unsupported_rule_variants=invalid_variants,
+        )
+    unsupported = tuple(
+        sorted(
+            variant
+            for variant in required
+            if variant not in supported
+            and not (
+                (variant[0], variant[1]) in wildcard_fields
+                and (variant[0], variant[1]) in numeric_fields
+            )
+        )
+    )
     if unsupported:
         reason = (
             f"{NATIVE_MODULE_NAME} does not support rule variant(s) "

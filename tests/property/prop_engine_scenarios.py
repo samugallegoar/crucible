@@ -2800,6 +2800,658 @@ def scenarios_for(ruleset: PropRuleset) -> list[Scenario]:
     return scenarios
 
 
+def _adr_source() -> dict[str, object]:
+    return Attribution(
+        url="https://example.invalid/synthetic-rules",
+        quote="Synthetic rule value invented for a test, not a real firm's rule",
+        snapshot_sha256="0" * 64,
+        retrieved_at=dt.datetime(2024, 1, 1, tzinfo=dt.UTC),
+        synthetic=True,
+    ).model_dump(mode="json")
+
+
+def _adr_rule(rule: dict[str, object]) -> dict[str, object]:
+    return {"source": _adr_source(), "evidence": "official_quote", **rule}
+
+
+def _adr_document(
+    phases: list[dict[str, object]],
+    *,
+    starting: str = "50000",
+) -> dict[str, object]:
+    source = _adr_source()
+    return {
+        "schema_version": 2,
+        "ruleset_id": "synthetic-adr-0125-0126",
+        "version": 1,
+        "firm": "SyntheticFirm A",
+        "program": "Synthetic Evaluation",
+        "account_size_usd": starting,
+        "as_of": "2024-01-01",
+        "effective_from": "2024-01-01",
+        "instruments": [{"root": "ES", "contract_weight": "1"}],
+        "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+        "commissions": {
+            "status": "known",
+            "components": {
+                name: {
+                    "status": "included",
+                    "evidence": "official_quote",
+                    "text": "SYNTHETIC TEST VALUE",
+                }
+                for name in ("exchange", "clearing", "nfa", "other")
+            },
+            "per_side_usd": {"ES": "2.00"},
+            "platform": None,
+            "source": source,
+        },
+        "conflicts": [],
+        "not_modeled": [],
+        "phases": phases,
+    }
+
+
+def _adr_phase(
+    phase_id: str,
+    kind: str,
+    rules: list[dict[str, object]],
+    *,
+    pass_conditions: list[dict[str, object]] | None = None,
+    starting: str = "50000",
+) -> dict[str, object]:
+    return {
+        "phase_id": phase_id,
+        "kind": kind,
+        "starting_balance_usd": starting,
+        "rules": [_adr_rule(rule) for rule in rules],
+        "pass_conditions": [_adr_rule(rule) for rule in (pass_conditions or [])],
+        "fees": [],
+    }
+
+
+def _adr_ruleset(
+    rules: list[dict[str, object]],
+    *,
+    pass_conditions: list[dict[str, object]] | None = None,
+    starting: str = "50000",
+    kind: str = "evaluation",
+) -> PropRuleset:
+    return PropRuleset.model_validate(
+        _adr_document(
+            [
+                _adr_phase(
+                    "phase",
+                    kind,
+                    rules,
+                    pass_conditions=pass_conditions,
+                    starting=starting,
+                )
+            ],
+            starting=starting,
+        )
+    )
+
+
+def _adr_payout_rule(**extra: object) -> dict[str, object]:
+    rule: dict[str, object] = {
+        "kind": "payout",
+        "rule_id": "payout",
+        "window": "all_time",
+        "buffer_usd": "0",
+        "split": "1",
+        "min_usd": "1",
+        "max_usd": "unlimited",
+        "min_days_since_last": 0,
+        "min_profitable_days": 0,
+        "min_traded_days": 0,
+        "min_day_profit_usd": "0",
+        "min_profit_since_last_usd": "0",
+        "comparison": ">=",
+        "action": "withdraw",
+        "threshold_after_payout": "unchanged",
+    }
+    rule.update(extra)
+    return rule
+
+
+def _adr_price_path(
+    name: str,
+    ruleset: PropRuleset,
+    prices: list[int],
+    *,
+    tags: tuple[str, ...],
+    payout_policy: str = "max_eligible",
+) -> Scenario:
+    sessions = _sessions(DEFAULT_START, len(prices) - 1)
+    rows: list[tuple[int, int, int, int, int, int]] = []
+    for index in range(len(prices) - 1):
+        rows.extend(_day_rows(_session(sessions[index]), prices[index], prices[index + 1], 1))
+    horizon = (sessions[-1] - DEFAULT_START).days + 3
+    return _scenario(
+        name,
+        ruleset,
+        rows,
+        start=DEFAULT_START,
+        horizon_days=horizon,
+        tags=tags,
+        payout_policy=payout_policy,
+    )
+
+
+def adr_scenarios() -> list[Scenario]:
+    """Synthetic scenarios for the ADR-0125/0126 rules the shipped rulesets do not isolate.
+
+    Every expectation is derived from the ADR text/arithmetic: two-segment holiday rule-day,
+    inactivity before fill, calendar limit ``start + C - 1``, forfeit before pass/payout, payout
+    group cycle sharing, first-payout anchor at the first trade, reject keeps the position,
+    promote at the exact cap, post-payout threshold test, hard-over-soft close breach, ladders
+    after payout, and one withdrawal in the gap test.
+    """
+    cases: list[Scenario] = []
+    base = BASE_TICKS
+    session = _session(DEFAULT_START)
+
+    # 1. A two-segment holiday session is one rule-day: the daily loss does not reset at 17:00.
+    holiday = dt.date(2024, 9, 3)
+    holiday_session = _session(holiday)
+    assert len(holiday_session.segments) >= 2
+    seg1 = holiday_session.segments[0]
+    seg2 = holiday_session.segments[-1]
+    p0 = base
+    p1 = p0 - 40  # first segment: 500 loss + 4 fees
+    p2 = p1 - 56  # second segment: 700 loss + 4 fees, 1,208 total from the day start
+    holiday_rows: list[tuple[int, int, int, int, int, int]] = [
+        (int(seg1[0]) + MINUTE, p0, p0, p0, p0, 1),
+        (int(seg1[0]) + 2 * MINUTE, p0, p0, p1, p1, 0),
+        (int(seg1[0]) + 3 * MINUTE, p1, p1, p1, p1, 0),
+        (int(seg2[0]) + MINUTE, p1, p1, p1, p1, 1),
+        (int(seg2[0]) + 2 * MINUTE, p1, p1, p2, p2, 0),
+        (int(seg2[0]) + 3 * MINUTE, p2, p2, p2, p2, 0),
+        (int(seg2[1]), p2, p2, p2, p2, 0),
+    ]
+    daily = {
+        "kind": "daily_loss",
+        "rule_id": "daily",
+        "amount_usd": "1000",
+        "reference": "day_start_balance",
+        "basis": "equity",
+        "evaluated": "eod",
+        "comparison": "<=",
+        "action": "fail",
+        "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+    }
+    cases.append(
+        _scenario(
+            "adr_rule_day_holiday_halt",
+            _adr_ruleset([daily], starting="50000"),
+            holiday_rows,
+            start=holiday,
+            horizon_days=2,
+            tags=("adr_rule_day_holiday",),
+            payout_policy="none",
+        )
+    )
+
+    # 2. Inactivity is tested before any fill of the breach trade date (ADR-0125).
+    inactivity = {
+        "kind": "inactivity",
+        "rule_id": "inactive",
+        "max_gap": 7,
+        "unit": "calendar_days",
+        "rolling_window": True,
+        "observed": "eod",
+        "comparison": ">=",
+        "action": "fail",
+    }
+    inactivity_ruleset = _adr_ruleset([inactivity], starting="50000")
+
+    def inactivity_rows(
+        trade_day: dt.date, include_trade: bool
+    ) -> list[tuple[int, int, int, int, int, int]]:
+        rows: list[tuple[int, int, int, int, int, int]] = []
+        for day in (
+            dt.date(2024, 1, 10),
+            dt.date(2024, 1, 11),
+            dt.date(2024, 1, 12),
+            dt.date(2024, 1, 16),
+            dt.date(2024, 1, 17),
+        ):
+            ses = _session(day)
+            if day == trade_day and include_trade:
+                rows.extend(_day_rows(ses, p0, p0 + 4, 1))
+            else:
+                rows.extend(_flat_day_rows(ses, p0))
+        return rows
+
+    cases.append(
+        _scenario(
+            "adr_inactivity_before_fill_breach",
+            inactivity_ruleset,
+            inactivity_rows(dt.date(2024, 1, 17), True),
+            start=dt.date(2024, 1, 10),
+            horizon_days=10,
+            tags=("adr_inactivity_before_fill", "breach"),
+            payout_policy="none",
+        )
+    )
+    cases.append(
+        _scenario(
+            "adr_inactivity_gap7_first_trade_safe",
+            inactivity_ruleset,
+            inactivity_rows(dt.date(2024, 1, 16), True),
+            start=dt.date(2024, 1, 10),
+            horizon_days=10,
+            tags=("adr_inactivity_before_fill", "safe"),
+            payout_policy="none",
+        )
+    )
+
+    # 3. Calendar time limit: day 1 is the start trade date, expiry at start + C - 1 (C = 3).
+    time_limit = {
+        "kind": "time_limit",
+        "rule_id": "limit",
+        "max_calendar_days": 3,
+        "unit": "calendar_days",
+        "comparison": ">=",
+        "action": "timeout",
+    }
+    time_days = (dt.date(2024, 6, 12), dt.date(2024, 6, 13), dt.date(2024, 6, 14))
+    time_rows = [row for day in time_days for row in _flat_day_rows(_session(day), base)]
+    cases.append(
+        _scenario(
+            "adr_time_limit_last_tradeable_close",
+            _adr_ruleset([time_limit], starting="50000"),
+            time_rows,
+            start=time_days[0],
+            horizon_days=4,
+            tags=("adr_time_limit_close",),
+            payout_policy="none",
+        )
+    )
+
+    # 4a. Forfeit before the same close's pass condition and payout (ADR-0126).
+    cap = {
+        "kind": "daily_profit_cap",
+        "rule_id": "cap",
+        "amount_usd": "1000",
+        "basis": "balance",
+        "evaluated": "eod",
+        "comparison": ">=",
+        "action": "forfeit_excess",
+    }
+    target = {
+        "kind": "profit_target",
+        "rule_id": "target",
+        "amount_usd": "1050",
+        "basis": "balance",
+        "evaluated": "eod",
+        "comparison": ">=",
+        "action": "promote_phase",
+        "require_flat": False,
+    }
+    profit_ticks = 89  # 89 * 12.5 - 4 fees = 1108.50; post-forfeit 1000 < 1050
+    cases.append(
+        _adr_price_path(
+            "adr_pass_after_forfeit",
+            _adr_ruleset([cap], pass_conditions=[target], starting="50000"),
+            [base, base + profit_ticks],
+            tags=("adr_forfeit_pass",),
+            payout_policy="none",
+        )
+    )
+    cases.append(
+        _adr_price_path(
+            "adr_payout_after_forfeit",
+            _adr_ruleset(
+                [cap, _adr_payout_rule(rule_id="pay", min_usd="100", max_usd="unlimited")],
+                starting="50000",
+                kind="funded",
+            ),
+            [base, base + profit_ticks],
+            tags=("adr_forfeit_payout",),
+        )
+    )
+
+    # 4b. A payout_group shares its cycle anchors/base; count is per path (ADR-0126).
+    group_rules = [
+        _adr_payout_rule(
+            rule_id="a",
+            payout_group="g1",
+            max_usd="100000",
+            max_usd_by_payout=["500", "1500"],
+            window="since_last_payout",
+            min_profitable_days=1,
+            min_day_profit_usd="0.01",
+        ),
+        _adr_payout_rule(
+            rule_id="b",
+            payout_group="g1",
+            max_usd="2000",
+            window="since_last_payout",
+            min_profitable_days=1,
+            min_day_profit_usd="0.01",
+        ),
+        _adr_payout_rule(
+            rule_id="c",
+            payout_group="g2",
+            max_usd="300",
+            min_days_since_last=5,
+        ),
+    ]
+    day1 = _session(dt.date(2024, 6, 3))
+    day2 = _session(dt.date(2024, 6, 4))
+    # Day 1: +5,008.50 net; b pays 2,000. Day 2: -1,004; a must not pay on the stale window.
+    group_rows = _day_rows(day1, base, base + 401, 1) + _day_rows(
+        day2, base + 401, base + 401 - 80, 1
+    )
+    cases.append(
+        _scenario(
+            "adr_payout_group_shared_cycle",
+            _adr_ruleset(group_rules, starting="25000", kind="funded"),
+            group_rows,
+            start=dt.date(2024, 6, 3),
+            horizon_days=4,
+            tags=("adr_payout_group_cycle",),
+        )
+    )
+
+    # 4c. first_payout_after_calendar_days counts from the first trade, not the phase start.
+    anchor_payout = _adr_payout_rule(
+        rule_id="pay",
+        first_payout_after_calendar_days=1,
+        max_usd="1000",
+        min_usd="100",
+    )
+    day8 = _session(dt.date(2024, 1, 8))
+    day9 = _session(dt.date(2024, 1, 9))
+    day10 = _session(dt.date(2024, 1, 10))
+    anchor_rows = (
+        _flat_day_rows(day8, base)
+        + _day_rows(day9, base, base + 81, 1)
+        + _flat_day_rows(day10, base + 81)
+    )
+    cases.append(
+        _scenario(
+            "adr_first_payout_from_first_trade",
+            _adr_ruleset([anchor_payout], starting="25000", kind="funded"),
+            anchor_rows,
+            start=dt.date(2024, 1, 8),
+            horizon_days=5,
+            tags=("adr_first_payout_anchor",),
+        )
+    )
+
+    # 4d. reject refuses an increase and keeps the position (never closes it).
+    reject_rule = {
+        "kind": "max_contracts",
+        "rule_id": "size",
+        "per_instrument": 1,
+        "comparison": "<=",
+        "action": "reject",
+    }
+    opened = _open_time_ns(session)
+    close_time = _close_time_ns(session)
+    reject_rows = [
+        (opened + MINUTE, base, base, base, base, 1),
+        (opened + 2 * MINUTE, base, base, base, base, 2),
+        (opened + 3 * MINUTE, base, base, base, base, 1),
+        (opened + 4 * MINUTE, base, base, base, base, 0),
+        (opened + 5 * MINUTE, base, base, base, base, 0),
+        (close_time, base, base, base, base, 0),
+    ]
+    cases.append(
+        _scenario(
+            "adr_reject_keeps_position",
+            _adr_ruleset([reject_rule], starting="50000", kind="funded"),
+            reject_rows,
+            start=dt.date(2024, 6, 3),
+            horizon_days=3,
+            tags=("adr_reject_keeps_position",),
+            payout_policy="none",
+        )
+    )
+
+    # 4e. promote_phase fires at profit >= cap; one tick below does not, one tick above does.
+    promote = {
+        "kind": "daily_profit_cap",
+        "rule_id": "cap",
+        "amount_usd": "46",
+        "basis": "balance",
+        "evaluated": "eod",
+        "comparison": ">=",
+        "action": "promote_phase",
+    }
+    promote_ruleset = _adr_ruleset([promote], starting="50000")
+    for suffix, ticks in (("below", 3), ("exact", 4), ("above", 5)):
+        cases.append(
+            _adr_price_path(
+                f"adr_promote_cap_{suffix}",
+                promote_ruleset,
+                [base, base + ticks],
+                tags=("adr_promote_cap", suffix),
+                payout_policy="none",
+            )
+        )
+
+    # 4f. After a payout the loss threshold is tested on the new balance; the payout counts.
+    trailing_first_payout = {
+        "kind": "trailing_drawdown",
+        "rule_id": "mll",
+        "amount_usd": "2000",
+        "mode": "eod",
+        "evaluated": "intraday",
+        "basis": "equity",
+        "hwm_basis": "balance",
+        "comparison": "<=",
+        "action": "fail",
+        "lock": {"on": ["first_payout"], "locked_offset_usd": "100"},
+    }
+    payout_600 = _adr_payout_rule(rule_id="pay", buffer_usd="0", max_usd="600", min_usd="100")
+    cases.append(
+        _adr_price_path(
+            "adr_payout_post_threshold_fail",
+            _adr_ruleset(
+                [trailing_first_payout, payout_600],
+                starting="25000",
+                kind="funded",
+            ),
+            [base, base + 49],
+            tags=("adr_post_payout_threshold",),
+        )
+    )
+
+    # 4g. Simultaneous close breaches: hard wins over soft whatever the declaration order.
+    soft_daily = {
+        "kind": "daily_loss",
+        "rule_id": "soft_daily",
+        "amount_usd": "1000",
+        "reference": "day_start_balance",
+        "basis": "equity",
+        "evaluated": "eod",
+        "comparison": "<=",
+        "action": "soft_lock_until_reset",
+        "reset": {"time": "17:00:00", "tz": "America/Chicago"},
+    }
+    hard_static = {
+        "kind": "static_drawdown",
+        "rule_id": "static",
+        "amount_usd": "1000",
+        "basis": "equity",
+        "evaluated": "eod",
+        "comparison": "<=",
+        "action": "fail",
+    }
+    cases.append(
+        _adr_price_path(
+            "adr_close_hard_over_soft",
+            _adr_ruleset([soft_daily, hard_static], starting="50000"),
+            [base, base - 160],
+            tags=("adr_close_hard_over_soft",),
+            payout_policy="none",
+        )
+    )
+
+    # 4h. Balance-keyed ladders read the closing balance AFTER this close's payout.
+    scaling_rule = {
+        "kind": "scaling_plan",
+        "rule_id": "scale",
+        "steps": [
+            {"max_contracts": "1"},
+            {"min_balance_usd": "52500", "max_contracts": "2"},
+            {"min_balance_usd": "55000", "max_contracts": "3"},
+        ],
+        "evaluated": "eod",
+        "basis": "balance",
+        "comparison": ">=",
+        "action": "clip",
+    }
+    ladder_payout = _adr_payout_rule(rule_id="pay", max_usd="2500", min_usd="100")
+    ladder_day1 = _session(dt.date(2024, 6, 3))
+    ladder_day2 = _session(dt.date(2024, 6, 4))
+    # Day 1 profit 240 ticks = 2,996 net; payout 2,500 leaves 50,496 (floor rung 1, not rung 2).
+    ladder_rows = _day_rows(ladder_day1, base, base + 240, 1)
+    opened2 = _open_time_ns(ladder_day2)
+    close2 = _close_time_ns(ladder_day2)
+    ladder_rows += [
+        (opened2 + MINUTE, base + 240, base + 240, base + 240, base + 240, 2),
+        (opened2 + 2 * MINUTE, base + 240, base + 240, base + 240, base + 240, 0),
+        (opened2 + 3 * MINUTE, base + 240, base + 240, base + 240, base + 240, 0),
+        (close2, base + 240, base + 240, base + 240, base + 240, 0),
+    ]
+    cases.append(
+        _scenario(
+            "adr_ladders_after_payout",
+            _adr_ruleset([scaling_rule, ladder_payout], starting="50000", kind="funded"),
+            ladder_rows,
+            start=dt.date(2024, 6, 3),
+            horizon_days=4,
+            tags=("adr_ladders_after_payout",),
+        )
+    )
+
+    # 4i. The gap test subtracts a withdrawal exactly once, with a position held across the payout.
+    static_rule = {
+        "kind": "static_drawdown",
+        "rule_id": "static",
+        "amount_usd": "2000",
+        "basis": "equity",
+        "evaluated": "intraday",
+        "comparison": "<=",
+        "action": "fail",
+    }
+    gap_payout = _adr_payout_rule(rule_id="pay", buffer_usd="0", max_usd="3000", min_usd="100")
+    gap_day1 = _session(dt.date(2024, 6, 3))
+    gap_day2 = _session(dt.date(2024, 6, 4))
+    g_open = _open_time_ns(gap_day1)
+    g_close = _close_time_ns(gap_day1)
+    # Day 1: round-trip +3,008.50, then buy 1 held through the close (cost basis 20,241).
+    gap_rows = [
+        (g_open + MINUTE, base, base, base, base, 1),
+        (g_open + 2 * MINUTE, base, base, base, base, 0),
+        (g_open + 3 * MINUTE, base + 241, base + 241, base + 241, base + 241, 0),
+        (g_open + 4 * MINUTE, base + 241, base + 241, base + 241, base + 241, 1),
+        (g_close - 60 * MINUTE, base + 241, base + 241, base + 241, base + 241, 1),
+        (g_close, base + 241, base + 241, base + 241, base + 241, 1),
+    ]
+    o2 = _open_time_ns(gap_day2)
+    c2 = _close_time_ns(gap_day2)
+    gap_rows += [
+        (o2 + MINUTE, base + 241, base + 241, base + 241, base + 241, 1),
+        (o2 + 2 * MINUTE, base + 241, base + 241, base + 241, base + 241, 0),
+        (o2 + 3 * MINUTE, base + 241, base + 241, base + 241, base + 241, 0),
+        (c2, base + 241, base + 241, base + 241, base + 241, 0),
+    ]
+    cases.append(
+        _scenario(
+            "adr_gap_withdrawal_once",
+            _adr_ruleset([static_rule, gap_payout], starting="25000", kind="funded"),
+            gap_rows,
+            start=dt.date(2024, 6, 3),
+            horizon_days=4,
+            tags=("adr_gap_withdrawal_once",),
+        )
+    )
+
+    # 4j. Intraday trailing high-water mark counts equity realised at a fill (flat gap exit).
+    trailing_fill = {
+        "kind": "trailing_drawdown",
+        "rule_id": "trail",
+        "amount_usd": "1000",
+        "mode": "intraday",
+        "evaluated": "intraday",
+        "basis": "equity",
+        "hwm_basis": "equity",
+        "comparison": "<=",
+        "action": "fail",
+    }
+    fill_day1 = _session(dt.date(2024, 6, 3))
+    fill_day2 = _session(dt.date(2024, 6, 4))
+    f1_open = _open_time_ns(fill_day1)
+    f1_close = _close_time_ns(fill_day1)
+    f2_open = _open_time_ns(fill_day2)
+    f2_close = _close_time_ns(fill_day2)
+    p_gap = base + 200  # +2,500 - 4 fees = +2,496 realised at the day-2 open fill
+    fill_rows = [
+        (f1_open + MINUTE, base, base, base, base, 1),
+        (f1_open + 2 * MINUTE, base, base, base, base, 1),
+        (f1_close - MINUTE, base, base, base, base, 0),
+        (f1_close, base, base, base, base, 0),
+        (f2_open, p_gap, p_gap, p_gap, p_gap, 1),
+        (f2_open + 2 * MINUTE, p_gap, p_gap, p_gap, p_gap, 1),
+        (f2_open + 3 * MINUTE, p_gap, p_gap, p_gap - 80, p_gap - 80, 0),
+        (f2_close, p_gap - 80, p_gap - 80, p_gap - 80, p_gap - 80, 0),
+    ]
+    cases.append(
+        _scenario(
+            "adr_intraday_trailing_fill",
+            _adr_ruleset([trailing_fill], starting="25000", kind="funded"),
+            fill_rows,
+            start=dt.date(2024, 6, 3),
+            horizon_days=4,
+            tags=("adr_intraday_trailing_fill",),
+            payout_policy="none",
+        )
+    )
+
+    # 4k. A forfeit that leaves the balance at the locked threshold fails at that close.
+    forfeit_trail = {
+        "kind": "trailing_drawdown",
+        "rule_id": "mll",
+        "amount_usd": "2000",
+        "mode": "eod",
+        "evaluated": "intraday",
+        "basis": "equity",
+        "hwm_basis": "balance",
+        "comparison": "<=",
+        "action": "fail",
+        "lock": {
+            "on": ["hwm"],
+            "at_offset_usd": "100",
+            "locked_offset_usd": "100",
+        },
+    }
+    forfeit_cap = {
+        "kind": "daily_profit_cap",
+        "rule_id": "cap",
+        "amount_usd": "100",
+        "basis": "balance",
+        "evaluated": "eod",
+        "comparison": ">=",
+        "action": "forfeit_excess",
+    }
+    # +996 net; the lock is at 25,100; cap 100 forfeits 896, leaving 25,100 <= 25,100.
+    cases.append(
+        _adr_price_path(
+            "adr_forfeit_post_threshold_fail",
+            _adr_ruleset([forfeit_trail, forfeit_cap], starting="25000", kind="funded"),
+            [base, base + 80],
+            tags=("adr_post_forfeit_threshold",),
+            payout_policy="none",
+        )
+    )
+    return cases
+
+
 def load_shipped_rulesets() -> list[PropRuleset]:
     from crucible.prop.ruleset import load_ruleset
 

@@ -250,9 +250,33 @@ def test_default_auto_without_native_is_silent_but_records_the_resolution(
     record_resolution(resolution)
     assert last_resolution() == resolution
     captured = capfd.readouterr()
-    lines = [line for line in captured.err.splitlines() if line.startswith("prop engine:")]
+    assert "prop engine:" not in captured.err
+
+
+def test_visibility_emits_one_line_for_an_explicit_choice_or_installed_native(
+    monkeypatch: pytest.MonkeyPatch,
+    ruleset: PropRuleset,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(engine_module, "_native_module", lambda: None)
+    resolution = resolve_engine("python", ruleset)
+    record_resolution(resolution)
+    record_resolution(resolution)
+    assert last_resolution() == resolution
+    lines = [
+        line for line in capfd.readouterr().err.splitlines() if line.startswith("prop engine:")
+    ]
     assert lines == [engine_line(resolution)]
 
+    native_resolution = resolve_engine("auto", ruleset)
+    monkeypatch.setattr(engine_module, "_native_module", lambda: _fake_native(ready=False))
+    record_resolution(native_resolution)
+    record_resolution(native_resolution)
+    # the choice line was already announced; changing resolution prints the new one once
+    lines = [
+        line for line in capfd.readouterr().err.splitlines() if line.startswith("prop engine:")
+    ]
+    assert len(lines) == 1
 
 
 def test_visibility_can_be_suppressed_in_a_pool_worker_but_last_resolution_moves(
