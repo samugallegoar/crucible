@@ -29,11 +29,12 @@ kind of change is recorded).
 - **Coverage and mutations.** 378 shipped behavioral variants: 330 covered, 48 allowlisted in
   three written groups (compliance metadata 26, reset fees 16, payout day gates no stricter than
   consistency 6), 0 uncovered; the seven `fee when=at_pass` variants are now covered because
-  ADR-0126 charges them when the evaluation phases pass. 49 single-behaviour engine mutants (36
-  previous plus rule-day split at a holiday halt, inactivity after fill, time limit one day late,
-  pass/payout before forfeit, payout group not reset, first payout from phase start, reject closing
-  the position, promote only above the cap, no threshold test after payout, soft close breach over
-  hard, ladders before payout and the gap double withdrawal) are all caught.
+  ADR-0126 charges them when the evaluation phases pass. 48 single-behaviour engine mutants (the 36
+  previous, with the time-limit strictness mutant replaced by one day late, plus 12 new: rule-day
+  split at a holiday halt, inactivity after fill, pass/payout before forfeit, payout group not
+  reset, first payout from phase start, reject closing the position, promote only above the cap,
+  no threshold test after payout, soft close breach over hard, ladders before payout and the gap
+  double withdrawal) are all caught.
 - **Selection seam.** Numeric/Decimal fields may be declared as `(kind, field, "*")`; `resolve_engine`
   honours `"*"` only for numeric/Decimal annotations and refuses it for enum/string/boolean/
   structured fields, while undeclared fields are still refused. Rule variants are cached per

@@ -223,7 +223,7 @@
   before fill, calendar limit, forfeit order, payout-group cycle, first-payout anchor, reject
   position, promote cap, post-payout/post-forfeit thresholds, hard-over-soft close, ladders after
   payout, gap withdrawal once, intraday trailing at a fill); the 378-variant coverage table
-  (330 covered, 48 allowlisted in three written groups) and the 49-mutant engine suite live there
+  (330 covered, 48 allowlisted in three written groups) and the 48-mutant engine suite live there
   with the equivalence matrix.
 - **`attempt.py`**: `simulate_attempt(...) -> AttemptResult`, one attempt from one start trade
   date: phases in order, each a fresh `PropAccountOverlay` inside `simulate_futures`; outcome

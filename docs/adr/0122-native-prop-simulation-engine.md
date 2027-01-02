@@ -235,7 +235,7 @@ the same equity. The 9 mffu-studio rulesets have only micro roots (`MES`, `MNQ`,
 their own contract specs do not exist in this repository (a separate matter), so the harness
 evaluates them with an ES-derived synthetic micro spec and records that limitation.
 
-Mutation testing is in the engine, not in the result: 49 single-behaviour mutations of the Python
+Mutation testing is in the engine, not in the result: 48 single-behaviour mutations of the Python
 engine (`tests/property/prop_engine_mutants.py`, all in `MUTANTS`) are applied one at a time and
 the harness must produce a non-empty field difference for every one. They cover profit-target and
 drawdown comparison strictness, breach-price floor direction, daily-loss amount/hard/soft, trailing
@@ -248,14 +248,14 @@ ADR-0125/0126 behaviours: rule-day split at a holiday halt, inactivity after the
 reading pre-forfeit balance, payout group not reset, first payout counted from phase start, reject
 closing the position, promote only above the cap, no threshold test after a payout, soft close
 breach over hard, ladders read before payout, and the gap test subtracting the withdrawal twice.
-All 49 are caught.
+All 48 are caught.
 
 Times on this Windows machine (single process, warm, measured during the final review run): the
 non-slow property file is 14.8 s total (the seven-ruleset scenario selection call 3.2 s, the
 micro-dollar/one-tick boundaries 0.2 s and the ADR-0125/0126 scenario expectations 0.2 s, plus
 fixture/setup); the full 374-ruleset fast-vs-reference scenario matrix is marked
 `@pytest.mark.slow`; the 378-variant coverage table is ~1 min 25 s and marked
-`@pytest.mark.slow`; the 49-mutant run over the selected scenarios is ~34 s and marked
+`@pytest.mark.slow`; the 48-mutant run over the selected scenarios is ~34 s and marked
 `@pytest.mark.slow`. The normal tier runs only the small selection, ADR synthetic expectations and
 micro boundaries; the full matrix, coverage and mutations run in the full suite (and are the gates
 milestone 2 will point at the native engine). `tools.check` (all six gates, full suite) took 505 s
@@ -605,7 +605,7 @@ an input array, which is a bug.
   (with numeric/Decimal fields optionally declared `"*"`) and refuses every other field value; an
   unsupported variant makes the attempt unsupported before simulation and falls back to Python
   under `auto` or refuses under `native`. The scenario matrix, the 378-variant coverage table
-  (with its three written allowlist reasons) and the 49-mutant engine-fault suite are the
+  (with its three written allowlist reasons) and the 48-mutant engine-fault suite are the
   acceptance gate; any surviving mutant means a missing scenario.
 - Milestone 3 adds native threads with `max_workers` (default cores, 1 works), one shared read-only
   array copy, deterministic start-order merging and memory measurements; the ADR's estimate is
