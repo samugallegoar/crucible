@@ -582,28 +582,27 @@ def test_the_inactivity_pause_is_recorded_and_direct_carries_the_weekly_wording(
             assert _rule(ruleset, rule_id, phase_id).max_gap == 30
 
 
-def test_confirm_review_selects_the_3_unconfirmed_latest_files_and_skips_the_12_verified() -> None:
+def test_confirm_review_selects_nothing_and_skips_the_15_verified_latest_files() -> None:
     root = ROOT / "rulesets" / "prop"
     plan = prepare_batch(firm="fundednext", root=root)
-    unconfirmed = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
-    assert {entry.path.name for entry in plan.pending} == {
-        f"{ruleset_id}.v3.yaml" for ruleset_id in unconfirmed
-    }
-    assert len(plan.pending) == 3
-    assert {entry.path.name for entry in plan.skipped} == {
-        f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED if ruleset_id not in unconfirmed
-    } | {f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")}
-    assert len(plan.skipped) == 12
+    daily = {f"fundednext-futures-rapiddaily-{size}" for size in ("25k", "50k", "100k")}
+    assert plan.pending == ()
+    assert {entry.path.name for entry in plan.skipped} == (
+        {f"{ruleset_id}.v2.yaml" for ruleset_id in EXPECTED if ruleset_id not in daily}
+        | {f"{ruleset_id}.v3.yaml" for ruleset_id in daily}
+        | {f"fundednext-futures-flex-{size}.v1.yaml" for size in ("50k", "100k", "150k")}
+    )
+    assert len(plan.skipped) == 15
     assert {item.path.name for item in plan.left_out} == {
         f"{ruleset_id}.v1.yaml" for ruleset_id in EXPECTED
-    } | {f"{ruleset_id}.v2.yaml" for ruleset_id in unconfirmed}
+    } | {f"{ruleset_id}.v2.yaml" for ruleset_id in daily}
     assert len(plan.left_out) == 15
     out = StringIO()
     result = confirm_batch(firm="fundednext", root=root, stdout=out, review_only=True)
     text = out.getvalue()
     assert result.written == ()
-    assert "batch review: firm FundedNext, 3 ruleset(s)" in text
-    assert "Skipped (already verified): 12" in text
+    assert "batch review: firm FundedNext, 0 ruleset(s)" in text
+    assert "Skipped (already verified): 15" in text
     assert "Left out (superseded): 15 file(s)" in text
     assert "fundednext-futures-flex-50k v1" in text
 
@@ -701,7 +700,10 @@ def test_direct_50k_funded_payout_is_20_percent_consistency_and_the_800_minimum(
 def test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap() -> None:
     rapid = load_ruleset(FN / "fundednext-futures-rapidpro-25k.v2.yaml")
     # +200 x 3 = 600 profit, best day 200/600 = 33.3% <= 40%, >= 500 cycle profit, 3 days.
-    # buffer 0, minimum 250, first cap 600 -> 600 gross / 540 net at 90/10.
+    # buffer 0, minimum 250, first cap 600 -> 600 gross / 540 net at 90/10. The first payout
+    # locks the trailing threshold at 25,100.00; the withdrawal takes the rule-visible balance
+    # 25,600 - 600 = 25,000.00, which is <= 25,100.00, so the loss threshold fails AT that close
+    # and the payout already taken still counts (ADR-0126).
     paid = _drive_funded(
         rapid, [("25000", "25200", 1), ("25200", "25400", 1), ("25400", "25600", 1)]
     )
@@ -709,7 +711,8 @@ def test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap() -> None:
         (600_000_000, 540_000_000, "funded_performance_reward")
     ]
     assert paid.withdrawn == 600_000_000
-    assert paid.outcome == "running"
+    assert paid.outcome == "fail"
+    assert paid.breached_rule == "funded_max_loss_limit"
     # +300 x 2 = 600 profit but only 2 trading days, short of the 3-day cadence -> blocked.
     too_early = _drive_funded(rapid, [("25000", "25300", 1), ("25300", "25600", 1)])
     assert too_early.payouts == []

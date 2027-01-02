@@ -18,7 +18,7 @@ transform (ADR-0019).
 from __future__ import annotations
 
 import shutil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -27,6 +27,7 @@ from crucible.core.types import DatasetId
 from crucible.data.contracts import BAR_SCHEMA, BAR_SORT_KEYS
 from crucible.data.store import ParquetDataStore, build_dataset
 from crucible.data.transforms import shuffle_bar_returns, sign_flip_returns, synthetic_gbm_like
+from crucible.experiments.config import derive_config
 from crucible.experiments.runner import run_experiment
 from crucible.validation.null_tests import (
     NullTestResult,
@@ -68,9 +69,12 @@ def _run_on_transformed_bars(
             dst = store_dir / name
             if not dst.exists():
                 shutil.copytree(config.data.store / name, dst)
-    dumped = config.model_dump(mode="python")
-    dumped["data"]["store"] = store_dir
-    derived = type(config).model_validate(dumped)
+
+    def edit(raw: dict[str, object]) -> None:
+        data = cast("dict[str, object]", raw["data"])
+        data["store"] = store_dir
+
+    derived = derive_config(config, edit)
     return run_experiment(derived, artifacts_root, record_trial=False)
 
 

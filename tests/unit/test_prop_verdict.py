@@ -105,7 +105,7 @@ def _inputs(**overrides: object) -> PropVerdictInputs:
         "trials_source": "one",
         "effective_independent_attempts": MIN_INDEPENDENT_ATTEMPTS + 10,
         "estimate_status": "conditional",
-        "evaluation_status": "conditional_on_modeled_rules",
+        "evaluation_status": "complete",
         "unmodeled_materialities": (),
         "eligibility_status": "eligible",
         "ruleset_unverified": False,
@@ -146,11 +146,15 @@ def test_every_guard_passing_reaches_some_evidence_and_uses_the_fixed_sentence()
         ({"ruleset_unverified": True}, "ruleset_unverified"),
         ({"unmodeled_materialities": ("material",)}, "material_rule_unmodeled"),
         ({"unmodeled_materialities": ("critical",)}, "material_rule_unmodeled"),
+        ({"evaluation_status": "conditional_on_modeled_rules"}, "material_rule_unmodeled"),
+        ({"evaluation_status": "blocked"}, "material_rule_unmodeled"),
         ({"eligibility_status": "blocked_by_compliance"}, "blocked_by_compliance"),
         ({"eligibility_status": "unknown"}, "eligibility_unknown"),
         ({"effective_independent_attempts": 10.0}, "few_independent_attempts"),
         ({"effective_independent_attempts": None}, "few_independent_attempts"),
-        ({"window_end": dt.date(2023, 1, 3)}, "very_short_sample"),
+        # one day short of the one-year anniversary of 2022-01-03 (2023-01-03): the inclusive
+        # window 2022-01-03..2023-01-01 covers 364 of that year's 365 days, below 1 year
+        ({"window_end": dt.date(2023, 1, 1)}, "very_short_sample"),
         (
             {"samples": np.linspace(0.0, 0.5, 200)},
             "not_above_null",
@@ -196,6 +200,109 @@ def test_a_short_window_between_one_and_two_years_is_only_a_flag() -> None:
     assert "very_short_sample" not in verdict.blockers
     assert "short_sample" in [flag.code for flag in verdict.flags]
     assert verdict.level == SOME_EVIDENCE
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "years", "very_short", "short"),
+    [
+        # a full calendar year, inclusive: 2024-01-01..2024-12-31 ends on the day before the
+        # 2025-01-01 anniversary, so it spans exactly 1.0 year even though 2024 is a leap year
+        pytest.param(dt.date(2024, 1, 1), dt.date(2024, 12, 31), 1.0, False, True, id="leap-year"),
+        pytest.param(
+            dt.date(2024, 1, 1),
+            dt.date(2024, 12, 30),
+            365.0 / 366.0,
+            True,
+            False,
+            id="leap-year-minus-one-day",
+        ),
+        # a non-leap calendar year, inclusive: 2023-01-01..2023-12-31 ends on the day before
+        # the 2024-01-01 anniversary, so it spans exactly 1.0 year
+        pytest.param(
+            dt.date(2023, 1, 1), dt.date(2023, 12, 31), 1.0, False, True, id="non-leap-year"
+        ),
+        pytest.param(
+            dt.date(2023, 1, 1),
+            dt.date(2023, 12, 30),
+            364.0 / 365.0,
+            True,
+            False,
+            id="non-leap-year-minus-one-day",
+        ),
+        # two calendar years inclusive: 2022-01-03..2024-01-02 ends one day before the
+        # 2024-01-03 anniversary -> exactly 2.0 years
+        pytest.param(dt.date(2022, 1, 3), dt.date(2024, 1, 2), 2.0, False, False, id="two-years"),
+        pytest.param(
+            dt.date(2022, 1, 3),
+            dt.date(2024, 1, 1),
+            1.0 + 364.0 / 365.0,
+            False,
+            True,
+            id="two-years-minus-one-day",
+        ),
+        # a leap-day start clamps its anniversary to 28 February in the next non-leap year:
+        # 2024-02-29..2025-02-27 is exactly one calendar year
+        pytest.param(
+            dt.date(2024, 2, 29), dt.date(2025, 2, 27), 1.0, False, True, id="leap-day-start"
+        ),
+        pytest.param(
+            dt.date(2024, 2, 29),
+            dt.date(2025, 2, 26),
+            364.0 / 365.0,
+            True,
+            False,
+            id="leap-day-start-minus-one-day",
+        ),
+    ],
+)
+def test_the_window_length_is_inclusive_calendar_days_in_calendar_years(
+    start: dt.date, end: dt.date, years: float, very_short: bool, short: bool
+) -> None:
+    verdict = prop_verdict(_inputs(window_start=start, window_end=end), _reference())
+    assert verdict.window_years == pytest.approx(years)
+    assert ("very_short_sample" in verdict.blockers) is very_short
+    assert ("short_sample" in [flag.code for flag in verdict.flags]) is short
+
+
+@pytest.mark.parametrize(
+    ("override", "code"),
+    [
+        ({"cuts_disabled": ("regime",)}, "regime_not_assessed"),
+        ({"cuts_disabled": ("session",)}, "session_not_assessed"),
+        (
+            {"cuts_disabled": ("session",), "session_fails_eth": None, "session_fails_total": None},
+            "session_not_assessed",
+        ),
+    ],
+)
+def test_a_disabled_or_absent_cut_caveat_is_a_flag_not_a_clean_result(
+    override: dict[str, object], code: str
+) -> None:
+    """A disabled regime/session cut is reported as not assessed; absence never reads as passed."""
+    verdict = prop_verdict(_inputs(**override), _reference())
+    assert code in [flag.code for flag in verdict.flags]
+    assert verdict.level == SOME_EVIDENCE  # a flag never changes the level
+
+
+def test_absent_regime_and_session_blocks_are_flagged_not_read_as_passed() -> None:
+    """An assessed evaluation with no regime cut rows and no session block must say so."""
+    verdict = prop_verdict(
+        _inputs(cuts=(), session_fails_eth=None, session_fails_total=None), _reference()
+    )
+    codes = {flag.code for flag in verdict.flags}
+    assert {"regime_not_assessed", "session_not_assessed"} <= codes
+    assert verdict.level == SOME_EVIDENCE
+
+
+def test_the_cost_upper_bound_flag_states_real_costs_can_only_be_lower() -> None:
+    """A ceiling is the MOST the cost can be: real costs can only be lower, net cash higher."""
+    verdict = prop_verdict(_inputs(cost_bound="upper", cash_status="lower_bound"), _reference())
+    flag = next(flag for flag in verdict.flags if flag.code == "cost_upper_bound")
+    text = flag.text.lower()
+    assert "real costs can only be lower" in text
+    assert "net cash can only rise" in text
+    assert "worse" not in text
+    assert "never better" not in text
 
 
 def test_bonferroni_widens_the_compared_interval_with_the_effective_trials() -> None:
@@ -275,6 +382,131 @@ def test_a_reference_from_the_evening_reentry_probe_is_refused(tmp_path: Path) -
     assert "Rebuild" in message
 
 
+def _write_reference(tmp_path: Path, reference: NullReference) -> Path:
+    path = tmp_path / "reference.json"
+    path.write_text(json.dumps(reference.model_dump(mode="json")), encoding="utf-8")
+    return path
+
+
+def _two_cells() -> list[NullReferenceCell]:
+    return [
+        NullReferenceCell(
+            risk_fraction="0.005", seed=1, pass_probability=0.20, starts=10, complete_starts=10
+        ),
+        NullReferenceCell(
+            risk_fraction="0.01", seed=1, pass_probability=0.42, starts=10, complete_starts=10
+        ),
+    ]
+
+
+def test_a_null_bar_below_the_maximum_cell_is_refused_at_load(tmp_path: Path) -> None:
+    """The bar must be max(cells) = 0.42; a stored 0.10 would make the bar easier to beat."""
+    reference = _reference(
+        risks=["0.005", "0.01"],
+        seeds=[1],
+        cells=_two_cells(),
+        null_bar=0.10,
+        null_bar_cell={"risk_fraction": "0.01", "seed": 1},
+    )
+    with pytest.raises(ConfigurationError) as raised:
+        load_null_reference(_write_reference(tmp_path, reference))
+    message = str(raised.value)
+    assert "0.1" in message
+    assert "0.42" in message
+    assert "maximum" in message
+    assert "crucible futures prop-null" in message
+
+
+def test_a_null_bar_cell_that_does_not_reach_the_bar_is_refused_at_load(tmp_path: Path) -> None:
+    """The recorded cell must have probability 0.42, not 0.20, and must exist in the cells."""
+    lower = _reference(
+        risks=["0.005", "0.01"],
+        seeds=[1],
+        cells=_two_cells(),
+        null_bar=0.42,
+        null_bar_cell={"risk_fraction": "0.005", "seed": 1},
+    )
+    with pytest.raises(ConfigurationError) as raised:
+        load_null_reference(_write_reference(tmp_path, lower))
+    message = str(raised.value)
+    assert "0.005" in message
+    assert "0.2" in message
+    assert "0.42" in message
+
+    missing = _reference(
+        risks=["0.005", "0.01"],
+        seeds=[1],
+        cells=_two_cells(),
+        null_bar=0.42,
+        null_bar_cell={"risk_fraction": "0.01", "seed": 9},
+    )
+    with pytest.raises(ConfigurationError, match="names no cell"):
+        load_null_reference(_write_reference(tmp_path, missing))
+
+
+def test_risks_and_seeds_must_match_the_cells(tmp_path: Path) -> None:
+    """Declared risk grid [0.005, 0.01] does not match cells that only carry risk 0.01."""
+    reference = _reference(
+        risks=["0.005", "0.01"],
+        seeds=[1],
+        cells=[
+            NullReferenceCell(
+                risk_fraction="0.01",
+                seed=1,
+                pass_probability=0.42,
+                starts=10,
+                complete_starts=10,
+            )
+        ],
+        null_bar=0.42,
+        null_bar_cell={"risk_fraction": "0.01", "seed": 1},
+    )
+    with pytest.raises(ConfigurationError, match="risks"):
+        load_null_reference(_write_reference(tmp_path, reference))
+
+    bad_seeds = _reference(
+        risks=["0.005"],
+        seeds=[1, 2],
+        cells=[
+            NullReferenceCell(
+                risk_fraction="0.005",
+                seed=1,
+                pass_probability=0.42,
+                starts=10,
+                complete_starts=10,
+            )
+        ],
+        null_bar=0.42,
+        null_bar_cell={"risk_fraction": "0.005", "seed": 1},
+    )
+    with pytest.raises(ConfigurationError, match="seeds"):
+        load_null_reference(_write_reference(tmp_path, bad_seeds))
+
+
+def test_a_malformed_or_reversed_window_is_refused_at_load(tmp_path: Path) -> None:
+    malformed = _reference(
+        window=NullReferenceWindow(start="not-a-date", end=_WINDOW[1].isoformat())
+    )
+    with pytest.raises(ConfigurationError, match="window start"):
+        load_null_reference(_write_reference(tmp_path, malformed))
+    reversed_window = _reference(
+        window=NullReferenceWindow(start=_WINDOW[1].isoformat(), end=_WINDOW[0].isoformat())
+    )
+    with pytest.raises(ConfigurationError, match="before"):
+        load_null_reference(_write_reference(tmp_path, reversed_window))
+
+
+def test_a_consistent_two_cell_reference_loads(tmp_path: Path) -> None:
+    reference = _reference(
+        risks=["0.005", "0.01"],
+        seeds=[1],
+        cells=_two_cells(),
+        null_bar=0.42,
+        null_bar_cell={"risk_fraction": "0.01", "seed": 1},
+    )
+    assert load_null_reference(_write_reference(tmp_path, reference)) == reference
+
+
 def test_a_reference_with_a_missing_or_unknown_version_is_refused(tmp_path: Path) -> None:
     old = _reference().model_dump(mode="json")
     old["schema_version"] = 99
@@ -335,7 +567,7 @@ def test_the_verdict_never_says_a_strategy_works_passes_or_is_recommended() -> N
 def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
     """With every other guard passing, ``ruleset_unverified`` decides it for each shipped file.
 
-    The verified files are exactly the two one-off delegated confirmations of ADR-0107 section 2
+    The verified files are exactly the three one-off delegated confirmations of ADR-0107 section 2
     (``tests/prop_verified.py``); every other one must never be ``some_evidence``.
     """
     rulesets = sorted(
@@ -355,4 +587,4 @@ def test_only_the_confirmed_real_rulesets_can_reach_some_evidence() -> None:
         verdict = prop_verdict(_inputs(ruleset_unverified=not loaded.verified), _reference())
         assert ("ruleset_unverified" in verdict.blockers) is not confirmed, path
         assert (verdict.level == SOME_EVIDENCE) is confirmed, path
-    assert (verified, len(rulesets) - verified) == (47 + 39, 374 - 47 - 39)
+    assert (verified, len(rulesets) - verified) == (47 + 39 + 19, 374 - 47 - 39 - 19)

@@ -345,6 +345,23 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   roll/raw columns the attempt reads, written once to a private temp file and read by each
   worker's initializer (instead of 73 MB per worker through initargs); the file is removed in a
   `finally`. No config field, default or artifact schema changed.
+  **Many rulesets on one run (ADR-0123):** `run_prop_evaluations(config, *, ruleset_paths, ...)` ->
+  `PropEvaluationBatchResult(outcomes)` evaluates N rulesets on ONE run through the same
+  `_evaluate_ruleset` (no second runner): `_SharedRun` prepares the run, the plan, the auxiliary
+  coverage, the hashes, the run id, the cost schedule/policy, the slim frames and the
+  `_AttemptInputs` context once, and one `_AttemptPoolSession` reuses one spawn pool across every
+  ruleset and non-parameter stress cell. A worker loads one small `_RulesetPoolInputs` bundle per
+  ruleset (scenarios, news rows/coverage, `needs_fees`) and keeps the shared context, clearing its
+  `rule_day_arrays` cache on a bundle change. Each ruleset still makes every single-call check and
+  writes its own sealed artifact with the same id and bytes (only `created_at` is a clock); a
+  refused ruleset becomes `PropEvaluationOutcome(status="refused")` with a
+  `PropEvaluationRefusal(code, type, message, location)` and does not lose the others.
+  `PropEvaluationBatchResult.document()` is the batch JSON document (`kind:
+  "prop_evaluation_batch"`, `evaluated`, `refused`, one entry per ruleset in input order and, when
+  any was refused, a top-level `error.code = "rulesets_refused"` with the CLI exiting non-zero).
+  The effective-trial count is cached only when no stress parameter cell can record a trial; the
+  sibling identity scan and the cuts daily closes are shared; `max_workers=1` runs in-process on
+  the parent's one shared context.
   **C7e verdict and null reference (ADR-0114):** `run_prop_evaluation(..., null_reference=PATH)`
   attaches `summary["verdict"]` (the pure `crucible.prop.verdict.prop_verdict`), always present:
   without a reference it is `not_conclusive` with `null_not_assessed`, and the schema version is 2.
@@ -356,7 +373,10 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   `NullReference` whose `null_bar` is the maximum cell pass probability; it refuses cells with
   different requested windows or roots and records the EFFECTIVE window (the first attempt start and
   the last trade date the data holds), which `check_match` requires an evaluation to equal exactly
-  (ADR-0114, amended 2026-12-08). The reference document is schema version 2 (ADR-0117): a
+  (ADR-0114, amended 2026-12-08). Since ADR-0123 it prepares one seed's risk cells from one
+  `import_prepared_run` (the preparation key ignores `execution` and `run`), one prepared copy at a
+  time, and writes the cells back in the caller's order; it still runs one evaluation per cell.
+  The reference document is schema version 2 (ADR-0117): a
   version 1 file measured by the evening-re-entry probe is refused by `load_null_reference` with
   the `crucible futures prop-null` rebuild message. The summary's verdict changes `summary.json`
   and its seal (hence the golden re-pin) but not the evaluation id, `attempts.parquet` or
@@ -417,7 +437,8 @@ Reproducibility: configs, the runner, artifacts and the research orchestrators. 
   from that tiny sample, not a property of the firm, and a firm-to-size comparison needs many more
   seeds than a matrix typically runs.
 - `config.py` — the frozen pydantic `ExperimentConfig` tree, `load_config`, `config_hash`,
-  `canonical_yaml` (fields in `docs/SCHEMAS.md`).
+  `canonical_yaml`, `derive_config` (the one way a derived config is re-validated; fields in
+  `docs/SCHEMAS.md`).
 - `runner.py` — `run_experiment`, `run_experiment_parallel`, `run_with_scenarios`, `rebuild_report`,
   `assemble_engine`, `experiment_id`, `RunArtifacts`.
 - `artifacts.py` — the artifact schemas (`LEDGER_SCHEMA`, `ORDER_SCHEMA`, `FILL_SCHEMA`,
@@ -460,7 +481,16 @@ milestones C2-C4.
 - `config.py`: frozen Pydantic tree (`ExperimentConfig` = experiment header
   + data + strategy + execution + cash/window), all `extra="forbid"`;
   `load_config` (YAML), `config_hash` (canonical JSON SHA-256),
-  `canonical_yaml` (deterministic artifact rendering). Dates are ISO
+  `canonical_yaml` (deterministic artifact rendering), and `derive_config(config, edit)`:
+  the ONE re-validation path for a derived config (sensitivity, optimize, walk-forward,
+  perturbation, null tests, scenario fan-out). It carries over only the fields the author
+  SET, at every depth, plus discriminated-union `Literal` tags (a defaulted
+  `NoSpreadConfig().type` is union identity, not a setting), so `model_fields_set` survives
+  validation and a derived intraday config keeps deriving `periods_per_year` from the bars.
+  A full `model_dump` + `model_validate` marked every default explicit and under-annualized
+  derived intraday runs with the daily 252 (2026-10 audit, M5 follow-up); the model values
+  are the same either way, so `config_hash`, the experiment id and `config.yaml` do not move.
+  Dates are ISO
   strings; datetimes must carry a timezone. `DataConfig.futures_margins`
   (per-symbol `initial`/`maintenance` futures margin; each symbol needs a
   `futures_multipliers` entry; wired into `FuturesSpec`, ADR-0050).
@@ -500,10 +530,14 @@ milestones C2-C4.
   An explicit value always wins. Before this, an intraday config that left the daily default
   annualized per-bar Sharpe by `1/sqrt(bars per session)` too little (hourly on XNYS: 0.81
   instead of 2.13 for the same series); the derivation costs one `event_time` column scan and
-  only runs when the field is untouched. The vectorized runner applies the same rule.
+  only runs when the field is untouched. The vectorized runner applies the same rule. Every
+  derived config goes through `config.derive_config`, so a sweep, optimize, walk-forward fold,
+  perturbation, null run or scenario keeps an unset field unset and derives the same factor as
+  the base run; a grid that sets `periods_per_year` explicitly keeps its value.
 - `runner.py` result identity (ADR-0079): the manifest records
   `crucible_version`, `commit`, `dirty` and `code_fingerprint` (HEAD +
-  `git status` + the working-tree diff), all resolved from the checkout that
+  `git status` + the working-tree diff, hashed as raw bytes so an undecodable
+  byte in a diff cannot raise or truncate it), all resolved from the checkout that
   contains the loaded package rather than the process cwd (a run from another
   directory used to record `commit="unknown"`). Before the trial registry and
   before any file, `_refuse_overwrite` compares the existing manifest's code
@@ -541,7 +575,8 @@ milestones C2-C4.
   trial, per ADR-0016 — unlike scenario fan-out), reads a metric from
   each, and hands the series to `validation.sensitivity` for the
   plateau/spike diagnostic. Also exposes `_cast_like`/`_derived_param_config`,
-  shared with `perturbation.py`.
+  shared with `perturbation.py`; `_derived_param_config` rebuilds through
+  `derive_config`.
 - `perturbation.py`: `perturb_execution(config, field_name, low, high,
   n_iterations, ...)` and `perturb_strategy_param(...)` — Monte Carlo by
   re-simulation rather than resampling

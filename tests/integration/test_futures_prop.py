@@ -452,7 +452,6 @@ def ruleset(
     rules: Sequence[Mapping[str, object]],
     pass_conditions: Sequence[Mapping[str, object]] = (),
     *,
-    max_trading_days: int | None = None,
     commissions: Mapping[str, object] | None = None,
     fees: Sequence[Mapping[str, object]] = (),
     conflicts: Sequence[Mapping[str, object]] = (),
@@ -506,7 +505,6 @@ def ruleset(
                     "rules": phase_rules,
                     "pass_conditions": phase_pass,
                     "fees": declared_fees,
-                    "max_trading_days": max_trading_days,
                 }
             ],
         }
@@ -762,7 +760,6 @@ def test_the_firms_own_time_limit_is_a_timeout_not_a_horizon(store: Path, artifa
                 "action": "timeout",
             },
         ],
-        max_trading_days=3,
     )
     summary = result.summary["scenarios"][0]
     assert summary["counts"] == {
@@ -1270,6 +1267,9 @@ def test_unknown_commissions_make_the_cash_unavailable_unless_a_named_assumption
     assert cash["mean_net_cash_usd"] is None
     assert cash["interval"]["status"] == "unavailable"
     assert any("cost is not known" in reason for reason in cash["reasons"])
+    # no cash number anywhere beside the unavailable label: the funded block's mean is not a
+    # number either (5 passes would otherwise report a mean net cash of 0.000000)
+    assert blind.summary["scenarios"][0]["funded"]["mean_net_cash_usd"] is None
     assert blind.summary["scenarios"][0]["counts"]["pass"] == 5
     assert blind.summary["cost_components"][0]["gaps"] == [
         "clearing",
@@ -1613,6 +1613,90 @@ def test_a_known_time_news_window_blocks_the_entry_inside_it(store: Path, artifa
     # the 06-11 start is already positioned through the window and still passes
     row = after.filter(pl.col("start_trade_date") == dt.date(2024, 6, 11))
     assert row["outcome"].to_list() == ["pass"]
+
+
+def test_the_scenario_coverage_is_what_the_attempts_modeled_not_the_declared_ruleset(
+    store: Path, artifacts: Path
+) -> None:
+    """A news rule the calendar covers in every attempt is MODELED, not unmodeled material.
+
+    The synthetic calendar has a CPI row on the 12th of every month of 2024, and every attempt
+    window of this June run lies inside that covered span, so each attempt's coverage row marks
+    ``evaluation.cpi_window`` modeled. The scenario status is therefore ``complete`` (with the
+    unverified-ruleset reason still making the probability conditional), and the verdict does not
+    fire ``material_rule_unmodeled``. Before the fix the scenario recomputed coverage from the
+    ruleset alone with ``news_covered=None`` and accused the covered rule.
+    """
+    result = evaluate(store, artifacts, extra_rules=[NEWS])
+    summary = result.summary["scenarios"][0]
+    assert summary["probability"]["evaluation_status"] == "complete"
+    assert not any(
+        "material rules are not modeled" in reason for reason in summary["probability"]["reasons"]
+    )
+    assert not any("cpi_window" in warning for warning in summary["warnings"])
+    assert "material_rule_unmodeled" not in result.summary["verdict"]["blockers"]
+
+
+def test_a_news_rule_uncovered_in_any_attempt_makes_the_scenario_conditional(
+    tmp_path: Path, artifacts: Path
+) -> None:
+    """A calendar that ends at 2024-06-12 covers the early starts but not the late ones.
+
+    Hand calculation: the CPI span runs from the January row to the June row at 2024-06-12
+    09:01 Chicago. Attempt windows have H = 5 calendar days:
+    - start 2024-06-03 ends 2024-06-08 (covered);
+    - start 2024-06-20 ends 2024-06-25 (past the last CPI row: uncovered).
+    One uncovered attempt makes the rule unmodeled material in the scenario, with its reason.
+    """
+    store = build_store(tmp_path / "store")
+    rows = _calendar_rows().filter(
+        (pl.col("event_type") == "CPI")
+        & (pl.col("event_time") <= ct_ns(dt.date(2024, 6, 12), 9, 1))
+    )
+    build_dataset(
+        store,
+        DatasetId("econ_events_v2"),
+        rows,
+        schema=ECON_EVENT_SCHEMA,
+        sort_keys=ECON_EVENT_SORT_KEYS,
+        source="synthetic calendar truncated at the June CPI row",
+    )
+    result = evaluate(store, artifacts, extra_rules=[NEWS])
+    summary = result.summary["scenarios"][0]
+    assert summary["probability"]["evaluation_status"] == "conditional_on_modeled_rules"
+    assert any(
+        reason == "material rules are not modeled: evaluation.cpi_window"
+        for reason in summary["probability"]["reasons"]
+    )
+    assert any(
+        warning.startswith("evaluation.cpi_window is not modeled (material)")
+        and "does not cover the attempt period" in warning
+        for warning in summary["warnings"]
+    )
+    assert "material_rule_unmodeled" in result.summary["verdict"]["blockers"]
+    frame = pl.read_parquet(result.evaluation_dir / "attempts.parquet")
+    early = frame.filter(pl.col("start_trade_date") == dt.date(2024, 6, 3)).row(0, named=True)
+    late = frame.filter(pl.col("start_trade_date") == dt.date(2024, 6, 20)).row(0, named=True)
+    assert early["estimate_status"] == "conditional"  # only the unverified ruleset reason
+    assert late["estimate_status"] == "partial"
+    assert "unmodeled material rule evaluation.cpi_window" in late["estimate_reasons"]
+
+
+def test_a_rule_found_unmodeled_only_through_coverage_blocks_the_verdict(
+    store: Path, artifacts: Path
+) -> None:
+    """An event type the calendar does not carry (NFP) is unmodeled material without any
+    ``not_modeled`` declaration, and the verdict blocks with ``material_rule_unmodeled``."""
+    nfp = dict(NEWS, rule_id="nfp_window", event_types=["NFP"])
+    result = evaluate(store, artifacts, extra_rules=[nfp])
+    summary = result.summary["scenarios"][0]
+    assert summary["unmodeled_rules"] == []
+    assert summary["probability"]["evaluation_status"] == "conditional_on_modeled_rules"
+    assert any(
+        reason == "material rules are not modeled: evaluation.nfp_window"
+        for reason in summary["probability"]["reasons"]
+    )
+    assert "material_rule_unmodeled" in result.summary["verdict"]["blockers"]
 
 
 def test_an_event_with_no_stated_hour_is_reported_as_a_gap_not_as_no_news(

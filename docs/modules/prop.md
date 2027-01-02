@@ -1,4 +1,4 @@
-# Module `crucible/prop` — prop-firm simulation (ADR-0106, ADR-0107, ADR-0122)
+# Module `crucible/prop` — prop-firm simulation (ADR-0106, ADR-0107, ADR-0122, ADR-0125, ADR-0126)
 
 ## What exists
 
@@ -57,9 +57,11 @@
       EVERY rolling window of M days, tested once the window is full, never a gap since the last
       trade.
   - `Phase`: `phase_id`, `kind` (`evaluation` or `funded`), `starting_balance_usd`, `rules`,
-    `pass_conditions`, `max_calendar_days`/`max_trading_days`, `fees`. A rule that gates the phase
-    must sit in `pass_conditions` (`is_pass_condition`; a `consistency` rule whose `applies_to` is
-    `payout` stays in `rules`).
+    `pass_conditions`, `fees`. The phase-level `max_calendar_days`/`max_trading_days` fields must be
+    empty: the simulation does not enforce them, so a non-null value is refused at load and a phase
+    limit is declared as a `time_limit` rule (ADR-0126). A rule that gates the phase must sit in
+    `pass_conditions` (`is_pass_condition`; a `consistency` rule whose `applies_to` is `payout`
+    stays in `rules`).
   - Every rule carries its `source` and may carry `supporting_sources` (attributions that support
     its basis, timing or units WITHOUT carrying the value, so a page quote never hides in a
     description and the self-check covers it), `assumption` (the one that makes the value itself an
@@ -78,18 +80,28 @@
     two files with the same `(ruleset_id, version)`.
 - **`rules.py`**: one evaluator per rule kind. `breach_price` solves the exact integer price at
   which equity touches a threshold (floor for a long, ceiling for a short); `local_day` /
-  `day_instant_ns` place a rule-day from its reset clock. Each evaluator answers `new_day`,
-  `favorable`, `thresholds` (intrabar), `eod` (at the rule-day close) and `pass_ok`;
-  `contract_limit`/`on_excess` drive admission; `Payout.decision`/`Payout.apply` decide and record
-  a withdrawal; `DailyProfitCap`, `Inactivity`, `News` and `Compliance` are the C7b evaluators.
-  `build` refuses a kind without an evaluator (`not_modeled`, never approximated).
+  `day_instant_ns` place a rule-day from its reset clock (for the legacy `day` fallback and the
+  notes). The rule-day itself is keyed by the CME TRADE DATE of the bar's session (ADR-0125):
+  every segment of a two-segment holiday is one rule-day, one `DayStats` and one EOD. Each
+  evaluator answers `new_day`, `favorable`, `thresholds` (intrabar), `eod` (at the rule-day close)
+  and `pass_ok`; `contract_limit`/`on_excess` drive admission; `Payout.decision`/`Payout.apply`
+  decide and record a withdrawal (`Payout.apply_cycle` updates shared group cycle state);
+  `DailyProfitCap.triggered`/`excess` distinguish the promote boundary from the forfeit excess;
+  `DailyProfitCap`, `Inactivity`, `News` and `Compliance` are the C7b evaluators. `build` refuses
+  a kind without an evaluator (`not_modeled`, never approximated).
 - **`overlay.py`**: `PropAccountOverlay`, the `AccountOverlay` the futures simulator calls inside
   each bar, and its `snapshot()`/`restore()` (ADR-0041). It holds the phase's rules, the rule-day
-  clock, the day statistics, the lock, withdrawals, forfeits, the news windows and the
-  `Lifecycle`. `nothing_can_happen(...)` is the ADR-0116 predicate the prop fast path consults
-  before skipping a flat bar: it is false on a closed account, a rule-day change, a segment
-  boundary, the session's closing bar, a working order/pending target, a target that creates or
-  clears a lock, a roll or a forced-flat clock firing. `failure_rules` is cached at construction.
+  state (keyed by CME trade date), the day statistics, the lock, withdrawals, forfeits, the news
+  windows, the first trade date and the `Lifecycle`. `nothing_can_happen(...)` is the ADR-0116
+  predicate the prop fast path consults before skipping a flat bar: it is false on a closed
+  account, a rule-day change, a segment boundary, the session's closing bar, a working
+  order/pending target, a target that creates or clears a lock, a roll or a forced-flat clock
+  firing (a fixed `flat_by` inside a scheduled halt uses the halt edge as its effective flat
+  instant). `failure_rules` is cached at construction. At the close it applies one explicit order
+  (ADR-0126): day statistics; loss rules with a hard breach winning over a soft one; activity and
+  time limit; daily profit cap; pass; payout; post-forfeit/post-payout threshold tests; then the
+  balance-dependent ladders for the next day. A breach is recorded once, at the fill or gap
+  instant; `breach_filled` is a fallback no-op after the fill's own post-fill consequence.
 - **`lifecycle.py`**: the explicit account state machine (below).
 - **`news.py`**: `NewsEvent {event_id, event_type, scheduled_ns, time_known}`, `coverage_covers`,
   `events_in_window` and `unknown_time_gaps`. `time_known` is required: when the source gives the
@@ -113,9 +125,14 @@
   experiment layer.
 - **`cuts.py`** (C7d, ADR-0113): the cuts DEFINITIONS as data and the per-cut tally. `PropCuts` (a
   frozen Pydantic model: `min_attempts`, `regime_warmup`, and the `calendar`, `regime`
-  (`vol_lookback`), `trend` (`trend_lookback`, `trend_flat_bps`), `session` (`rth_open`,
-  `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by default),
-  `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, the causal labelers `regime_labels`,
+  (`vol_lookback`: `vol_lookback` daily settlement closes and therefore `vol_lookback - 1`
+  settlement-to-settlement log returns), `trend` (`trend_lookback`, `trend_flat_bps`), `session`
+  (`rth_open`, `rth_close`, `timezone`) and `roll` (`roll_buckets`) dimensions, each `enabled` by
+  default), `load_prop_cuts(path)`, `prop_cuts_sha256(cuts)`, `PropCuts.active_dimensions()` (the
+  probability dimensions whose `enabled` flag is true; a disabled dimension, and the session block
+  when `session.enabled` is false, is absent from the artifact and the report) and
+  `PropCuts.disabled_dimensions()` (the removed dimension names, recorded in the summary/manifest
+  and named by the report), the causal labelers `regime_labels`,
   `trend_labels`, `session_label`, `roll_label` (plus `roll_effective_dates`), the
   `CutObservation`/`CutTally`/`tally_cuts` tally (counts, pass rate, dominant failure rule, median
   days to the terminal event, mean cash, the session-of-fails breakdown) and `check_partition(...)`,
@@ -131,7 +148,10 @@
   `NullReferenceKeys`/`check_match` (refuses another firm, horizon, mode, cost, profile or data;
   the window must equal the evaluation's effective window exactly), `null_bar_of` (the maximum,
   ties to the first cell), `bracket_ticks`/`usd_amount` (the risk-cell conversion, shared with the
-  null probe's config builder), and the deterministic JSON I/O. Schema version 2 is the reference
+  null probe's config builder), and the deterministic JSON I/O. `load_null_reference` refuses a
+  document whose `null_bar` is not the maximum over its cells, whose `null_bar_cell` is no cell or
+  does not reach the bar, whose `risks`/`seeds` do not match the cells' distinct values, or whose
+  window is malformed or reversed. Schema version 2 is the reference
   measured with the one-entry-per-session probe (ADR-0117); `load_null_reference` refuses a
   version 1 file with a message naming the path, versions and the `crucible futures prop-null`
   rebuild command.
@@ -216,9 +236,12 @@
   `_window`/`_slice`/`simulate_futures` path; it is not a config field, and the flag is passed into
   spawn pool workers through the initializer so `max_workers >= 2` honours it too. Results are
   byte-identical (golden, property test and the ADR-0116 identity set).
-- **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `evaluation_status`
+- **`coverage.py`**: `rule_coverage(ruleset, news_covered=...)`, `attempt_coverage(rows)` (the
+  scenario's coverage from what the attempts really modeled: a rule is modeled only when EVERY
+  attempt modeled it, and an unmodeled attempt keeps its reason and materiality), `evaluation_status`
   (`complete`, `conditional_on_modeled_rules`, `blocked`), `material_unmodeled`,
-  `coverage_warnings` and `counterfactual_application`.
+  `coverage_warnings` and `counterfactual_application`. A news rule without calendar coverage is
+  unmodeled material with the coverage reason in its description.
 - **`confirm.py`**: `confirm_ruleset(path, ...)`, the owner's interactive verification: prints
   every rule, conflict and assumption and writes the sidecar only after the owner types the first
   12 hex of the content hash. `confirm_batch(paths, firm=..., root=..., excludes=..., review_only=...)`
@@ -272,19 +295,34 @@
   changing `schema_version` or a current-version artifact's bytes; the CLI prints a `superseded:`
   line and `prop_report.md` labels it. Old summaries stay loadable.
 
-## The account lifecycle (ADR-0107 section 9)
+## The account lifecycle (ADR-0107 section 9, ADR-0126)
 
 States: `evaluation`, `funded_active`, `payout_pending`, `funded_locked_until_reset`, `failed`,
 `passed_terminal`, `censored`. Every transition is recorded with its time, from, to and cause. The
-end-of-day order is fixed:
+end-of-day order is fixed (ADR-0126):
 
-1. EOD marks.
-2. Threshold tests.
-3. Pass conditions.
-4. Payout eligibility.
-5. Withdrawal.
-6. Post-payout transitions: threshold reset, lock on the first payout, cycle counters reset.
-7. Cap and consistency windows reopen.
+1. **Day statistics**: `DayStats.close_balance` is the day's trading balance before this close's
+   forfeit or payout.
+2. **Loss rules at the close**: every EOD-evaluated failure threshold; a hard breach wins over a
+   soft one whatever the declaration order (hard first, then the lower/more adverse threshold,
+   then rule id, as the fill path ranks them).
+3. **Activity requirement and time limit** (before the pass and the payout).
+4. **Daily profit cap**: `promote_phase` at profit meeting or exceeding the cap (its declared
+   comparison); `forfeit_excess` only above the cap. A forfeit is removed from the balance before
+   the same close's pass and payout read it.
+5. **Pass conditions** on the post-forfeit balance.
+6. **Payout** on the post-forfeit balance: no trade yet means no payout;
+   `first_payout_after_calendar_days` counts from the phase's first trade; a `payout_group` pays at
+   most one path per close and any payout of the group resets every path's cycle anchors/base
+   (`count` — `max_usd_by_payout` / `max_payouts` — is per path); a payout on a soft-locked day is
+   recorded and the account stays `funded_locked_until_reset` until its reset.
+7. **Post-close threshold tests**: after a forfeit and after each payout, every loss threshold is
+   tested on the new balance at that close's instant; an account left at or below a threshold fails
+   there and the payout already taken still counts.
+8. **Balance-dependent ladders for the next day**: the balance-keyed `scaling_plan` and
+   `news_restriction.cap_ladder` read the post-forfeit/day-balance; `daily_loss` with
+   `reference: prior_eod_balance` snapshots the same post-forfeit/post-payout rule-visible balance
+   for the next rule-day.
 
 A `promote_phase` action on the LAST phase has no next account to open: the phase outcome is
 `pass`, the lifecycle moves to `passed_terminal` and the attempt ends there as a non-failure
@@ -352,14 +390,14 @@ The simulator calls the overlay at fixed points of every bar:
 
 | # | Hook | What happens |
 |---|------|--------------|
-| 1 | `begin_bar` | the rule-day transition (the reset clock): the daily-loss reference resets, soft locks lift, the scaling plan takes the limit its last close chose, inactivity counts |
-| 2 | `begin_bar` (gap test) | equity at the bar's open with the position carried in; a threshold already crossed liquidates at the open |
-| 3 | `forced_flat` | the first bar reaching a `flat_by` instant (absolute or session-relative) or a news window that flattens liquidates at its open; no entry until the reopen time — for the session-relative form that reopen IS the session's scheduled close, so the block lasts from the flat instant to the close |
-| 4 | `admit` | the target the account allows. Each rule that REFUSES the entry is recorded under its own id and reason first (`session_entry_block` for a session-close `flat_by` window, `news_entry_block` for a news window, `entry_blocked` for a lock), then the contract limit and scaling plan by contract weight (`clip` or `reject`) — a `resize` under the size rule only when the SIZE limit changed the size |
-| 5 | `favorable` | the bar's favourable extreme in equity terms (high for a long, low for a short) updates the high-water marks **first** |
+| 1 | `begin_bar` | the rule-day transition keyed by the CME TRADE DATE of the bar's session (ADR-0125): every segment of one two-segment holiday session is one rule-day; the daily-loss reference resets once per trade date, soft locks lift at the first bar of the new trade date, the scaling plan takes the limit its last close chose, the inactivity gap for trade date D is tested BEFORE any fill of D, and a calendar time limit that expired before this session times the phase out before any fill |
+| 2 | `begin_bar` (gap test) | equity at the bar's open with the position carried in; a threshold already crossed liquidates at the open (a hard breach wins over a soft one), stamped at the bar's open |
+| 3 | `forced_flat` | the first bar reaching a `flat_by` instant (absolute or session-relative) or a news window that flattens liquidates at its open; no entry until the reopen time. A FIXED clock whose instant lies inside a scheduled halt uses the halt edge (the last bar before the halt) as its effective flat instant, and entries stay blocked until its reopen (ADR-0125); for the session-relative form the reopen IS the session's scheduled close |
+| 4 | `admit` | the target the account allows. Each rule that REFUSES the entry is recorded under its own id and reason first (`session_entry_block` for a session-close `flat_by` window, `news_entry_block` for a news window, `entry_blocked` for a lock), then the contract limit and scaling plan by contract weight (`clip` or `reject`). `action: reject` refuses an increase or a flip and keeps the position; a reduction or a close is always allowed. A `resize` is recorded under the size rule only when the SIZE limit changed the size |
+| 5 | `favorable` | the bar's favourable extreme in equity terms (high for a long, low for a short) updates the high-water marks **first**; it never uses a price the position did not hold |
 | 6 | `breach_prices` | each active threshold's breach price, merged with the touched lot stops, recomputed after every stop |
-| 7 | `breach_filled`, `fill` | the breach consequence (hard closes, soft locks); on every fill the day statistics and inactivity, AND each `evaluated: intraday` loss threshold tested against the POST-fill basis at the fill's own price, flat included: a crossing fails at that instant and a position still open is liquidated at that fill's price (ADR-0106, amendment of 2026-11-23) |
-| 8 | `end_bar` | the close mark; on the rule-day's last scheduled bar the EOD rules, an `activity_requirement` short of its qualifying days in a full rolling window (it closes the account **before** the pass conditions), the time limit, the daily profit cap, the payouts and the pass conditions. An EOD breach liquidates **at that close**; a pass with a position open flattens it **at that close** as `phase_flatten`. The time limit is tested **before** the pass conditions, so a firm's own limit ending the phase on the same close wins (the pessimistic direction). **Every pass condition is required, at a point where each can be evaluated** (`crucible.prop.rules.pass_frequency`): a phase carrying an `evaluated: eod` condition can pass ONLY here, on the closed trade date, never on an intraday close, however many frequency-less (`min_trading_days`, `consistency`) or `evaluated: intraday` conditions hold; a phase whose pass conditions are ALL `evaluated: intraday` or frequency-less may pass at every bar's close (its touch counts at the bar's favourable extreme) |
+| 7 | `breach_filled`, `fill` | one breach consequence (hard closes, soft locks); on every fill the day statistics and inactivity, the intraday trailing high-water mark observes the fill price (including a flat exit at the open after a favourable gap), AND each `evaluated: intraday` loss threshold is tested against the POST-fill basis at the fill's own price, flat included: a crossing fails at that instant, stamped at the fill's time, and a position still open is liquidated at that fill's price (ADR-0106 amendment 2026-11-23, ADR-0126) |
+| 8 | `end_bar` | the close mark; on the rule-day's last scheduled bar the close runs in ADR-0126 order: day statistics; EOD loss rules (hard before soft whatever the declaration order); activity requirement; time limit; daily profit cap; pass conditions; payout; post-forfeit/post-payout threshold tests; then the balance-dependent ladders for the next day. An EOD breach liquidates **at that close**; a pass with a position open flattens it **at that close** as `phase_flatten`. The time limit is tested **before** the pass conditions, so a firm's own limit ending the phase on the same close wins. **Every pass condition is required, at a point where each can be evaluated** (`crucible.prop.rules.pass_frequency`): a phase carrying an `evaluated: eod` condition can pass ONLY here, on the closed trade date, never on an intraday close, however many frequency-less (`min_trading_days`, `consistency`) or `evaluated: intraday` conditions hold; a phase whose pass conditions are ALL `evaluated: intraday` or frequency-less may pass at every bar's close (its touch counts at the bar's favourable extreme) |
 | 9 | `finish` | the end of the data: an unresolved attempt whose data ends inside a rule-day is `censored` |
 
 **Joint pessimism** (`high_before_low_conservative`): the favourable extreme and the adverse touch
@@ -377,27 +415,29 @@ threshold: the fill pays the bar's open (or close) spread and slippage plus
 | Kind | Parameters | Semantics |
 |---|---|---|
 | `profit_target` | `amount_usd`, `basis: balance\|equity`, `evaluated`, `require_flat` | pass: the basis reaches `starting_balance + amount`; `evaluated: eod` is tested only at the rule-day's last scheduled bar (a touch lost by the close does not pass) and holds the whole phase back to that bar, `evaluated: intraday` at every close |
-| `static_drawdown` | `amount_usd`, `basis`, `evaluated` (**required**) | threshold `starting_balance - amount`, never trails |
-| `trailing_drawdown` | `amount_usd`, `mode`, `evaluated`, `basis`, `hwm_basis`, `lock {on: [hwm, first_payout], ...}` | threshold `hwm - amount`; the lock freezes it at the FIRST trigger that fires. `on` is a LIST: a bare `on: hwm` is refused |
-| `daily_loss` | `amount_usd` / `pct_of_reference` / `amount_by_balance_tier` / `pct_of_peak_profit` (`non_decreasing`), `reference`, `basis`, `evaluated`, `reset {time, tz}`, `severity` | threshold `reference - amount`; soft locks, hard fails |
-| `max_contracts` | `limit` (weighted) or `per_instrument`, `on_excess` | admission |
-| `scaling_plan` | `steps` (`min_profit_usd` or `min_balance_usd` per rung, the first may omit it = the floor rung), `evaluated`, `basis`, `comparison` (the rung boundary of a balance ladder), `on_excess: clip\|reject` | the limit for the next rule-day, chosen at the close; a balance ladder reads the closing BALANCE (absolute tiers, no profit subtraction) |
-| `flat_by` | `time`+`tz` **or** `minutes_before_session_end`, `reopen`, `consequence` | a forced-flat clock; the session-relative form follows the CME early close |
-| `min_trading_days` | `days`, `unit: trading_days\|winning_days\|calendar_days\|trade_dates`, `day_counts_if` | pass condition |
-| `consistency` | `max_day_share`, `measure`, `applies_to`, `window`, `numerator_window`, `denominator_window`, `comparison` | the best day's share of total profit, with the two windows declared separately; `<=` admits a share equal to the limit, `<` refuses it |
-| `payout` | `min_days_since_last`, `min_profitable_days`, `min_traded_days`, `min_day_profit_usd`, `window`, `buffer_usd`, `split`, `min_usd`, `max_usd: number\|unlimited\|unknown`, `max_usd_by_payout`, `max_pct_of_balance`, `max_share_of_withdrawable`, `min_new_profit_share_of_request`, `min_profit_since_last_usd`, `cycle_goal_usd`, `first_payout_after_calendar_days`, `payout_group`, `max_payouts`, `threshold_after_payout`, `set_threshold_to` | a withdrawal from a funded phase at the close |
-| `time_limit` | `max_calendar_days` or `max_trading_days` | a phase without a pass times out |
-| `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when: at_start\|at_pass\|per_month\|on_reset` | attempt cost accounting only; `when` decides timing/frequency, `per_month` fees are reported in `fees_monthly_usd` whatever their `fee_kind` (ADR-0121), and `monthly` must use `per_month` while `reset` must use `on_reset` |
-| `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` | the per-day profit ceiling |
-| `inactivity` | `max_gap`, `unit`, `rolling_window`, `action: fail` | a maximum gap between trading days; a `calendar_days` gap counts from the day before the phase's own start before the first trade (ADR-0120), then from the last trade date, while `trading_days` counts rule-days |
-| `activity_requirement` | `days`, `window`, `unit: calendar_days\|trading_days`, `qualifies_if`, `observed`, `action: fail\|close_account` | at least N qualifying days in every rolling window of M days |
+| `static_drawdown` | `amount_usd`, `basis`, `evaluated` (**required**), `comparison` (`<=` only), `action` (`fail` only) | threshold `starting_balance - amount`, never trails |
+| `trailing_drawdown` | `amount_usd`, `mode`, `evaluated`, `basis`, `hwm_basis`, `lock {on: [hwm, first_payout], ...}`, `comparison` (`<=` only), `action` (`fail` only) | threshold `hwm - amount`; the lock freezes it at the FIRST trigger that fires. `on` is a LIST: a bare `on: hwm` is refused. `mode: intraday` observes the fill price at every fill (including a flat exit) and the bar's favourable extreme while a position is held; `evaluated: eod` tests at the close only |
+| `daily_loss` | `amount_usd` / `pct_of_reference` / `amount_by_balance_tier`, `reference`, `basis`, `evaluated` (`intraday`/`eod`), `comparison` (`<=` only), `action`, `reset {time, tz}` (must equal the ruleset reset) | threshold `reference - amount`; soft locks, hard fails; evaluated intraday tests after every fill and intrabar, eod at the close. `pct_of_peak_profit` and `non_decreasing: true` are refused (ADR-0126) |
+| `max_contracts` | `limit` (weighted) or `per_instrument`, `comparison` (`<=`/`>` load, not read), `action: clip\|reject` | admission; `reject` refuses an increase or a flip and keeps the position, reduces/closes are always allowed |
+| `scaling_plan` | `steps` (`min_profit_usd` or `min_balance_usd` per rung, the first may omit it = the floor rung), `evaluated` (`eod` only), `basis`, `comparison` (the rung boundary of a balance ladder; profit ladders keep `<=`), `on_excess: clip\|reject` | the limit for the next rule-day, chosen at the close; a balance ladder reads the post-forfeit/post-payout closing BALANCE (absolute tiers, no profit subtraction) |
+| `flat_by` | `time`+`tz` **or** `minutes_before_session_end`, `reopen`, `action: auto_liquidate\|fail` | a forced-flat clock; the session-relative form follows the CME early close; a fixed instant inside a scheduled halt is enforced at the last bar before the halt, entries blocked until the reopen (ADR-0125); `reopen` is not allowed on the session-relative form |
+| `min_trading_days` | `days`, `unit: trading_days\|winning_days` (`trade_dates`/`calendar_days` refused), `day_counts_if`, `comparison: >=` | pass condition |
+| `consistency` | `max_day_share`, `measure`, `applies_to`, `window`, `numerator_window`, `denominator_window`, `comparison` (`<`/`<=`) | the best day's share of total profit, with the two windows declared separately; `<=` admits a share equal to the limit, `<` refuses it. A pass-scoped rule must be `all_time` |
+| `payout` | `min_days_since_last`, `min_profitable_days`, `min_traded_days`, `min_day_profit_usd`, `window`, `buffer_usd`, `split`, `min_usd`, `max_usd: number\|unlimited\|unknown`, `max_usd_by_payout`, `max_pct_of_balance`, `max_share_of_withdrawable`, `min_new_profit_share_of_request`, `min_profit_since_last_usd`, `cycle_goal_usd`, `first_payout_after_calendar_days`, `payout_group`, `max_payouts`, `threshold_after_payout`, `set_threshold_to` | a withdrawal from a funded phase at the close; no trade yet means no payout; `first_payout_after_calendar_days` counts from the phase's first trade; group paths share the cycle anchors/base while `count` is per path; `threshold_after_payout: lock_on_first_payout` is shipped and NOT read (the trailing rule's `lock.on: first_payout` drives the lock) |
+| `time_limit` | `max_calendar_days` or `max_trading_days`, `comparison: >=` | a phase without a pass times out; day 1 is the start trade date, the last tradeable trade date is `start + C - 1`, timeout at its close or before any fill of the next session when that date has no session (ADR-0125) |
+| `fee` | `fee_kind: evaluation\|activation\|reset\|monthly`, `amount_usd`, `when: at_start\|at_pass\|per_month\|on_reset` | attempt cost accounting only; `when` decides timing/frequency, `per_month` fees are reported in `fees_monthly_usd` whatever their `fee_kind` (ADR-0121), and `monthly` must use `per_month` while `reset` must use `on_reset`; `at_pass` is charged when the EVALUATION phases all passed (`evaluations_passed`, the `classify_attempt` rule), not when the last phase did; promotions still apply |
+| `daily_profit_cap` | `amount_usd`, `action: forfeit_excess\|promote_phase`, `basis`, `evaluated` (`eod` only), `comparison` (`>=`/`>`) | the per-day profit ceiling; `promote_phase` fires at profit meeting/exceeding the cap, `forfeit_excess` takes only the excess above it |
+| `inactivity` | `max_gap`, `unit: calendar_days\|trading_days`, `rolling_window: true`, `observed: eod`, `comparison` (`>=`/`>` load, not read), `action: fail` | a maximum gap between trading days; a `calendar_days` gap counts from the day before the phase's own start before the first trade (ADR-0120), then from the last trade date, while `trading_days` counts rule-days; the gap for trade date D is tested before any fill of D (ADR-0125) |
+| `activity_requirement` | `days`, `window`, `unit: calendar_days\|trading_days`, `qualifies_if`, `observed: eod`, `comparison: >=`, `action: fail\|close_account` | at least N qualifying days in every rolling window of M days; a `calendar_days` window of N days holds N trade dates' calendar days ending today |
 | `news_restriction` | `event_types`, `instruments`, `pre_minutes`, `post_minutes`, `scope: new_entries\|holding\|all_trading`, `flatten: before_window\|none`, `effect: block\|contract_cap` (**required**, no default), `cap_contracts` (a flat contract WEIGHT, like `max_contracts.limit`) **or** `cap_ladder` (a balance-keyed `ScalingStep` ladder of weights, boundary from `comparison`, first rung may be the floor; **exactly one** when the effect is `contract_cap`, neither for `block`), `action` | a scheduled-event trading window: block the entry or clip the size inside it; a `cap_ladder` rung is chosen from the closing BALANCE for the whole next rule-day (the first rule-day reads the starting balance, a zero/negative balance takes the floor rung, and `>` keeps an exact boundary in the lower rung), exactly like a balance-keyed `scaling_plan` |
 | `compliance` | `restriction`, `applies_to_execution: [automated\|manual]`, `materiality`, `action: block\|none`, `effect: condition` with a REQUIRED `condition` text | practical eligibility, never the mechanical account: `action: block` gates it, `effect: condition` lists an obligation the sim cannot prove |
 
-`inactivity` (ADR-0120): before the phase's first trade a `calendar_days` gap is measured from the
-day before that phase's `start_day` (the start day itself is an idle day until a trade happens);
-after a trade it is measured from the last trade date, and `trading_days` counts rule-days as
-before. A funded phase that begins after a pass gets its anchor from its own first bar. The
+`inactivity` (ADR-0120, ADR-0125): before the phase's first trade a `calendar_days` gap is
+measured from the day before that phase's `start_day` (the start day itself is an idle day until
+a trade happens); after a trade it is measured from the last trade date, and `trading_days`
+counts rule-days as before. The gap for trade date D is tested at the first bar of D before any
+fill of D is accepted; the comparison stays `gap > max_gap` (the shipped `>=` declarations are
+not read). A funded phase that begins after a pass gets its anchor from its own first bar. The
 overlay snapshot stores the last trade date so a resumed account keeps the anchor.
 
 Every rule kind requires `comparison` and `action` (its state transition) explicitly, and none of
@@ -410,6 +450,61 @@ mark moves) and `evaluated` (when the threshold is tested) are separate declarat
 (a version carries a change), but a rule whose `effective_to` is before the ruleset's `as_of` is
 refused: an expired rule cannot sit in a current ruleset.
 
+## Fields shipped rulesets declare that the engine does not read
+
+These values are shipped and MUST keep loading; the engine applies the reading in the right
+column. They are not silently different: each is a declared value with no simulation effect beyond
+what the row says. (The corresponding unshipped values the engine also does not honour are
+refused at load — the next subsection.)
+
+| Rule.field | Shipped values | Engine reading applied |
+|---|---|---|
+| `inactivity.comparison` | `>=` (166 rules), `>` (142) | `gap > max_gap` for both; a gap equal to `max_gap` survives |
+| `inactivity.observed` | `eod` | the gap is tested at the first bar of each trade date (before its fills), not only at the close |
+| `max_contracts.comparison` | `<=` (414), `>` (58) | `abs(weighted) > limit` refuses/clips regardless; the exact limit is admitted |
+| `flat_by.comparison` | `>=` (654), `<=` (168) | a clock has no threshold; the flat instant and reopen are read from the other fields |
+| `activity_requirement.comparison` | `>=` (180) | a window with fewer than `days` qualifying days violates it; equality passes |
+| `activity_requirement.observed` | `eod` | checked at every rule-day's close |
+| `scaling_plan.comparison` on a profit ladder (`min_profit_usd`) | `<=` (208) | rungs apply at `>=` their profit threshold; the declaration is vestigial (a balance ladder's `>`/`>=` IS read) |
+| `payout.comparison` | `>=` (378) | `gross >= min_usd` pays (equality pays); any other comparison is refused |
+| `payout.threshold_after_payout: lock_on_first_payout` | 69 rules | not read; the lock is driven by `trailing_drawdown.lock.on` containing `first_payout` (all 69 also declare it) |
+| `daily_profit_cap.evaluated` | `eod` (43) | tested at the rule-day's close |
+| `daily_profit_cap.comparison` on `forfeit_excess` | `>=` | forfeit takes only the profit strictly above the cap; `promote_phase` DOES read the comparison (`>=` meets, `>` strictly exceeds) |
+| `news_restriction.comparison` on `effect: block` and a flat `cap_contracts` | `>=`, `<=` | the window/block/cap is read from `effect`, `scope`, `flatten` and the cap fields; only a `cap_ladder` reads the comparison |
+| `news_restriction.action: block_entries` vs `flatten_and_block` | both shipped | both are inert: the entry block and flatten come from `effect`/`scope`/`flatten`/`cap_*`; only `action: fail` additionally fails the account on a flatten |
+| `consistency.measure` | `best_day_profit/total_profit` | the only permitted literal |
+| `consistency.action` | `block_payout`, `promote_phase` | not read; `applies_to` decides whether the rule gates a pass or a payout |
+| `min_trading_days.comparison` | `>=` (95) | `>= days` qualifying days; equality passes |
+| `min_trading_days.action` | `promote_phase` | the only permitted literal |
+| `time_limit.comparison` | `>=` (184) | the limit expires at the declared day count |
+| `time_limit.unit` | `calendar_days` / `trading_days` (184) | validated to match the declared limit; which limit field is set chooses the count |
+| `fee.comparison` / `fee.action` | `>=` / `charge` | a fee is charged at its `amount_usd`; the comparison/action are the only permitted literals |
+| `compliance.comparison` | `>=` (1572), `<=` (88) | not read; the restriction's `action`, `effect`, `materiality` and `applies_to_execution` drive eligibility |
+| `daily_loss.reset` | the ruleset's reset (all 454) | validated to name the same instant as `ruleset.reset`; the rule-day is the CME trade date (a different instant is refused, not ignored) |
+| `ruleset.reset` | 18:00 America/New_York / 17:00 America/Chicago | the rule-day boundary is the CME trade date; the clock is validated (whole-minute) and used for rule notes/legacy fallback when no session date exists |
+| `_Rule` metadata (`description`, `source`, `evidence`, `assumption(s)`, `supporting_sources`, `effective_from`/`effective_to`) | every rule | provenance/reporting; `effective_to` before `as_of` is refused at load |
+
+## Values refused at load (ADR-0125, ADR-0126)
+
+A schema value the engine does not honour and no shipped file uses is refused with an actionable
+message naming the rule, field, value and reason. The refused families are: comparisons on
+static/trailing/daily loss other than `<=`, on `profit_target` other than `>=`, on `time_limit`
+other than `>=`, on `payout`/`fee` other than `>=`, on `daily_profit_cap` outside `>=`/`>`, on
+`min_trading_days`/`activity_requirement` other than `>=`, on `inactivity` outside `>=`/`>`, on
+`max_contracts` outside `<=`/`>`, on `flat_by` outside `<=`/`>=`, on `news_restriction` outside
+the shipped block/flat pairs; non-`fail` actions on `static_drawdown`/`trailing_drawdown`;
+`pct_of_peak_profit` and `non_decreasing: true`; `on_request` anywhere; non-whole-minute reset
+seconds; a daily-loss reset different from the ruleset reset (a second clock); non-null
+phase-level `max_calendar_days`/`max_trading_days`; `min_trading_days.unit` outside
+`trading_days`/`winning_days`; `inactivity.unit` outside `calendar_days`/`trading_days` and
+`rolling_window: false`; `scaling_plan.evaluated` other than `eod`, a non-`<=` profit-ladder
+comparison, or `min_profit_usd`/`min_balance_usd` mixing (already refused); a session-relative
+`flat_by` with a `reopen`; news action/scope/flatten mixes the engine does not implement
+(`contract_cap` outside `new_entries`/`none`/`block_entries`, `fail` without
+`before_window`/non-`new_entries`, `flatten_and_block` without `before_window`, `block_entries` with
+a flatten); and pass-scoped `consistency` with a `since_last_payout`/`current_cycle` window.
+`crucible prop validate` prints the refusal for a file that declares one.
+
 ## Attempts and payouts
 
 `simulate_attempt(..., payout_policy="max_eligible"|"none", execution_mode="automated"|"manual",
@@ -417,17 +512,28 @@ news_events=..., news_coverage=..., exchange_fees=..., cost_assumption=..., rese
 scenario_id=...)` runs the phases in order and records the trader's choice. A payout is a
 withdrawal recorded apart from trading P&L: `withdrawable = balance - (base + buffer_usd)`; the
 gross is the smallest of the declared caps and `withdrawable`, and a payout happens when it is at
-least `min_usd` and every gate holds. `min_new_profit_share_of_request` is one of those caps: a
-request of X needs new profit since the last payout of at least `share * X`, so the policy asks
-for the largest X that satisfies every term. A `payout_group` pays at most one path per close
-(`max_eligible` takes the largest net). `payouts_usd` is the trader's net, `fees` breaks the costs
+least `min_usd` and every gate holds. No trade yet in the phase means no payout;
+`first_payout_after_calendar_days` counts calendar days from the phase's first trade (stored in
+the overlay snapshot). `min_new_profit_share_of_request` is one of those caps: a request of X
+needs new profit since the last payout of at least `share * X`, so the policy asks for the
+largest X that satisfies every term. A `payout_group` pays at most one path per close
+(`max_eligible` takes the largest net); any payout of the group resets the cycle anchors and
+post-payout base of all its paths, while `count` (the `max_usd_by_payout` rung and `max_payouts`)
+is per path. An independent group is untouched. A payout on a soft-locked day is recorded and
+keeps the account locked until its reset; after a forfeit or a payout the loss thresholds are
+tested on the new balance at that close. `payouts_usd` is the trader's net, `fees` breaks the costs
 into evaluation, activation, monthly (per started calendar month from the purchase through the
 month of the attempt's terminal event, never a month after it) and reset,
 `net_cash_usd` is the payouts minus the total, and `payouts` lists every payout with its gross,
-net and `exact`/`upper_bound` label.
+net and `exact`/`upper_bound` label. An `at_pass` fee is charged when the EVALUATION phases all
+passed (`evaluations_passed`, shared with `classify_attempt`); a failed later evaluation phase
+reports no `days_to_pass`.
 
 The ruleset's commissions replace the run's fee schedule (spread and slippage still come from the
-run's cost schedule). Unknown costs are never treated as zero. `commissions.components` declares,
+run's cost schedule). Unknown costs are never treated as zero: a component the ruleset leaves
+`unknown` (or an `excluded` one no source can price) keeps the run's own value in the charged
+schedule as the labelled placeholder, as `commission` already does, while its reported USD stays
+`None` and the cost status stays `unavailable` (ADR-0126). `commissions.components` declares,
 for each of the four components (`exchange`, `clearing`, `nfa`, `other`), whether the firm's
 per-side commission contains it (`included`), excludes it (`excluded`: the amount is added from the
 `ComponentFeeSource`, resolved through the run's participant profile) or does not say
@@ -587,7 +693,10 @@ order -- never the full product. Every cell replays the baseline's start dates w
 bootstrap seed and block length (common random numbers), so a difference between cells is the
 stress. A cell inherits the baseline's labels: its probability is always
 `conditional_pass_probability`, and its cash label is the baseline's (an `upper_bound` cost file
-stays `cost_bound: upper`). The derived values -- the change from the baseline, the per-axis change,
+stays `cost_bound: upper`). When the baseline's cash status is `unavailable`, every cell carries
+`mean_net_cash_usd = null`, `mean_net_cash_change_usd = null` and the baseline's unavailable cash
+interval: no number travels beside an unavailable status. The derived values -- the change from the
+baseline, the per-axis change,
 the worst corner and the flip counts (`to_fail`, the ones that make a number an artefact, and
 `to_pass`) -- are descriptive: a cell carries no threshold and no verdict of its own. The verdict
 is C7e's, computed from the BASELINE against a null bar (next section), never from one cell.
@@ -634,17 +743,29 @@ conservative stand-in), so the multiple-testing widening costs no second bootstr
 | `not_conclusive` | anything else, including every blocker |
 
 Blockers (each caps the level at `not_conclusive`): `null_not_assessed`, `ruleset_unverified`,
-`material_rule_unmodeled` (material or critical), `blocked_by_compliance` / `eligibility_unknown`,
+`material_rule_unmodeled` (material or critical, whether declared in `not_modeled` or found
+through an attempt's coverage, e.g. a news rule whose period the calendar does not cover),
+`blocked_by_compliance` / `eligibility_unknown`,
 `few_independent_attempts` (< 30), `very_short_sample` (window < 1 year; 1..2 years is the
 `short_sample` flag), `not_above_null` (adjusted lower bound at or below the bar, or no interval),
 `stress_not_assessed` / `fragile_to_stress` (worst-corner point at or below the bar),
 `cuts_not_assessed` / `uneven_across_years` (a calendar-year cut with an upper bound at or below the
-bar), `estimate_not_conditional` (`estimate_status` worse than `conditional`). An evaluation on an
-unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. Which
+bar; `cuts_assessed` requires the calendar_year dimension to be really tallied, so disabling the
+calendar cut fires `cuts_not_assessed`), `estimate_not_conditional` (`estimate_status` worse than
+`conditional`). An evaluation on an
+unverified ruleset is therefore always `not_conclusive`: C7's binding is visible, not implied. The
+verdict's window is the evaluation's EFFECTIVE window (the first attempt start through the last
+trade date the data holds, the same dates the null-reference match keys record), never the
+requested window when the data is narrower. Its length is measured once as inclusive calendar days
+in calendar-year arithmetic: exactly one calendar year is `1.0` (not below one), two are `2.0`,
+one day less is below the boundary, and 29 February clamps its anniversary to 28 February. Which
 rulesets are verified is in `rulesets/prop/INDEX.json` (ADR-0107 section 2).
 Flags (never blocking): `counterfactual_rules`, `cost_upper_bound`, `cash_unavailable`,
-`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `fails_concentrated_eth`,
-`stress_flips`, `short_sample`. The wording never says a strategy passes, works or is recommended.
+`cash_lower_bound`, `eligible_conditional`, `regime_uneven`, `regime_not_assessed`,
+`fails_concentrated_eth`, `session_not_assessed`, `stress_flips`, `short_sample`. The wording
+never says a strategy passes, works or is recommended. The `*_not_assessed` flags fire when the
+regime or session cut is disabled or absent while the cuts are assessed, so an absent caveat never
+reads as a clean result.
 Invariant I17 refuses a level that rises when a blocker is added.
 
 `summary.json` always carries the `verdict` block (schema version 2; the field is additive -- no
@@ -652,8 +773,12 @@ other key changed, but the bytes and the seal do, so the golden was re-pinned wi
 Without `--null-reference` the verdict is `not_conclusive` with `null_not_assessed`.
 `crucible futures prop-report DIR` renders `prop_report.md` from the artifact: the verdict, the
 probability against the bar (raw and adjusted), the labels, the stress table, the cuts and the
-session of fails, the cash per attempt and the provenance. It holds no new number and is
-deterministic.
+session of fails (omitted when the cuts file disables the session cut), the cash per attempt and
+the provenance. Disabled cut dimensions are named explicitly (`Not assessed (disabled in the cuts
+file): ...`) in the report and in the summary's `disabled_dimensions`, so a missing regime or
+session caveat is not read as a clean result. A cut interval prints its artifact status verbatim
+(`available`, `unavailable` or `insufficient`) with its reason, and an unavailable cash status
+never renders a number. It holds no new number and is deterministic.
 
 ## Interfaces
 
@@ -728,6 +853,43 @@ rule day on every bar). Two output-neutral changes make it fast:
 The golden test (`tests/golden/test_prop_evaluation_golden.py`) pins the byte-identical artifacts,
 and a worker-count test pins `max_workers=1` against `max_workers=2`.
 
+## Many rulesets on one run (ADR-0123)
+
+`run_prop_evaluations(config, *, ruleset_paths, ...)` evaluates N rulesets with the same run
+configuration in one call without a second runner: `_SharedRun` does the run preparation once
+(`import_prepared_run`, the session calendar and evaluation plan, the auxiliary calendar coverage,
+the cost assumption, content hashes, run basis/id, cost schedule and execution policy, the slim
+attempt frames and the shared `_AttemptInputs` context), and one `_AttemptPoolSession` reuses ONE
+spawn process pool across every ruleset and non-parameter stress cell. Each ruleset writes a small
+`_RulesetPoolInputs` bundle (its scenarios, its news rows/coverage and its `needs_fees` flag) that a
+worker loads on its first task; the worker keeps the shared context and swaps only the runners (and
+clears the context's `rule_day_arrays` cache when the ruleset changes, so it does not grow with the
+number of reset clocks). `max_workers=1` runs in-process on the parent's one shared context.
+
+Every ruleset still passes every check `run_prop_evaluation` makes (root, scenarios, H against the
+phase limits, required participant profile, fee table when needed, null-reference match, the
+artifact-directory overwrite guard) and still writes its own sealed `PRP-<16 hex>/` artifact with
+the same id and bytes as the single call (only the seal's `created_at` is a clock; a stress grid,
+cuts definition and null reference apply to every ruleset). A refused ruleset is caught per
+ruleset into `PropEvaluationOutcome(status="refused")` with the stable error code, type, message
+and location; the other rulesets still run and seal. `PropEvaluationBatchResult.document()` is the
+batch JSON document (`kind: "prop_evaluation_batch"`, one entry per ruleset in input order, `ok`
+false and a top-level `error.code = "rulesets_refused"` when any was refused). The CLI
+`crucible futures prop --ruleset FILE [FILE ...]` prints one summary for a single ruleset (unchanged)
+and the batch document/text for several, exiting non-zero when any ruleset was refused; MCP
+`crucible_futures_prop` accepts `ruleset` as one path or a list. No `schema_version`, artifact
+shape, ruleset hash or golden fixture changed.
+
+Only ruleset-independent work is shared, and only when it is provably safe: the sibling identity
+scan for superseded files is read once per directory, the cuts daily closes once, and the
+effective-trial count once inside a batch ONLY when no stress parameter cell can record a C6 trial
+(that trial changes later verdicts in the same family, so a parameter neighbourhood recomputes the
+count per ruleset exactly as separate calls would). `crucible futures prop-null` reuses the
+preparation across the risk cells of one seed: cells are grouped by a preparation key (the config
+outside `execution` and `run`), prepared one group at a time after the same vault guard, and placed
+back in the caller's order in the reference document. It still runs one full evaluation (and one
+pool) per cell, because each risk is a different execution policy.
+
 ## Known gaps
 
 - The native C++ engine (ADR-0122) is milestone 1 only: `crucible_native` is an optional skeleton
@@ -744,9 +906,9 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
 - The null bar is a point maximum over the reference's cells, not an interval around it: a strategy
   whose adjusted upper bound sits a hair above the bar reads `not_conclusive`, never
   `no_edge_detected`, even when every other guard fails. That asymmetry is deliberate.
-- A reference covers a window; a strategy evaluated on a sub-window may use it (the bar is a
-  maximum over more starts), but a sub-window's own null maximum is not provably below the
-  full-window one. The direction is documented as conservative, not proven.
+- The window must match the effective window exactly (ADR-0114 amendment 2026-12-08): a reference
+  measured on a wider window is refused, because a sub-window's own null maximum is not provably
+  below the wider window's maximum.
 - The verdict reads C6's effective trials only when the family has sealed candidates with daily
   series; otherwise it falls back to the registry's total (never smaller), which widens the interval
   more than C6 would.
@@ -756,6 +918,11 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   the spec (no params), so it has no parameter cell and the artifact says so; a DSL expression whose
   parameters live in its own declaration (`$n:int[10,240]=60`) is not moved until the run binds it
   in `strategy.params`.
+- A batch's stress parameter-neighbourhood cells still re-prepare each variant signal once per
+  ruleset (the variant is the same candidate across rulesets, but the prepared copy is local to one
+  evaluation so the process holds one baseline preparation plus the variants of one grid); sharing
+  those variants across rulesets would keep several prepared copies alive, against the one-copy
+  memory rule.
 - The contract limit is enforced at admission and on every candidate target; it is not re-checked
   as an invariant after a fill that must reduce exposure (a stop or a liquidation only reduces).
 - The per-side fee schedule is resolved once, at the attempt's `start_trade_date`, against one
@@ -821,12 +988,26 @@ and a worker-count test pins `max_workers=1` against `max_workers=2`.
   a session-relative clock (which has none, the instant comes from the CME calendar) borrows the
   ruleset's rule-day zone (`reset.tz`), so the two rules of one session never print two different
   reopen times. Cosmetic, and on the artifact's event `note` only.
-- The tier a scaling plan reads at a close is the BALANCE (realized plus commissions), never equity:
-  an open position that has doubled the account moves no tier until it is closed and the close is
-  marked, which is the pessimistic direction (a firm grows the size on the balance, and the balance
-  is what the next session's books carry).
+- The tier a scaling plan reads at a close is the BALANCE AFTER that close's forfeit and payout
+  (realized plus commissions, minus withdrawals and forfeited excess), never equity: an open
+  position that has doubled the account moves no tier until it is closed and the close is marked,
+  which is the pessimistic direction (a firm grows the size on the balance, and the balance is what
+  the next session's books carry).
+- A fixed `flat_by` inside a scheduled halt is enforced at the last bar before the halt and keeps
+  entries blocked until the rule's reopen; the CME routine halt schedule is known in advance, so
+  this is causal. A fixed `flat_by` outside the session (before its open or after its close) keeps
+  the ordinary clock reading.
+- The rule-day is the CME trade date (ADR-0125): a shipped ruleset whose reset clock does not
+  match its session open would have that clock only validated/used for notes, not as a boundary;
+  the shipped resets are 17:00 Chicago / 18:00 New York, which are the session opens.
+- The default rule-day key for a direct `PropAccountOverlay` without trade dates (unit tests) is
+  the reset clock's local day; `simulate_attempt` always passes the session trade dates.
 - A payout is a withdrawal in the overlay's accounting: the simulator's own balance column is the
   trading ledger and does not show it. A `daily_profit_cap` forfeit is the same kind of adjustment.
+- `max_payouts` stops further payouts but does not conclude the account: 30 shipped FundedNext
+  rulesets state that after the last reward the account is closed ("Concluded"), which needs a
+  declared field and new ruleset versions; the engine keeps trading after the last payout (the
+  payout itself is capped, and the later breach/survival outcome class is the known gap).
 - A session-relative `flat_by` reads the bar's scheduled session close, not a per-instrument
   holiday table; the CME calendar is the source, and an off-schedule bar has no flat instant.
 - The session-relative `flat_by`'s entry block ends at the scheduled session close (the reopen

@@ -115,6 +115,28 @@ as assumed). Besides these, 6 version 2 files were never delegated (4 `mffu-pro-
 `topstep-labs-*`), nor was any Apex or superseded version 1 file. The owner-only rule is unchanged
 for every other ruleset, every later version of these 39 and every future confirmation.
 
+**Third one-off exception (2027-01-01).** On 2027-01-01 the owner delegated the same two steps, a
+third time and separately, to a Claude Sonnet 5.6 agent for the 19 version 3 rulesets that correct
+the files left out of the second exception, on the same condition: only files that match the firm's
+public pages of that day are confirmed. The agent found all 19 matching and confirmed them with the
+batch form of the command, from a terminal; `confirmed_by` in each sidecar names the agent, not the
+owner, and the "rule ids the owner checked" in them were checked by the agent:
+
+- `mffu` (10): `mffu-builder-{25k,50k,50k-addon,100k,150k}`, `mffu-studio001-10k`,
+  `mffu-studio002-20k`, `mffu-studio003-5k` and `mffu-rapideod-{25k,50k}-dll`. The price of the two
+  DLL versions is not published; it is a declared assumption that the owner accepted.
+- `topstep` (6): the three `*-no-activation-fee-daily-loss-limit` and the three
+  `*-no-activation-fee-consistency-payout-daily-loss-limit` files.
+- `fundednext` (3): `fundednext-futures-rapiddaily-{25k,50k,100k}`.
+
+None of the 19 was left out. Two readings are recorded for the owner, neither changing a value: the
+FundedNext Rapid Daily recurring-purchase discount is not declared as a promotion of its own (the
+files charge the list price), and the MyFundedFutures news page both asks for no open position around
+any data release and says a trader may trade through releases outside Tier 1 (the files model the
+Tier 1 blackout). Not delegated, and still unverified: the 4 `mffu-pro-*`, the 2 `topstep-labs-*`,
+every Apex file and every superseded version. The owner-only rule is unchanged for every other
+ruleset, every later version of these 19 and every future confirmation.
+
 ### 3. Vocabulary extensions
 
 The firms' official pages name rules that C7a's vocabulary cannot express exactly. Each new kind or
@@ -1249,3 +1271,11 @@ conditions are required.
 fixture is re-pinned with the corrected outcome (bugfix, `docs/COMPATIBILITY.md` section 6). The
 regression is `tests/unit/test_prop_pass_every_condition.py` and
 `tests/property/test_prop_pass_conditions.py`.
+
+## Amended by ADR-0125 and ADR-0126 (2027-01-01)
+
+The end-of-day order of section 9 is superseded by ADR-0126 (day statistics, loss rules,
+activity/time limit, daily profit cap, pass, payout, post-close threshold tests, balance ladders
+for the next day). The rule-day boundary and day-unit calculations are keyed by the CME trade
+date (ADR-0125). The schema values the engine does not honour are refused at load; the shipped
+values that are merely not read stay loadable and are listed in `docs/modules/prop.md`.

@@ -14,8 +14,9 @@ parameter comes from the file; the engine hardcodes nothing. The dimensions:
 
 - **calendar** — the start date's year and quarter (``2024``, ``2024Q1``, ...).
 - **volatility regime** — the realized volatility of daily settlement-to-settlement log returns
-  over ``vol_lookback`` trade dates (default 20), ending the day BEFORE the start, labelled a
-  tercile (``low``/``mid``/``high``) against an EXPANDING history of the same statistic computed
+  over the last ``vol_lookback`` trade dates (default 20) of daily settlements ending the day
+  BEFORE the start: ``vol_lookback`` closes and therefore ``vol_lookback - 1`` returns, labelled
+  a tercile (``low``/``mid``/``high``) against an EXPANDING history of the same statistic computed
   on dates before the start. A full-sample percentile is forbidden: it would look ahead.
 - **trend regime** — the sign of the log return over ``trend_lookback`` trade dates (default 20),
   ending the day before the start: ``up``/``down``/``flat`` (``flat`` when the absolute return is
@@ -155,8 +156,9 @@ class RegimeCut(_Strict):
     vol_lookback: int = Field(
         default=20,
         ge=2,
-        description="Trade dates of settlement-to-settlement log returns the realized volatility "
-        "is computed over, ending the day BEFORE the start",
+        description="Trade dates of daily settlement closes ending the day BEFORE the start: the "
+        "realized volatility uses the vol_lookback - 1 settlement-to-settlement log returns "
+        "spanning those closes",
     )
 
 
@@ -259,6 +261,35 @@ class PropCuts(_Strict):
     trend: TrendCut = Field(default_factory=TrendCut)
     session: SessionCut = Field(default_factory=SessionCut)
     roll: RollCut = Field(default_factory=RollCut)
+
+    def active_dimensions(self) -> tuple[str, ...]:
+        """The probability dimensions whose ``enabled`` flag is true, in report order.
+
+        A disabled dimension is not tallied, written to the artifact or rendered by the report;
+        ``session.enabled`` governs the separate session-of-fails block. All-enabled returns
+        :data:`PROBABILITY_DIMENSIONS` exactly, so an existing file's output is unchanged.
+        """
+        active: list[str] = []
+        if self.calendar.enabled:
+            active.extend(("calendar_year", "calendar_quarter"))
+        if self.regime.enabled:
+            active.append("regime")
+        if self.trend.enabled:
+            active.append("trend")
+        if self.roll.enabled:
+            active.extend(("roll_spans", "roll_days"))
+        return tuple(active)
+
+    def disabled_dimensions(self) -> tuple[str, ...]:
+        """The dimensions whose ``enabled`` flag is false, in report order.
+
+        The summary, manifest and report name these explicitly so a missing regime or session
+        caveat is never read as an assessed, clean result; an absent block never means passed.
+        """
+        active = set(self.active_dimensions())
+        if self.session.enabled:
+            active.add("session")
+        return tuple(dimension for dimension in ALL_DIMENSIONS if dimension not in active)
 
     def as_document(self) -> dict[str, object]:
         """The cuts as the artifact records them (its inputs, verbatim, in a fixed order)."""
@@ -432,7 +463,9 @@ def trend_labels(
         if k < trend_lookback + 1:
             labels[dates[k]] = WARMUP
             continue
-        history_count = k - trend_lookback  # prior dates with a valid trend value
+        # a trend value exists at index j only when j >= trend_lookback + 1, so before k the
+        # admissible prior values are j in [trend_lookback + 1, k): k - trend_lookback - 1 of them
+        history_count = k - trend_lookback - 1
         if history_count < regime_warmup:
             labels[dates[k]] = WARMUP
             continue

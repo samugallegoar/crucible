@@ -56,6 +56,252 @@ kind of change is recorded).
   tests pin the selection seam (`tests/unit/test_prop_engine_selection.py`) and the native probe
   (`tests/unit/test_native_probe.py`, skipped when the optional module is absent). No rule is
   ported, no golden fixture or artifact byte changes, and no ruleset is edited.
+
+### Fixed: a withdrawal or forfeit was subtracted twice in the gap test (2027-01-01)
+- After a payout or a forfeited excess, `PropAccountOverlay.begin_bar` tested the bar's open against
+  breach prices computed from a balance that had the withdrawn amount removed twice, so a funded
+  account holding a position could fail (or lock) at an open it survived. The amount is now removed
+  once. Only phases with a payout or a forfeit before the bar are affected: evaluation pass rates of
+  rulesets without `forfeit_excess` do not move; funded outcomes, payouts and net cash can.
+- **Tests:** `test_prop_close_order.py::test_a_withdrawal_is_subtracted_once_in_the_gap_test_of_a_later_open`.
+
+### Fixed: prop-account engine audit fixes (ADR-0125, ADR-0126)
+- **ADR-0125 — rule-day, inactivity, activity window, calendar limit, halt-edge flat-by.**
+  The rule-day is keyed by the CME trade date of the bar's session, not by applying a reset clock
+  to the bar's open: a two-segment holiday/early-close session is ONE rule-day with one
+  `DayStats`, one trading day and one EOD, and the daily loss does not reset between its segments.
+  Calendar-day inactivity for trade date D is tested at D's first bar BEFORE any fill of D
+  (comparison stays `gap > max_gap`); a `calendar_days` `activity_requirement` window holds N trade
+  dates' calendar days ending today; a calendar `time_limit` has day 1 = the start trade date, the
+  last tradeable trade date is `start + C - 1`, and it times out at that close or before any fill
+  of the next session when that date has no session (the horizon check matches); a fixed `flat_by`
+  inside a scheduled halt flattens at the last bar before the halt and blocks entries until its
+  reopen.
+- **ADR-0126 — one order for the close, payouts and post-payout tests.** The close is: day
+  statistics; loss rules (hard breach wins over soft whatever the declaration order, as on fills);
+  activity and time limit; daily profit cap (`promote_phase` at profit meeting/exceeding the cap,
+  `forfeit_excess` only above it); pass; payout; post-forfeit/post-payout threshold tests at that
+  close; balance-dependent ladders for the next day. A forfeit leaves the balance before the same
+  close's pass and payout; the balance-keyed `scaling_plan`/`news_cap_ladder` and
+  `daily_loss.reference: prior_eod_balance` read the post-forfeit/post-payout balance. No trade yet
+  means no payout; `first_payout_after_calendar_days` counts from the phase's first trade (stored
+  in the overlay snapshot); a `payout_group` shares its cycle anchors/base across paths while
+  `count` (`max_usd_by_payout`/`max_payouts`) is per path; a payout on a soft-locked day is
+  recorded and the account stays locked until its reset. After a payout or forfeit every loss
+  threshold is re-tested on the new balance at that close; a payout already taken counts.
+- **Drawdown, limits, fees and reporting.** Intraday trailing high-water marks count equity
+  realised at a fill (a flat exit at the open after a favourable gap) using only a price the
+  position held; `action: reject` refuses an increase or a flip and keeps the position (reductions
+  and closes are allowed); `at_pass` fees are charged when the EVALUATION phases all passed
+  (`evaluations_passed`, shared with `classify_attempt`; fee promotions still apply); an attempt
+  that failed a later evaluation phase reports no `days_to_pass`; an unknown cost component keeps
+  the run's own value as the labelled placeholder in the charged schedule (status stays
+  `unavailable`, never 0); one breach is recorded once (no duplicate lock, a soft consequence
+  never replaces a hard failure, `breach_time_ns` is the fill/gap instant); the dataset-backed
+  `StoreComponentFees` emits the per-side fee-change warning. The `UPPER_BOUND_CASH_LABEL`
+  docstring now states the direction correctly (an upper-bound cost makes the computed net cash a
+  lower bound; the real net cash can only be higher).
+- **Unhonoured schema values are refused at load (no shipped file changes).** Comparisons on
+  static/trailing/daily loss other than `<=`, on `profit_target`/`time_limit` other than `>=`,
+  `pct_of_peak_profit`/`non_decreasing`, `on_request`, reset seconds, a daily-loss reset different
+  from the ruleset reset, phase-level max days, `min_trading_days`/`inactivity` units the engine
+  does not model, `scaling_plan evaluated: intraday`, a non-`<=` profit-ladder comparison, a
+  session-relative `flat_by` reopen, news action mixes the engine does not implement, and
+  pass-scoped `consistency` with `since_last_payout` are refused with actionable errors (ADR-0126).
+  Shipped-but-inert declarations (`inactivity >=`, `max_contracts >`, payout
+  `lock_on_first_payout`, profit-ladder `<=`, ...) still load; they are listed as not read, with
+  the reading applied, in `docs/modules/prop.md`. All 374 shipped files keep loading with unchanged
+  hashes and verification sidecars.
+- **Impact / shipped rulesets whose pass rate can change** (no ruleset file or hash changes;
+  funded-only payout/outcome effects are separate):
+  - rule-day/holiday (`ADR-0125`): evaluation phases with `daily_loss` (171 files) or
+    `min_trading_days`/pass `consistency`/`activity_requirement` day counts (236 files, overlapping);
+  - inactivity before the fill (118 files with evaluation `inactivity`); activity requirement
+    (180 Apex files, funded phase only: funded outcome/windows);
+  - calendar time limit (184 evaluation files): expiry date and fail-vs-timeout class can move;
+    the shipped evaluations carry EOD targets, so their pass probability is unchanged;
+  - intraday trailing equity HWM (104 evaluation files; 12 more funded-only), `action: reject`
+    (180 Apex files), fixed `flat_by` in halts (122 evaluation files; 10 more funded-only), and
+    soft-daily-loss/hard-threshold simultaneous breaches (165 evaluation files);
+  - unknown cost components (C6): all 374 files have at least one unknown component; their
+    mechanical pass rate moves only when the run's own `CostSchedule` carries a nonzero value for
+    an unknown component (the default run schedule's component fees are 0);
+  - payouts, forfeits, first-payout calendar wait, group state and post-payout/post-forfeit
+    threshold tests are funded-phase effects (27 MFFU forfeit files, 4 Topstep Labs payout-group
+    files, 41 MFFU first-payout-wait files, 16 Lucid promote-at-cap files, 35 FundedNext/Lucid
+    post-payout lock files structurally, and 277 soft-DLL payout files structurally); fees move
+    cash only; the close-order and threshold fixes can change funded outcome classes and cash.
+- **Tests/docs:** new `tests/integration/test_prop_trade_date_rule_day.py` (ADR-0125),
+  `tests/integration/test_prop_close_order.py` (B1-B8), `tests/integration/test_prop_limits_fees.py`
+  (C1-C5, C7), `tests/unit/test_prop_refused_values.py` (D),
+  `tests/property/test_prop_engine_properties.py` (net cash = payouts - fees, no payout above the
+  balance, a refused order keeps the position, a holiday session is one rule-day), the
+  dataset-backed fee-change warning in `tests/integration/test_prop_participant_profile.py`, and
+  the halt-edge/holiday cases in `tests/unit/test_prop_skip_bar.py`. Existing tests updated:
+  `test_prop_v2.py::test_peak_profit_daily_loss_is_refused_at_load` (the old ratcheting test now
+  asserts the refusal), the payout-group/vocabulary payout tests now take a first trade (no trade
+  = no payout), `test_rapid_pro_25k_funded_payout_is_600_gross_at_the_first_cap` expects the
+  post-payout threshold failure (balance 25,600 - 600 = 25,000 <= 25,100), the cost tests expect
+  the run's own 9.99 placeholders instead of 0, the confirm-batch reset mutation and the news flat
+  cap setup stay valid under the new refusals, `test_futures_prop.py`'s ruleset helper no longer
+  sets the refused phase-level max days (the test already declares a `time_limit` rule), and the
+  fast-path property generator draws only honoured values. `docs/modules/prop.md`, `docs/TIMING.md`, `docs/COMPATIBILITY.md`, the ADR
+  amendments and new ADR-0125/0126 were updated; the golden `prop_evaluation_golden.json`
+  `attempts_sha256`/`manifest_sha256` were re-pinned (summary hashes and evaluation ids unchanged;
+  reason in `tests/golden/fixtures/README.md`).
+
+### Fixed: disabled cuts never read as assessed (PR #64 review, 2027-01-01)
+- **The verdict counts cuts as assessed only when the calendar_year dimension was really tallied.**
+  `_verdict_inputs` now sets `cuts_assessed` from the cuts block's `calendar_year` cuts, not from
+  `cuts_block is not None`: `calendar.enabled: false` fires `cuts_not_assessed` instead of turning
+  a check off to remove a blocker. Only regime, trend, roll or session disabled keeps it assessed.
+- **The summary, manifest and report name disabled cut dimensions.** `PropCuts.disabled_dimensions`
+  records the removed names in `summary.json["cuts"]["disabled_dimensions"]` (and the manifest
+  cuts block) only when non-empty, so an all-enabled cuts artifact is byte-identical;
+  `prop_report.md` prints `Not assessed (disabled in the cuts file): ...` and derives missing
+  dimensions from an older artifact without the key.
+- **An absent cut caveat never reads as clean.** The verdict flags `regime_not_assessed` when the
+  regime cut rows are disabled or absent and `session_not_assessed` when the session-of-fails
+  block is disabled or absent while the cuts are assessed; flags never change the level.
+- **Tests/docs:** new parametrized evaluation-level cases in `tests/integration/test_prop_cuts.py`
+  (calendar disabled -> `cuts_not_assessed`, only regime/trend/roll/session disabled -> not, summary
+  disabled names, report line, not-assessed flags) and unit cases in
+  `tests/unit/test_prop_verdict.py` (disabled and absent regime/session); ADR-0114 amendment
+  2027-01-01, `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`.
+
+### Fixed: prop statistics on attempts (2027-01-01)
+- **Scenario rule coverage comes from the attempts.** `futures_prop._scenario_summary` now builds
+  the scenario's coverage with `coverage.attempt_coverage` over the attempts' own coverage rows: a
+  rule is modeled only when EVERY attempt modeled it, and an attempt without coverage keeps its
+  reason and materiality. A news rule the economic calendar covers in every attempt is now
+  modeled (`evaluation_status: complete`), so its probability reasons, warnings and the verdict no
+  longer accuse it; a rule uncovered in any attempt (or an event type the calendar lacks) stays
+  material with the coverage reason (`the economic calendar does not cover the attempt period` is
+  now in the unmodeled row's description).
+- **The verdict blocks on coverage-unmodeled material/critical rules too.**
+  `prop_verdict` adds `material_rule_unmodeled` whenever `evaluation_status` is
+  `conditional_on_modeled_rules` or `blocked` (as well as when the materiality input names
+  material/critical), matching ADR-0114 section 7; a covered news rule no longer blocks.
+- **The verdict measures the effective window.** `_verdict_inputs` passes the same effective start
+  and end dates as the null-reference match keys (`plan.start_dates[0]`, `plan.trade_dates[-1]`),
+  not the requested window (`summary.json["window"]` still records the request). ADR-0128.
+- **Window length is inclusive calendar days in calendar-year arithmetic.** `verdict._years` now
+  uses one definition: both endpoints included, a calendar year is the anniversary of the start
+  (29 February clamps to 28 February), exactly one year is `1.0` and two are `2.0`, one day less is
+  below the boundary; no 365.25 divisor or tolerance. `very_short_sample`/`short_sample` follow.
+  ADR-0128.
+- **No cash number or interval beside `cash.status: unavailable`.** A stress cell now reports
+  `mean_net_cash_usd = null`, `mean_net_cash_change_usd = null` and the baseline's unavailable cash
+  interval when the baseline's cash is unavailable; the scenario's `funded.mean_net_cash_usd` is
+  null in the same case; `prop_report` and the CLI text never render a stored number beside an
+  unavailable status.
+- **Null-reference documents are checked at load.** `load_null_reference` refuses a stored
+  `null_bar` that is not the maximum over its cells, a `null_bar_cell` that names no cell or does
+  not reach the bar, `risks`/`seeds` that do not match the cells' distinct values in first-seen
+  order, and a malformed or reversed window, with the values and the `crucible futures prop-null`
+  rebuild command. References built by `run_prop_null_reference` still load.
+- **Cuts `enabled: false` removes the dimension.** `PropCuts.active_dimensions()` drives the
+  tally, `check_partition`, `summary.json["cuts"]["dimensions"]`, `prop_cuts.parquet` and the
+  report; `session.enabled: false` omits the `session_fails` block (and the report's session
+  section, and the CLI's session lines). All-enabled output is unchanged.
+- **Trend warm-up counts only prior dates with a trend value.** `trend_labels` uses
+  `k - trend_lookback - 1` admissible prior values (a trend value exists at `j >=
+  trend_lookback + 1`), so one boundary date is `warmup` instead of a regime cut. The unit test's
+  hand calculation is corrected next to it.
+- **The report prints `insufficient` as such.** `_interval_text` renders the artifact's interval
+  status verbatim (`available`/`unavailable`/`insufficient`) with its reason instead of calling
+  every non-available interval `unavailable`.
+- **The `cost_upper_bound` flag states the direction correctly.** A ceiling on costs means real
+  costs can only be LOWER (net cash can only rise), never "worse"; the flag text now says so. The
+  same inverted docstring remains in `crucible/prop/costs.py` (`UPPER_BOUND_CASH_LABEL`), outside
+  this change's files, for its owner to correct.
+- **`vol_lookback` wording.** The schema description, `docs/modules/prop.md`, `docs/USAGE.md` and
+  `examples/futures/prop_cuts.yaml` now state that the labeler uses `vol_lookback` daily settlement
+  closes and `vol_lookback - 1` returns; the code is unchanged. ADR-0113 amendment 2027-01-01.
+- **Impact:** no config field or evaluation id moves. `summary.json` changes for every prop
+  evaluation (`verdict.compared.window_years` and the verdict blocker/flag at window boundaries;
+  scenarios re-pin in the golden fixture with `attempts_sha256`, `stress_sha256` and `evaluation_id`
+  unchanged). Published verdicts on a requested window crossing a year boundary with a shorter
+  effective sample can gain `very_short_sample` (worse for the trader); exact calendar-year windows
+  lose a spurious `very_short_sample`/`short_sample`; a covered news rule loses a spurious
+  `material_rule_unmodeled`/conditional status, an uncovered one gains the required blocker;
+  unavailable-cash stress cells and funded means become null (never a misleading number); cuts
+  with a disabled dimension shrink to the requested set.
+- **Tests/docs:** new `tests/unit/test_prop_coverage.py`; new cases in
+  `tests/unit/test_prop_verdict.py`, `tests/unit/test_prop_cuts_grid.py`,
+  `tests/integration/test_futures_prop.py`, `tests/integration/test_prop_cuts.py`,
+  `tests/integration/test_prop_stress.py`, `tests/integration/test_prop_verdict_wiring.py`; golden
+  `prop_evaluation_golden.json` re-pinned with the reason above (fixtures README line);
+  `docs/modules/prop.md`, `docs/SCHEMAS.md`, `docs/USAGE.md`, `docs/COMPATIBILITY.md`,
+  `docs/adr/0113-prop-pass-cuts.md` amendment, ADR-0128, `examples/futures/prop_cuts.yaml`.
+
+### Changed: 19 version 3 prop rulesets confirmed by a delegated agent (ADR-0107 section 2)
+- On 2027-01-01 the owner delegated the review and `crucible prop confirm`, a third one-off time,
+  to a Claude Sonnet 5.6 agent, which found all 19 version 3 files matching the firms' public pages
+  of that day and confirmed them: `mffu` 10, `topstep` 6, `fundednext` 3. Each new sidecar names the
+  agent in `confirmed_by`. No ruleset YAML, hash or earlier sidecar changed; the verified set is now
+  105 of 374. Results of the 19 files now carry `verified`.
+- The owner-only rule is unchanged for every other ruleset, version and future confirmation.
+- **Tests/docs:** `tests/prop_verified.py` gains `THIRD_DELEGATION` and the tests that count the
+  verified set are updated; ADR-0107 section 2 records the exception.
+
+### Fixed: derived configs keep an unset `periods_per_year` unset (2026-10 audit, M5 follow-up)
+- **Engine bugfix:** every place that derives one `ExperimentConfig` from another — sensitivity
+  sweeps, `optimize_1d` (event and vectorized), `walk_forward`, `perturb_execution` /
+  `perturb_strategy_param`, the null tests and scenario fan-out — now rebuilds through ONE helper,
+  `config.derive_config(config, edit)`. It carries over only the fields the author SET, at every
+  depth, plus discriminated-union `Literal` tags (a defaulted `NoSpreadConfig().type` is union
+  identity, not a setting: plain `model_dump(exclude_unset=True)` drops it and the union refuses to
+  re-validate). `model_fields_set` therefore survives, and an unset `periods_per_year` still
+  derives from the bars exactly as the base run does. Previously each derived config dumped every
+  default and re-validated, marking the field explicitly set to the daily 252.
+- **Impact:** only intraday derived runs moved (daily configs and any config naming
+  `periods_per_year` are byte-identical, and no golden fixture changed). For a config that left
+  `periods_per_year` unset, a derived run annualized with 252 instead of
+  `252 x bars per session` (hourly XNYS: 1764): `sharpe`, `volatility` and their bootstrap
+  intervals were understated in magnitude by `sqrt(bars per session)` (hourly XNYS: factor
+  `sqrt(7)` = 2.646; a true 20.91 Sharpe was reported as 7.90), and `cagr` (and its interval)
+  was pulled toward zero because `len(returns) / periods_per_year` counted `bars per session`
+  too many years. Affected outputs: every swept/optimized trial's `metrics.json` and the sweep's
+  metric table (optimize ranking is unchanged — the same positive factor scales every point;
+  `optimize --vectorized` too); `walk_forward` fold test metrics and the summary mean/std
+  (selection unchanged); perturbed runs and the Monte Carlo stats (`perturb_execution`'s base run
+  was and is the untouched config, so its base-vs-perturbed comparison mixed factors);
+  `sensitivity_surface` values (a Sharpe-based plateau/spike drop ratio is scale-free);
+  `scenario_decay.json`/`.html` (the base run annualized correctly while every scenario did not,
+  making decay look worse); and the null tests, where the real run was annualized correctly and
+  the null runs were not (default `sharpe`: a positive real edge looked more significant than it
+  was, because the null distribution was shrunk by `sqrt(bars per session)`). Per-period Sharpe,
+  DSR/PSR and the trial registry, PBO, the reality check, max drawdown, net PnL, trades and
+  equity are unchanged. `config_hash`, the experiment id, the canonical `config.yaml` and every
+  trial-registry row do not move. Earlier derived intraday runs of those features were produced
+  by buggy code.
+- **Tests/docs:** new cases in `tests/integration/test_derived_configs.py` (an hourly XNYS sweep
+  point equals a single run, every derivation site keeps the field unset and derives 1764, an
+  explicit value stays set, and hash/id do not move) and `tests/unit/test_experiment_config.py`
+  (`derive_config` keeps nested unset fields unset and a defaulted union tag valid);
+  `docs/modules/experiments.md` and `docs/COMPATIBILITY.md` §3.
+
+### Fixed: `code_fingerprint` hashes raw git output bytes (ADR-0079)
+- `_compute_code_fingerprint` ran `git rev-parse`, `git status --porcelain` and
+  `git diff HEAD --binary` with `text=True`. A tracked file holding a byte the console code page
+  or UTF-8 cannot decode raised `UnicodeDecodeError` (and on Windows the reader thread failed
+  silently, truncating the diff into a different hash). The three outputs are now captured as
+  bytes and joined/hashed directly: the value is unchanged on ASCII trees and matches Linux on
+  non-ASCII ones. A run recorded on Windows from a non-ASCII diff under the old decoding may
+  differ once and need `--overwrite`. Test:
+  `tests/integration/test_artifact_overwrite.py::test_the_code_fingerprint_reads_a_diff_that_is_not_locale_text`;
+  `docs/modules/experiments.md`, `docs/COMPATIBILITY.md` §3 and the generated `docs/SCHEMAS.md`.
+
+### Docs: the opposite-side `submit_oco` refusal is documented where users look
+- The rule (both legs of an OCO must be on the same side; an opposite-side pair raises
+  `ConfigurationError`, so a breakout straddle is two separate orders) was only in the engine's
+  error message. It is now in `docs/modules/execution.md`, `docs/modules/orders.md`,
+  `docs/modules/strategy.md`, and the docstrings of `OrderSubmitter.submit_oco`
+  (`crucible/orders/interfaces.py`), `OrderRouting.submit_oco` /
+  `EngineOrderSubmitter.submit_oco` (`crucible/strategy/context.py`) and
+  `BacktestEngine.submit_oco` (`crucible/core/engine.py`). No behaviour change.
+
 ### Changed: 90 Apex Trader Funding v2 rulesets remove the evaluation consistency rule (follows ADR-0119)
 - **90 new v2 files** (`rulesets/prop/apex/*.v2.yaml`, all `unverified`; the 90 v1 files, the 201 v1
   hashes, all sidecars and the 86 verified files are untouched; no `crucible prop confirm` ran):
@@ -84,6 +330,39 @@ kind of change is recorded).
   blocking a payout at exactly 50% while allowing 49.975%); updated INDEX count assertions;
   `rulesets/prop/apex/RESEARCH.md` section 16, `docs/COMPATIBILITY.md` and regenerated
   `rulesets/prop/INDEX.json`.
+
+### Added: one prepared run and one process pool for many prop rulesets (ADR-0123)
+- **Batch form of the prop evaluation:** `run_prop_evaluations(config, *, ruleset_paths, ...)`
+  evaluates several rulesets on one futures run in one call, sharing `_SharedRun` (prepared bars,
+  targets, rolls, raw bars, calendar and plan, auxiliary coverage, hashes, run id, cost
+  schedule/policy, slim frames and the `_AttemptInputs` context) and one `_AttemptPoolSession`
+  process pool across rulesets and non-parameter stress cells. Every ruleset still passes every
+  single-call check and writes its own sealed `PRP-<16 hex>/` artifact byte-identical to the single
+  call (only the seal's `created_at` is a clock); a refused ruleset is reported per ruleset
+  (`PropEvaluationOutcome(status="refused")`, batch document top-level
+  `error.code = "rulesets_refused"`, CLI exit 1) without losing the others. `max_workers=1` runs
+  in-process on the parent's one shared context; each worker keeps one shared context and swaps
+  only its ruleset bundle, clearing its `rule_day_arrays` cache between rulesets.
+- **Surfaces:** CLI `crucible futures prop --ruleset FILE [FILE ...]` (repeat the flag or list
+  files; a single ruleset keeps its existing text and `summary.json` output; several print the new
+  `prop_evaluation_batch` JSON document); MCP `crucible_futures_prop` accepts `ruleset` as one path
+  or a list; library `PropEvaluationBatchResult`/`PropEvaluationOutcome`/`PropEvaluationRefusal`.
+  The superseded-file identity scan and the cuts daily closes are shared; the effective-trial
+  count is cached only when no stress parameter cell can record a trial; `run_prop_null_reference`
+  prepares each seed once for its risk cells (caller order preserved), still one evaluation and
+  pool per cell.
+- **Measured (ES 2024, `es_sma_cross`, Topstep 50K v2 first and then the other Topstep v2 files,
+  H = 20, one at a time, peak process-tree RSS):** the before/after table for 1, 6 and 24 rulesets
+  at 1 and 4 workers is in ADR-0123. No golden fixture, ruleset file/hash/sidecar, artifact schema
+  or `schema_version` changed; no `*.verification.yaml` was written and no `prop confirm` was run.
+- **Tests/docs:** new `tests/integration/test_prop_batch.py` (byte identity single vs batch at 1
+  and 2 workers, with stress, cuts, a null reference and a refused ruleset; preparation counted
+  once; CLI batch report and exit 1; null-reference preparation count and order),
+  `tests/unit/test_prop_fast_path_switch.py` tracks the pool opener, an MCP list-argument test,
+  `docs/adr/0123-many-rulesets-one-preparation.md`, `docs/modules/prop.md`,
+  `docs/modules/experiments.md`, `docs/modules/cli.md`, `docs/modules/mcp_server.md`,
+  `docs/USAGE.md`, `docs/SCHEMAS.md`, `docs/COMPATIBILITY.md`, `docs/CONVENTIONS.md`,
+  `docs/EXTENSION_POINTS.md`, `docs/WHERE_THINGS_GO.md`, `docs/GLOSSARY.md`, `tests/README.md`.
 
 ### Fixed: prop fee timing follows `when` (ADR-0121)
 - **Engine bugfix:** `crucible.prop.attempt._fees` now dispatches on `when`, not `fee_kind`:

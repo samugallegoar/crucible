@@ -1,0 +1,30 @@
+confirmation_note: batch confirmation of 10 ruleset(s) in one interactive TTY session;
+  batch digest 87b831e4ac59bb68b99219420ba9e78f89e9485427983a87ec0f592e0f01aefc
+confirmed_at: '2027-01-01T21:20:20.751600Z'
+confirmed_by: Claude Sonnet 5.6 agent, delegated by the owner on 2027-01-01
+rules_checked:
+- evaluation.eval_eod_trailing_drawdown
+- evaluation.eval_daily_loss
+- evaluation.eval_max_contracts
+- evaluation.eval_flat_by_ny_close
+- evaluation.eval_inactivity_7_calendar_days
+- evaluation.compliance_no_high_frequency_trading
+- evaluation.compliance_automation_must_not_exploit_simulated_fills
+- evaluation.compliance_no_fill_or_quote_exploitation
+- evaluation.compliance_no_copy_trading_or_account_sharing
+- evaluation.compliance_no_hedging
+- evaluation.profit_target
+- evaluation.min_trading_days
+- evaluation.eval_consistency
+- evaluation.evaluation_fee
+- evaluation.activation_fee
+- funded.funded_eod_trailing_drawdown
+- funded.funded_daily_loss
+- funded.funded_max_contracts
+- funded.funded_flat_by_ny_close
+- funded.funded_inactivity_7_calendar_days
+- funded.funded_daily_profit_cap_10000
+- funded.funded_t1_news_blackout
+- funded.payout
+ruleset_sha256: b6d4b5fbef9a1714e88cd923cd8bc962b70883c64e3bf81632e9eb8f0e6e5397
+status: verified

@@ -76,6 +76,7 @@ from crucible.prop.rules_schema import (
     TrailingDrawdownRule,
     TrailingLock,
     Verification,
+    _same_clock,
     is_pass_condition,
     threshold_level,
 )
@@ -218,6 +219,7 @@ class PropRuleset(BaseModel):
         self._check_rule_effective_dates()
         self._check_conflicts()
         self._refuse_numeric_sentinels()
+        self._check_daily_loss_clocks()
         return self
 
     # ------------------------------------------------------------------------ validation
@@ -245,6 +247,26 @@ class PropRuleset(BaseModel):
                     f"rule {rule_id}: effective_to {rule.effective_to} is before the ruleset's "
                     f"as_of {self.as_of}; an expired rule cannot sit in a current ruleset (a "
                     "change is a new version)"
+                )
+                raise ValueError(msg)
+
+    def _check_daily_loss_clocks(self) -> None:
+        """Every daily_loss rule must declare the ruleset's own rule-day clock (ADR-0125).
+
+        The rule-day is keyed by the CME trade date; a daily_loss rule with a different reset
+        clock would be silently ignored (a second daily_loss clock is not modelled).
+        """
+        for phase in self.phases:
+            for rule in (*phase.rules, *phase.pass_conditions):
+                if not isinstance(rule, DailyLossRule):
+                    continue
+                if _same_clock(rule.reset, self.reset):
+                    continue
+                msg = (
+                    f"rule {phase.phase_id}.{rule.rule_id}: daily_loss reset "
+                    f"{rule.reset.time.isoformat()} {rule.reset.tz} differs from the ruleset reset "
+                    f"{self.reset.time.isoformat()} {self.reset.tz}; the rule-day is keyed by the "
+                    "CME trade date and a second daily_loss clock is not honoured (ADR-0125)"
                 )
                 raise ValueError(msg)
 

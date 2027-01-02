@@ -1636,7 +1636,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-100k.v3.yaml",
       "ruleset_id": "fundednext-futures-rapiddaily-100k",
       "ruleset_sha256": "d4e09065596fb1cf448c7e3b5df17bf3dd1f50943a5fe07542127433fd0facc7",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -1660,7 +1660,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-25k.v3.yaml",
       "ruleset_id": "fundednext-futures-rapiddaily-25k",
       "ruleset_sha256": "ecb2962f4320f8a61873b8cdd105baffbe387efb30047a69a4b457a6c23332dc",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -1684,7 +1684,7 @@
       "path": "rulesets/prop/fundednext/fundednext-futures-rapiddaily-50k.v3.yaml",
       "ruleset_id": "fundednext-futures-rapiddaily-50k",
       "ruleset_sha256": "963a4704cfab0cdeb808ab5a867f2978bd64c0809d480673b1e6f03bb5988eeb",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2156,7 +2156,7 @@
       "path": "rulesets/prop/mffu/mffu-builder-100k.v3.yaml",
       "ruleset_id": "mffu-builder-100k",
       "ruleset_sha256": "bf52b1e7b16f56200da43553cb0c1696302c581a8695d7202dc147375dc2f087",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2180,7 +2180,7 @@
       "path": "rulesets/prop/mffu/mffu-builder-150k.v3.yaml",
       "ruleset_id": "mffu-builder-150k",
       "ruleset_sha256": "13fc5532a77b21bfb2f9a2df9d03a9cb507ed0bd8accc6e049d922bad3ff11bc",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2204,7 +2204,7 @@
       "path": "rulesets/prop/mffu/mffu-builder-25k.v3.yaml",
       "ruleset_id": "mffu-builder-25k",
       "ruleset_sha256": "d42bde8ae9245084d248d9b905548207c0d798996329dca3fa19e2679019cd2c",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2228,7 +2228,7 @@
       "path": "rulesets/prop/mffu/mffu-builder-50k-addon.v3.yaml",
       "ruleset_id": "mffu-builder-50k-addon",
       "ruleset_sha256": "aeae86f9f1749beb5571413024a89162ed54bac34e503a19976b4833e69a1c56",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2252,7 +2252,7 @@
       "path": "rulesets/prop/mffu/mffu-builder-50k.v3.yaml",
       "ruleset_id": "mffu-builder-50k",
       "ruleset_sha256": "6cf21b33d6a6ecf2e8a4b2a64ef301db289e16c113a08091263b6f9b1c18626d",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2404,7 +2404,7 @@
       "path": "rulesets/prop/mffu/mffu-rapideod-25k-dll.v3.yaml",
       "ruleset_id": "mffu-rapideod-25k-dll",
       "ruleset_sha256": "b6d4b5fbef9a1714e88cd923cd8bc962b70883c64e3bf81632e9eb8f0e6e5397",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2444,7 +2444,7 @@
       "path": "rulesets/prop/mffu/mffu-rapideod-50k-dll.v3.yaml",
       "ruleset_id": "mffu-rapideod-50k-dll",
       "ruleset_sha256": "99553a1cc2491225b28f1e0ba87dfdbee2ccb82d7c8e5e34896b07c62495f085",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2484,7 +2484,7 @@
       "path": "rulesets/prop/mffu/mffu-studio001-10k.v3.yaml",
       "ruleset_id": "mffu-studio001-10k",
       "ruleset_sha256": "80f7e08485978c3386c502a16ce2314af0d2b9c59f2bd07bd24df84d751b4be6",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2508,7 +2508,7 @@
       "path": "rulesets/prop/mffu/mffu-studio002-20k.v3.yaml",
       "ruleset_id": "mffu-studio002-20k",
       "ruleset_sha256": "9fc42764835e7247221a6a337d174173d505db94847cc4c516af1c048d531042",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2532,7 +2532,7 @@
       "path": "rulesets/prop/mffu/mffu-studio003-5k.v3.yaml",
       "ruleset_id": "mffu-studio003-5k",
       "ruleset_sha256": "b9eea9fbd7383b356b2f00d7996ccec0d1a971d381d683e4d3450cd36e926822",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2636,7 +2636,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "a6fe9846615f10bdb66524847de82f9bb8197dce5022992abe7ac4ef9bf58bf0",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2676,7 +2676,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-100k-no-activation-fee-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-100k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "d06f652fa932c780240daf2876aab5495080404be7364f68d882aec3c3399eae",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2780,7 +2780,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "20d5b6f3b04ad037a309e02b84ed239dccae4ef4ad56785c202aa1faf23c407d",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2820,7 +2820,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-150k-no-activation-fee-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-150k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "d649f30687d7504072afde95b89ca54b7f48db91f34d900cc62cfc676758a611",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2924,7 +2924,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-consistency-payout-daily-loss-limit",
       "ruleset_sha256": "f0ff7ff312467c013e8bc5244b9d0dff40b094f6afe79d3cdd4872a4b9681252",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {
@@ -2964,7 +2964,7 @@
       "path": "rulesets/prop/topstep/topstep-trading-combine-50k-no-activation-fee-daily-loss-limit.v3.yaml",
       "ruleset_id": "topstep-trading-combine-50k-no-activation-fee-daily-loss-limit",
       "ruleset_sha256": "ad7cc8e596e9fcaeb973d40ca7391f8371efa04587020f5969bb92b7cd045d01",
-      "verification": "unverified",
+      "verification": "verified",
       "version": 3
     },
     {

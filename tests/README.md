@@ -257,6 +257,11 @@ The prop-firm engine has its own set, all on synthetic data (no real market data
   cannot price the exchange fee, a known-time news window and an unknown-time day, the vault
   refusal before any read, byte-identical reproduction with the seal, no trial recorded, the CLI
   and the summary's JSON Schema. Every number is written out as arithmetic.
+- `tests/integration/test_prop_batch.py` — ADR-0123: N rulesets in one `run_prop_evaluations`
+  call against N single calls, byte-identical sealed artifacts with one and two workers, with a
+  stress grid, cuts, a null reference and a refused ruleset; the run is prepared once (counted);
+  the CLI batch form reports each ruleset and exits 1 on a refusal; the null reference prepares
+  each distinct seed once and keeps the caller's cell order.
 - `tests/bench/test_prop_real_data.py` — opt-in (`-m bench`): ES 2024-01-02..2024-12-31 (the last
   pre-vault trade date), the shipped `examples/futures/es_sma_cross.yaml` and Topstep's real 50K
   ruleset, H = 20: every start classified, the summary conditional, the artifact sealed. Skips

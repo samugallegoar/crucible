@@ -101,7 +101,9 @@ def _inputs(active: frozenset[str], *, sample: float, bar: float) -> PropVerdict
         trials_source="one",
         effective_independent_attempts=100.0 if "few_attempts" not in active else 1.0,
         estimate_status="partial" if "estimate" in active else "conditional",
-        evaluation_status="conditional_on_modeled_rules",
+        evaluation_status=(
+            "conditional_on_modeled_rules" if "material_rule_unmodeled" in active else "complete"
+        ),
         unmodeled_materialities=("material",) if "material_rule_unmodeled" in active else (),
         eligibility_status="unknown" if "eligibility" in active else "eligible",
         ruleset_unverified="ruleset_unverified" in active,

@@ -154,7 +154,7 @@ def test_contract_cap_needs_exactly_one_of_cap_contracts_or_cap_ladder() -> None
     with pytest.raises(ValidationError, match="effect block takes no"):
         news_rule(steps=STEPS_100K, effect="block")
     # the historical flat form still validates unchanged
-    flat = news_rule(steps=None, cap_contracts="0.3")
+    flat = news_rule(steps=None, cap_contracts="0.3", comparison=">=")
     assert flat.cap_contracts == Decimal("0.3")
     assert flat.cap_ladder is None
 
@@ -319,7 +319,7 @@ def test_the_cap_ladder_is_absent_from_the_content_hash_when_it_is_not_declared(
     assert checked == 374
     assert old_v1 == 201
     # the new field only enters the bytes when it is declared
-    flat = synthetic_ruleset(news_rule(steps=None, cap_contracts="0.3"))
+    flat = synthetic_ruleset(news_rule(steps=None, cap_contracts="0.3", comparison=">="))
     with_ladder = synthetic_ruleset(news_rule(steps=STEPS_100K))
     assert flat.ruleset_sha256 != with_ladder.ruleset_sha256
     raw = flat.model_dump(mode="json")

@@ -1527,6 +1527,31 @@ def fee_rows_as_of(
     return FeeLookup(priced=priced, gaps=gaps)
 
 
+def fee_change_dates(
+    store: DataStore,
+    root: str,
+    after: dt.date,
+    until: dt.date,
+    *,
+    dataset: DatasetId | None = None,
+) -> tuple[dt.date, ...]:
+    """The effective dates of ``root``'s fee rows that start inside ``(after, until]``.
+
+    Read at the end of ``until``: only rows knowable inside the attempt's window are reported,
+    so the warning never names a rate published after the attempt ended. Used by
+    :class:`crucible.prop.costs.StoreComponentFees` for the fee-change warning.
+    """
+    if until <= after:
+        return ()
+    as_of_ns = _day_ns(until + dt.timedelta(days=1)) - 1
+    frame = _read(store, as_of_ns, dataset).filter(
+        (pl.col("root") == root)
+        & (pl.col("effective_from") > after)
+        & (pl.col("effective_from") <= until)
+    )
+    return tuple(sorted({_as_date(value) for value in frame["effective_from"].to_list()}))
+
+
 def coverage_of(
     frame: pl.DataFrame,
 ) -> dict[tuple[str, str, str, str], list[tuple[dt.date, dt.date | None]]]:

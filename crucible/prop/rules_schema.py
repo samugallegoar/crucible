@@ -290,6 +290,13 @@ class ResetClock(_Frozen):
     @model_validator(mode="after")
     def _zone(self) -> ResetClock:
         _zone(self.tz, "reset.tz")
+        if self.time.second != 0 or self.time.microsecond != 0:
+            msg = (
+                f"reset.time = {self.time} carries seconds/microseconds; the rule-day is keyed by "
+                "the CME trade date and a reset clock is a whole-minute declaration, so seconds "
+                "would be silently ignored. Declare a whole-minute time"
+            )
+            raise ValueError(msg)
         return self
 
 
@@ -693,6 +700,19 @@ class ProfitTargetRule(_Rule):
     action: Literal["promote_phase"]
     require_flat: bool = False
 
+    @model_validator(mode="after")
+    def _declared(self) -> ProfitTargetRule:
+        _refuse_on_request(self.rule_id, "evaluated", self.evaluated)
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "a target is reached at or above it",
+            )
+        return self
+
 
 class StaticDrawdownRule(_Rule):
     """Threshold ``starting_balance - amount``; never trails."""
@@ -703,6 +723,28 @@ class StaticDrawdownRule(_Rule):
     evaluated: Observation
     comparison: Comparison
     action: Literal["fail", "soft_lock_until_reset", "liquidate", "block_entries", "none"]
+
+    @model_validator(mode="after")
+    def _declared(self) -> StaticDrawdownRule:
+        _refuse_on_request(self.rule_id, "evaluated", self.evaluated)
+        if self.comparison != "<=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=",),
+                "a drawdown floor breaches at or below it",
+            )
+        if self.action != "fail":
+            _refuse_unsupported(
+                self.rule_id,
+                "action",
+                self.action,
+                ("fail",),
+                "only a hard fail is modelled on a drawdown; a soft drawdown lock has no "
+                "reset clock",
+            )
+        return self
 
 
 class TrailingLock(_Frozen):
@@ -770,6 +812,28 @@ class TrailingDrawdownRule(_Rule):
     action: Literal["fail", "soft_lock_until_reset", "liquidate", "block_entries", "none"]
     lock: TrailingLock | None = None
 
+    @model_validator(mode="after")
+    def _declared(self) -> TrailingDrawdownRule:
+        _refuse_on_request(self.rule_id, "evaluated", self.evaluated)
+        if self.comparison != "<=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=",),
+                "a drawdown floor breaches at or below it",
+            )
+        if self.action != "fail":
+            _refuse_unsupported(
+                self.rule_id,
+                "action",
+                self.action,
+                ("fail",),
+                "only a hard fail is modelled on a drawdown; a soft drawdown lock has no "
+                "reset clock",
+            )
+        return self
+
     @property
     def mark_basis(self) -> Literal["equity", "balance"]:
         return self.hwm_basis
@@ -821,6 +885,30 @@ class DailyLossRule(_Rule):
             if floors != sorted(floors):
                 msg = f"daily_loss tiers must be sorted by min_balance_usd, got {floors}"
                 raise ValueError(msg)
+        _refuse_on_request(self.rule_id, "evaluated", self.evaluated)
+        if self.comparison != "<=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=",),
+                "a daily loss floor breaches at or below it",
+            )
+        if self.pct_of_peak_profit is not None:
+            _refuse_unsupported(
+                self.rule_id,
+                "pct_of_peak_profit",
+                self.pct_of_peak_profit,
+                (),
+                "peak-profit ratcheting is not modelled; declare amount_usd, "
+                "pct_of_reference or amount_by_balance_tier",
+            )
+        if self.non_decreasing:
+            msg = (
+                f"rule {self.rule_id}: non_decreasing = True is refused because pct_of_peak_profit "
+                "is not modelled; it would have no effect"
+            )
+            raise ValueError(msg)
         return self
 
 
@@ -838,6 +926,15 @@ class MaxContractsRule(_Rule):
         if (self.limit is None) == (self.per_instrument is None):
             msg = "max_contracts needs exactly one of limit and per_instrument"
             raise ValueError(msg)
+        if self.comparison not in ("<=", ">"):
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=", ">"),
+                "the engine admits abs(weighted) <= limit regardless of the declaration; only "
+                "the shipped <= and > load, and neither changes it",
+            )
         return self
 
 
@@ -979,6 +1076,23 @@ class ScalingPlanRule(_Rule):
                     "the whole next rule-day, so declare evaluated: eod"
                 )
                 raise ValueError(msg)
+        if self.evaluated != "eod":
+            _refuse_unsupported(
+                self.rule_id,
+                "evaluated",
+                self.evaluated,
+                ("eod",),
+                "a scaling_plan is read at the rule-day's close and applies to the next rule-day",
+            )
+        if not any(balance) and self.comparison != "<=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=",),
+                "a profit ladder has always read its rungs at >= and its comparison is a "
+                "vestigial declaration; only a balance ladder reads its boundary",
+            )
         return self
 
     @property
@@ -1014,6 +1128,24 @@ class FlatByRule(_Rule):
         elif self.tz is not None:
             msg = "flat_by.tz belongs with a fixed time, not a session-relative close"
             raise ValueError(msg)
+        if self.minutes_before_session_end is not None and self.reopen is not None:
+            _refuse_unsupported(
+                self.rule_id,
+                "reopen",
+                self.reopen,
+                (),
+                "a session-relative flat_by's entry block ends at the session's scheduled close; "
+                "a declared reopen would be ignored",
+            )
+        if self.comparison not in ("<=", ">="):
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                ("<=", ">="),
+                "a flat_by clock is a time, not a threshold; only the shipped <= and >= load "
+                "and neither is read",
+            )
         return self
 
 
@@ -1049,6 +1181,27 @@ class MinTradingDaysRule(_Rule):
     day_counts_if: DayCountsIf
     comparison: Comparison
     action: Literal["promote_phase"]
+
+    @model_validator(mode="after")
+    def _declared(self) -> MinTradingDaysRule:
+        if self.unit not in ("trading_days", "winning_days"):
+            _refuse_unsupported(
+                self.rule_id,
+                "unit",
+                self.unit,
+                ("trading_days", "winning_days"),
+                "the evaluator counts closed rule-days; trade_dates and calendar_days would be "
+                "silently read as trading_days",
+            )
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "a minimum-days pass condition is met at or above the count",
+            )
+        return self
 
 
 class ConsistencyRule(_Rule):
@@ -1162,6 +1315,15 @@ class PayoutRule(_Rule):
             except ValueError as exc:
                 msg = f"payout {self.rule_id}: set_threshold_to {self.set_threshold_to!r}: {exc}"
                 raise ValueError(msg) from exc
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "a payout is paid when it reaches min_usd; the comparison is a declaration, not "
+                "a strictness switch",
+            )
         _refuse_sentinel(self.rule_id, "max_usd", self.max_usd)
         for index, cap in enumerate(caps):
             _refuse_sentinel(self.rule_id, f"max_usd_by_payout[{index}]", cap)
@@ -1193,6 +1355,14 @@ class TimeLimitRule(_Rule):
         if self.unit != expected:
             msg = f"time_limit.unit {self.unit!r} contradicts the declared limit; use {expected!r}"
             raise ValueError(msg)
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "a time limit expires at the declared day count",
+            )
         return self
 
 
@@ -1215,6 +1385,14 @@ class FeeRule(_Rule):
                 f"{self.when!r}"
             )
             raise ValueError(msg)
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "a fee is a charge, not a threshold",
+            )
         return self
 
 
@@ -1228,6 +1406,26 @@ class DailyProfitCapRule(_Rule):
     comparison: Comparison
     action: Literal["forfeit_excess", "promote_phase"]
 
+    @model_validator(mode="after")
+    def _declared(self) -> DailyProfitCapRule:
+        if self.evaluated != "eod":
+            _refuse_unsupported(
+                self.rule_id,
+                "evaluated",
+                self.evaluated,
+                ("eod",),
+                "the daily profit cap is tested at the rule-day's close",
+            )
+        if self.comparison not in (">=", ">"):
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=", ">"),
+                "a profit cap is met at or above it; forfeit_excess always takes only the excess",
+            )
+        return self
+
 
 class InactivityRule(_Rule):
     """A maximum gap between trading days, in the declared unit."""
@@ -1239,6 +1437,44 @@ class InactivityRule(_Rule):
     observed: Observation
     comparison: Comparison
     action: Literal["fail"]
+
+    @model_validator(mode="after")
+    def _declared(self) -> InactivityRule:
+        if self.unit not in ("calendar_days", "trading_days"):
+            _refuse_unsupported(
+                self.rule_id,
+                "unit",
+                self.unit,
+                ("calendar_days", "trading_days"),
+                "the evaluator reads calendar days or rule-days; trade_dates and winning_days "
+                "would be silently read as trading_days",
+            )
+        if not self.rolling_window:
+            _refuse_unsupported(
+                self.rule_id,
+                "rolling_window",
+                self.rolling_window,
+                (True,),
+                "the inactivity gap is always rolling; false would be ignored",
+            )
+        if self.observed != "eod":
+            _refuse_unsupported(
+                self.rule_id,
+                "observed",
+                self.observed,
+                ("eod",),
+                "the gap is tested at the start of each rule-day; only the shipped eod value loads",
+            )
+        if self.comparison not in (">=", ">"):
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=", ">"),
+                "the engine applies gap > max_gap (the shipped descriptions' reading); only the "
+                "shipped >= and > load, and neither changes it",
+            )
+        return self
 
 
 class NewsRestrictionRule(_Rule):
@@ -1296,6 +1532,63 @@ class NewsRestrictionRule(_Rule):
                 "cap_ladder: a cap is meaningful only with effect contract_cap"
             )
             raise ValueError(msg)
+        if self.effect == "contract_cap":
+            if (
+                self.action != "block_entries"
+                or self.scope != "new_entries"
+                or self.flatten != "none"
+            ):
+                _refuse_unsupported(
+                    self.rule_id,
+                    "action/scope/flatten",
+                    (self.action, self.scope, self.flatten),
+                    (("block_entries", "new_entries", "none"),),
+                    "a contract-cap window clips new entries; it never fails or flattens",
+                )
+            if self.cap_ladder is None and self.comparison != ">=":
+                _refuse_unsupported(
+                    self.rule_id,
+                    "comparison",
+                    self.comparison,
+                    (">=",),
+                    "a flat contract cap ignores comparison; only a balance ladder reads it",
+                )
+        else:
+            if self.action == "fail":
+                if self.flatten != "before_window" or self.scope == "new_entries":
+                    _refuse_unsupported(
+                        self.rule_id,
+                        "action/scope/flatten",
+                        (self.action, self.scope, self.flatten),
+                        (("fail", "all_trading", "before_window"),),
+                        "a failing news rule must flatten before the window; with scope "
+                        "new_entries or flatten none it would never fail",
+                    )
+            elif self.action == "flatten_and_block":
+                if self.flatten != "before_window":
+                    _refuse_unsupported(
+                        self.rule_id,
+                        "flatten",
+                        (self.action, self.flatten),
+                        (("flatten_and_block", "before_window"),),
+                        "flatten_and_block needs flatten: before_window",
+                    )
+            elif self.flatten != "none":
+                _refuse_unsupported(
+                    self.rule_id,
+                    "action/flatten",
+                    (self.action, self.flatten),
+                    (("block_entries", "none"),),
+                    "block_entries does not flatten; use flatten_and_block",
+                )
+            if self.comparison not in (">=", "<="):
+                _refuse_unsupported(
+                    self.rule_id,
+                    "comparison",
+                    self.comparison,
+                    (">=", "<="),
+                    "a block news rule ignores comparison; only the shipped >= and <= load",
+                )
         return self
 
     @model_serializer(mode="wrap")
@@ -1344,6 +1637,22 @@ class ActivityRequirementRule(_Rule):
                 f"{self.window}, so no window could ever satisfy it"
             )
             raise ValueError(msg)
+        if self.observed != "eod":
+            _refuse_unsupported(
+                self.rule_id,
+                "observed",
+                self.observed,
+                ("eod",),
+                "a rolling window is judged on complete rule-days at each close",
+            )
+        if self.comparison != ">=":
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=",),
+                "at least days qualifying days is met at or above the count",
+            )
         return self
 
 
@@ -1402,6 +1711,14 @@ class ComplianceRule(_Rule):
                 "simulation cannot prove, not a mechanical blocker; declare action: none"
             )
             raise ValueError(msg)
+        if self.comparison not in (">=", "<="):
+            _refuse_unsupported(
+                self.rule_id,
+                "comparison",
+                self.comparison,
+                (">=", "<="),
+                "a conduct restriction has no numeric threshold; only the shipped >= and <= load",
+            )
         return self
 
 
@@ -1471,6 +1788,30 @@ class Phase(_Frozen):
             if len(ids) != len(set(ids)):
                 msg = f"phase {self.phase_id}: duplicate rule ids in {ids}"
                 raise ValueError(msg)
+        if self.max_calendar_days is not None or self.max_trading_days is not None:
+            msg = (
+                f"phase {self.phase_id}: max_calendar_days/max_trading_days are not enforced by "
+                "the simulation; declare a time_limit rule in rules instead (the phase-level "
+                "fields would be silently ignored)"
+            )
+            raise ValueError(msg)
+        for rule in (*self.rules, *self.pass_conditions):
+            if (
+                rule.kind == "consistency"
+                and rule.applies_to == "pass"
+                and (
+                    rule.window != "all_time"
+                    or rule.best_day_window != "all_time"
+                    or rule.profit_window != "all_time"
+                )
+            ):
+                msg = (
+                    f"phase {self.phase_id}: pass-scoped consistency rule {rule.rule_id} "
+                    f"uses window {rule.window!r}/{rule.best_day_window!r}/"
+                    f"{rule.profit_window!r}; a pass-scoped rule's payout anchor is never "
+                    "reset by a payout, so only all_time is honoured"
+                )
+                raise ValueError(msg)
         return self
 
 
@@ -1517,6 +1858,41 @@ def threshold_level(text: str) -> tuple[ThresholdLevel, Decimal]:
         msg = f"{text!r} carries more than 6 decimals; money is kept in exact micro-dollars"
         raise ValueError(msg)
     return ("start_plus_usd" if head == "start_plus_usd" else "zero_balance_offset"), amount
+
+
+def _refuse_unsupported(
+    rule_id: str, field: str, value: object, allowed: tuple[object, ...], why: str
+) -> None:
+    """Refuse a schema value the engine does not honour (ADR-0126): no silent reading."""
+    msg = (
+        f"rule {rule_id}: {field} = {value!r} is refused; this engine honours only "
+        f"{', '.join(repr(item) for item in allowed)} ({why})"
+    )
+    raise ValueError(msg)
+
+
+def _refuse_on_request(rule_id: str, field: str, value: object) -> None:
+    if value == "on_request":
+        msg = (
+            f"rule {rule_id}: {field} = 'on_request' is refused; a simulation has no on-request "
+            "review channel, so the value would be silently treated as end-of-day. Model the "
+            "obligation in not_modeled or declare intraday/eod"
+        )
+        raise ValueError(msg)
+
+
+def _same_clock(first: ResetClock, second: ResetClock) -> bool:
+    """Whether two reset clocks name the same instant (across DST as well as the literal form)."""
+    if first.time == second.time and first.tz == second.tz:
+        return True
+    from zoneinfo import ZoneInfo
+
+    for day in (dt.date(2024, 1, 15), dt.date(2024, 7, 15)):
+        one = dt.datetime.combine(day, first.time).replace(tzinfo=ZoneInfo(first.tz))
+        two = dt.datetime.combine(day, second.time).replace(tzinfo=ZoneInfo(second.tz))
+        if int(one.timestamp()) != int(two.timestamp()):
+            return False
+    return True
 
 
 def _zone(name: str, what: str) -> None:

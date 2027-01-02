@@ -108,7 +108,8 @@ UPPER_BOUND_COST_LABEL = "upper"
 """The ``cost_bound`` label an upper-bound file puts on the artifact: the cost is a ceiling."""
 
 UPPER_BOUND_CASH_LABEL = "lower_bound"
-"""The label of the cash statistic under an upper-bound cost: the net cash can only be worse."""
+"""The label of the cash statistic under an upper-bound cost: the cost is a ceiling, so the real
+net cash can only be higher and the computed figure is a lower bound."""
 
 UPPER_BOUND_REASON = (
     "costs are an upper bound: the probability is pessimistic and any net cash under it is a "
@@ -480,6 +481,19 @@ class StoreComponentFees:
             when,
             profile=profile,
             components=components,
+            dataset=None if self.dataset is None else DatasetId(self.dataset),
+        )
+
+    def change_dates(self, root: str, after: dt.date, until: dt.date) -> tuple[dt.date, ...]:
+        """The dates ``root``'s stored rows change inside ``(after, until]``."""
+        from crucible.core.types import DatasetId
+        from crucible.data.exchange_fees import fee_change_dates
+
+        return fee_change_dates(
+            self.store,
+            root,
+            after,
+            until,
             dataset=None if self.dataset is None else DatasetId(self.dataset),
         )
 
@@ -1104,12 +1118,24 @@ def price_components(
                 )
                 raise ConfigurationError(msg)
 
+    placeholders = {
+        "commission": costs.commission,
+        "exchange": costs.exchange_fee,
+        "clearing": costs.clearing_fee,
+        "nfa": costs.regulatory_fee,
+        "other": costs.other_fee,
+    }
+
     def _amount(component: str) -> Decimal:
-        """What the component adds; the run's own commission is the unknown placeholder."""
+        """What the component adds; a gap keeps the run's own value as the labelled placeholder.
+
+        Never overwrite an unknown component with zero: the status stays ``unavailable`` and the
+        gap is reported, while the simulation charges the run's own declared schedule (ADR-0126).
+        """
         amount = charges[component].usd
         if amount is not None:
             return amount
-        return costs.commission if component == "commission" else Decimal(0)
+        return placeholders[component]
 
     schedule = replace(
         costs,

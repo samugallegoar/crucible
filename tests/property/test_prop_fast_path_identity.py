@@ -95,7 +95,12 @@ def _ruleset_document(draw: st.DrawFn) -> dict[str, object]:
     failure = draw(st.sampled_from(["static_drawdown", "trailing_drawdown", "daily_loss"]))
     basis = draw(st.sampled_from(["equity", "balance"]))
     evaluated = draw(st.sampled_from(["intraday", "eod"]))
-    action = draw(st.sampled_from(["fail", "soft_lock_until_reset"]))
+    # drawdowns are hard-fail only; a daily loss may also softly lock until its reset
+    action = (
+        "fail"
+        if failure != "daily_loss"
+        else draw(st.sampled_from(["fail", "soft_lock_until_reset"]))
+    )
     amount = draw(st.sampled_from(["100", "250", "500", "1000"]))
     if failure == "static_drawdown":
         rules.append(
@@ -199,7 +204,7 @@ def _ruleset_document(draw: st.DrawFn) -> dict[str, object]:
                     "amount_usd": draw(st.sampled_from(["100", "400"])),
                     "basis": basis,
                     "evaluated": "eod",
-                    "comparison": "<=",
+                    "comparison": ">=",
                     "action": draw(st.sampled_from(["forfeit_excess", "promote_phase"])),
                 }
             )
